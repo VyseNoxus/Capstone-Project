@@ -1,0 +1,18 @@
+import { Router } from 'express';
+import authRoutes from './authRoutes';
+import documentRoutes from './documentRoutes';
+import governanceRoutes from './governanceRoutes';
+import riskRoutes from './riskRoutes';
+import complianceRoutes from './complianceRoutes';
+import sharedRoutes from './sharedRoutes';
+
+const apiRouter = Router();
+
+apiRouter.use('/auth', authRoutes);
+apiRouter.use('/documents', documentRoutes);
+apiRouter.use('/governance', governanceRoutes);
+apiRouter.use('/risk', riskRoutes);
+apiRouter.use('/compliance', complianceRoutes);
+apiRouter.use('/', sharedRoutes);
+
+export default apiRouter;

@@ -1,0 +1,269 @@
+import { query } from '../db';
+import { GrcDocument, DocumentStatus, DocumentType } from '../types';
+import { calculateDocumentStatus } from '../utils/dateForecast';
+import { logAuditTrail } from '../middleware/audit';
+
+export class DocumentService {
+  static async listDocuments(filters?: {
+    search?: string;
+    type?: string;
+    status?: string;
+    department?: string;
+  }): Promise<{ documents: GrcDocument[]; stats: { total: number; active: number; due_soon: number; overdue: number } }> {
+    let sql = 'SELECT * FROM documents WHERE 1=1';
+    const params: any[] = [];
+    let paramIndex = 1;
+
+    if (filters?.type && filters.type !== 'all') {
+      sql += ` AND document_type = $${paramIndex++}`;
+      params.push(filters.type);
+    }
+
+    if (filters?.department && filters.department !== 'all') {
+      sql += ` AND department ILIKE $${paramIndex++}`;
+      params.push(`%${filters.department}%`);
+    }
+
+    if (filters?.search) {
+      sql += ` AND (title ILIKE $${paramIndex} OR document_number ILIKE $${paramIndex} OR content_summary ILIKE $${paramIndex})`;
+      params.push(`%${filters.search}%`);
+      paramIndex++;
+    }
+
+    sql += ' ORDER BY end_date ASC';
+
+    const res = await query<GrcDocument>(sql, params);
+    
+    // Evaluate and auto-sync dynamic statuses (due_soon, overdue, active)
+    const processedDocs: GrcDocument[] = [];
+    let activeCount = 0;
+    let dueSoonCount = 0;
+    let overdueCount = 0;
+
+    for (const doc of res.rows) {
+      const calculatedStatus = calculateDocumentStatus(doc.end_date);
+      const updatedDoc = { ...doc, status: calculatedStatus };
+
+      if (calculatedStatus === 'active') activeCount++;
+      if (calculatedStatus === 'due_soon') dueSoonCount++;
+      if (calculatedStatus === 'overdue') overdueCount++;
+
+      // Filter by calculated status if specified
+      if (!filters?.status || filters.status === 'all' || filters.status === calculatedStatus) {
+        processedDocs.push(updatedDoc);
+      }
+    }
+
+    return {
+      documents: processedDocs,
+      stats: {
+        total: res.rows.length,
+        active: activeCount,
+        due_soon: dueSoonCount,
+        overdue: overdueCount
+      }
+    };
+  }
+
+  static async getDocumentById(id: string): Promise<GrcDocument & { linked_requirements: any[]; governance_drafts: any[] }> {
+    const res = await query<GrcDocument>('SELECT * FROM documents WHERE id = $1', [id]);
+    if (res.rows.length === 0) {
+      const err: any = new Error('Document not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const doc = res.rows[0];
+    doc.status = calculateDocumentStatus(doc.end_date);
+
+    // Fetch linked compliance requirements
+    const reqRes = await query(`
+      SELECT 
+        fr.id, fr.clause_number, fr.title as clause_title, f.code as framework_code, f.name as framework_name,
+        rdl.relevant_section, rdl.relationship_type, ca.compliance_status
+      FROM requirement_document_links rdl
+      JOIN framework_requirements fr ON rdl.requirement_id = fr.id
+      JOIN frameworks f ON fr.framework_id = f.id
+      LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
+      WHERE rdl.document_id = $1
+    `, [id]);
+
+    // Fetch related policy drafts or governance activities
+    const draftRes = await query(`
+      SELECT id, title, version, status, author_name, updated_at
+      FROM policy_drafts
+      WHERE linked_document_id = $1
+    `, [id]);
+
+    return {
+      ...doc,
+      linked_requirements: reqRes.rows,
+      governance_drafts: draftRes.rows
+    };
+  }
+
+  static async createDocument(data: {
+    title: string;
+    document_number: string;
+    document_type: DocumentType;
+    department?: string;
+    owner_id?: string;
+    owner_name?: string;
+    version?: string;
+    renewal_duration_months?: number;
+    start_date: string;
+    end_date: string;
+    file_path?: string;
+    file_name?: string;
+    file_size?: number;
+    file_mime_type?: string;
+    content_summary?: string;
+    file_content_text?: string;
+  }, user?: any, ip?: string): Promise<GrcDocument> {
+    const status = calculateDocumentStatus(data.end_date);
+
+    const res = await query<GrcDocument>(`
+      INSERT INTO documents (
+        title, document_number, document_type, department, owner_id, owner_name,
+        version, status, renewal_duration_months, start_date, end_date,
+        file_path, file_name, file_size, file_mime_type, content_summary, file_content_text,
+        created_by, updated_by
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+      RETURNING *
+    `, [
+      data.title,
+      data.document_number,
+      data.document_type,
+      data.department || null,
+      data.owner_id || null,
+      data.owner_name || null,
+      data.version || '1.0',
+      status,
+      data.renewal_duration_months || 12,
+      data.start_date,
+      data.end_date,
+      data.file_path || null,
+      data.file_name || null,
+      data.file_size || null,
+      data.file_mime_type || null,
+      data.content_summary || null,
+      data.file_content_text || null,
+      user?.userId || null
+    ]);
+
+    const created = res.rows[0];
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'CREATE',
+      module: 'documents',
+      recordId: created.id,
+      recordName: created.document_number,
+      newValue: created,
+      ipAddress: ip
+    });
+
+    return created;
+  }
+
+  static async updateDocument(id: string, updates: Partial<GrcDocument>, user?: any, ip?: string): Promise<GrcDocument> {
+    const currentRes = await query<GrcDocument>('SELECT * FROM documents WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Document not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    const newEndDate = updates.end_date || current.end_date;
+    const newStatus = calculateDocumentStatus(newEndDate);
+
+    const res = await query<GrcDocument>(`
+      UPDATE documents SET
+        title = COALESCE($1, title),
+        document_number = COALESCE($2, document_number),
+        document_type = COALESCE($3, document_type),
+        department = COALESCE($4, department),
+        owner_id = COALESCE($5, owner_id),
+        owner_name = COALESCE($6, owner_name),
+        version = COALESCE($7, version),
+        status = $8,
+        renewal_duration_months = COALESCE($9, renewal_duration_months),
+        start_date = COALESCE($10, start_date),
+        end_date = COALESCE($11, end_date),
+        file_path = COALESCE($12, file_path),
+        file_name = COALESCE($13, file_name),
+        file_size = COALESCE($14, file_size),
+        file_mime_type = COALESCE($15, file_mime_type),
+        content_summary = COALESCE($16, content_summary),
+        file_content_text = COALESCE($17, file_content_text),
+        updated_by = $18,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $19
+      RETURNING *
+    `, [
+      updates.title,
+      updates.document_number,
+      updates.document_type,
+      updates.department,
+      updates.owner_id,
+      updates.owner_name,
+      updates.version,
+      newStatus,
+      updates.renewal_duration_months,
+      updates.start_date,
+      updates.end_date,
+      updates.file_path,
+      updates.file_name,
+      updates.file_size,
+      updates.file_mime_type,
+      updates.content_summary,
+      updates.file_content_text,
+      user?.userId || null,
+      id
+    ]);
+
+    const updated = res.rows[0];
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'UPDATE',
+      module: 'documents',
+      recordId: id,
+      recordName: updated.document_number,
+      previousValue: current,
+      newValue: updated,
+      ipAddress: ip
+    });
+
+    return updated;
+  }
+
+  static async deleteDocument(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<GrcDocument>('SELECT * FROM documents WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Document not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM documents WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE',
+      module: 'documents',
+      recordId: id,
+      recordName: current.document_number,
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
+}

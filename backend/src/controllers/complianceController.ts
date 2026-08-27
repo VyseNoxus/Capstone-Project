@@ -1,0 +1,208 @@
+import { Request, Response, NextFunction } from 'express';
+import { ComplianceService } from '../services/complianceService';
+
+export class ComplianceController {
+  static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const metrics = await ComplianceService.getDashboardMetrics();
+      res.json(metrics);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // Frameworks
+  static async listFrameworks(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const frameworks = await ComplianceService.listFrameworks();
+      res.json({ frameworks });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getFrameworkById(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const framework = await ComplianceService.getFrameworkById(id);
+      res.json(framework);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async createFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { code, name, version, description, category, authority_body, status, clauses } = req.body;
+      if (!code || !name) {
+        res.status(400).json({ error: 'Validation Error', message: 'Framework code and name are required' });
+        return;
+      }
+      const framework = await ComplianceService.createFramework(
+        { code, name, version, description, category, authority_body, status },
+        clauses,
+        req.user,
+        req.ip
+      );
+      res.status(201).json(framework);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // Requirements / Clauses
+  static async getRequirementById(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const requirement = await ComplianceService.getRequirementById(id);
+      res.json(requirement);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateAssessment(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params; // requirement_id
+      const assessment = await ComplianceService.updateAssessment(id, req.body, req.user, req.ip);
+      res.json(assessment);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // Document Links
+  static async linkDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params; // requirement_id
+      const { document_id, relevant_section, relationship_type } = req.body;
+      if (!document_id) {
+        res.status(400).json({ error: 'Validation Error', message: 'document_id is required' });
+        return;
+      }
+      const link = await ComplianceService.linkDocument(id, document_id, relevant_section, relationship_type, req.user, req.ip);
+      res.status(201).json(link);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async unlinkDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id, docId } = req.params;
+      await ComplianceService.unlinkDocument(id, docId, req.user, req.ip);
+      res.json({ message: 'Document unlinked successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // Evidence
+  static async addEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params; // requirement_id
+      const file = req.file;
+      const data = req.body;
+
+      if (!data.name) {
+        res.status(400).json({ error: 'Validation Error', message: 'Evidence name is required' });
+        return;
+      }
+
+      const evidenceData: any = {
+        requirement_id: id,
+        name: data.name,
+        description: data.description,
+        owner: data.owner,
+        evidence_date: data.evidence_date,
+        external_link: data.external_link
+      };
+
+      if (file) {
+        evidenceData.file_path = file.path;
+        evidenceData.file_name = file.originalname;
+        evidenceData.file_size = file.size;
+      }
+
+      const evidence = await ComplianceService.addEvidence(evidenceData, req.user, req.ip);
+      res.status(201).json(evidence);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params; // evidence_id
+      await ComplianceService.deleteEvidence(id, req.user, req.ip);
+      res.json({ message: 'Evidence deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // Gaps
+  static async addGap(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params; // requirement_id
+      const data = req.body;
+      if (!data.gap_description || !data.recommended_remediation || !data.due_date) {
+        res.status(400).json({ error: 'Validation Error', message: 'gap_description, recommended_remediation, and due_date are required' });
+        return;
+      }
+      const gap = await ComplianceService.addGap({ ...data, requirement_id: id }, req.user, req.ip);
+      res.status(201).json(gap);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateGap(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params; // gap_id
+      const gap = await ComplianceService.updateGap(id, req.body, req.user, req.ip);
+      res.json(gap);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // CSV Import
+  static async importCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { code, name, version, description, csv_content } = req.body;
+      if (!code || !name || !csv_content) {
+        res.status(400).json({ error: 'Validation Error', message: 'code, name, and csv_content are required' });
+        return;
+      }
+
+      // Simple robust CSV line parser
+      const lines = (csv_content as string).split(/\r?\n/).filter(l => l.trim().length > 0);
+      const clauses: any[] = [];
+
+      for (let i = 1; i < lines.length; i++) { // skip header
+        const parts = lines[i].split(',').map(p => p.trim().replace(/^["']|["']$/g, ''));
+        if (parts.length >= 2) {
+          clauses.push({
+            clause_number: parts[0],
+            title: parts[1],
+            description: parts[2] || parts[1],
+            category: parts[3] || 'General Controls',
+            subcategory: parts[4] || null
+          });
+        }
+      }
+
+      const framework = await ComplianceService.createFramework(
+        { code, name, version: version || '1.0', description, status: 'in_assessment' },
+        clauses,
+        req.user,
+        req.ip
+      );
+
+      res.status(201).json(framework);
+    } catch (err) {
+      next(err);
+    }
+  }
+}

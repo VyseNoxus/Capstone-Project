@@ -1,0 +1,546 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  FileText, 
+  Plus, 
+  Upload, 
+  Clock, 
+  AlertCircle, 
+  CheckCircle2, 
+  Download, 
+  Eye, 
+  ChevronRight, 
+  Edit, 
+  Trash2,
+  ExternalLink,
+  ShieldCheck,
+  ClipboardCheck,
+  Filter
+} from 'lucide-react';
+import { MetricCard } from '../components/common/MetricCard';
+import { DataTable, Column } from '../components/common/DataTable';
+import { StatusBadge } from '../components/common/StatusBadge';
+import { Modal } from '../components/common/Modal';
+import { FilePreviewModal } from '../components/common/FilePreviewModal';
+import { api } from '../services/api';
+import { GrcDocument, DocumentType, DocumentStatus } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+
+export const DocumentTrackingPage: React.FC = () => {
+  const { user } = useAuth();
+  const [documents, setDocuments] = useState<GrcDocument[]>([]);
+  const [stats, setStats] = useState({ total: 0, active: 0, due_soon: 0, overdue: 0 });
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  
+  const [selectedDoc, setSelectedDoc] = useState<any>(null);
+  const [previewDoc, setPreviewDoc] = useState<GrcDocument | null>(null);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    title: '',
+    document_number: 'POL-CYBER-005',
+    document_type: 'policy' as DocumentType,
+    department: 'Cybersecurity Governance',
+    owner_name: user?.full_name || 'Policy Owner',
+    version: '1.0',
+    renewal_duration_months: 12,
+    start_date: new Date().toISOString().split('T')[0],
+    end_date: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+    content_summary: '',
+    file_content_text: '',
+    file: null as File | null
+  });
+
+  const loadDocuments = async () => {
+    try {
+      const res = await api.getDocuments({
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        type: typeFilter !== 'all' ? typeFilter : undefined
+      });
+      setDocuments(res.documents || []);
+      setStats(res.stats || { total: 0, active: 0, due_soon: 0, overdue: 0 });
+    } catch (err) {
+      console.error('Failed to load documents:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadDocuments();
+  }, [statusFilter, typeFilter]);
+
+  const handleOpenDocDetail = async (doc: GrcDocument) => {
+    try {
+      const full = await api.getDocument(doc.id);
+      setSelectedDoc(full);
+    } catch (err) {
+      console.error('Failed to load full document detail:', err);
+    }
+  };
+
+  const handleCreateDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const formData = new FormData();
+      formData.append('title', form.title);
+      formData.append('document_number', form.document_number);
+      formData.append('document_type', form.document_type);
+      formData.append('department', form.department);
+      formData.append('owner_name', form.owner_name);
+      formData.append('version', form.version);
+      formData.append('renewal_duration_months', String(form.renewal_duration_months));
+      formData.append('start_date', form.start_date);
+      formData.append('end_date', form.end_date);
+      if (form.content_summary) formData.append('content_summary', form.content_summary);
+      if (form.file_content_text) formData.append('file_content_text', form.file_content_text);
+      if (form.file) formData.append('file', form.file);
+
+      await api.createDocument(formData);
+      setIsUploadModalOpen(false);
+      loadDocuments();
+    } catch (err) {
+      console.error('Failed to create document:', err);
+    }
+  };
+
+  const docColumns: Column<GrcDocument>[] = [
+    {
+      header: 'Doc #',
+      accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.document_number}</span>,
+      sortable: true
+    },
+    { header: 'Document Title', accessor: 'title', sortable: true },
+    { header: 'Type', accessor: (r) => <StatusBadge status={r.document_type} size="sm" />, sortable: true },
+    { header: 'Department', accessor: 'department', sortable: true },
+    { header: 'Owner', accessor: 'owner_name', sortable: true },
+    { header: 'Version', accessor: (r) => <span className="font-mono text-xs text-grc-400">v{r.version}</span> },
+    {
+      header: 'Review Due Date (End Date)',
+      accessor: (r) => (
+        <span className="font-mono text-xs text-white">
+          {new Date(r.end_date).toLocaleDateString()}
+        </span>
+      ),
+      sortable: true
+    },
+    {
+      header: '3-Month Forecast Status',
+      accessor: (r) => <StatusBadge status={r.status} size="sm" />,
+      sortable: true
+    },
+    {
+      header: 'Actions',
+      accessor: (r) => (
+        <div className="flex items-center gap-2">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setPreviewDoc(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs flex items-center gap-1 border border-grc-700"
+            title="Preview Text / Document"
+          >
+            <Eye className="w-3.5 h-3.5" /> Preview
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenDocDetail(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-grc-700 text-grc-300 text-xs border border-grc-700"
+            title="View Details & Relationships"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )
+    }
+  ];
+
+  return (
+    <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
+      {/* Top Overview Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          title="Total Documents"
+          value={stats.total}
+          subtitle="Policies, procedures & standards"
+          icon={FileText}
+          variant="brand"
+          onClick={() => setStatusFilter('all')}
+        />
+        <MetricCard
+          title="Active & Up-To-Date"
+          value={stats.active}
+          subtitle="Review cycle in good standing"
+          icon={CheckCircle2}
+          variant="success"
+          onClick={() => setStatusFilter('active')}
+        />
+        <MetricCard
+          title="Due for Review Soon"
+          value={stats.due_soon}
+          subtitle="Forecasted within 3 months (90d)"
+          icon={Clock}
+          variant="warning"
+          onClick={() => setStatusFilter('due_soon')}
+        />
+        <MetricCard
+          title="Review Overdue"
+          value={stats.overdue}
+          subtitle="Past annual renewal deadline"
+          icon={AlertCircle}
+          variant="danger"
+          onClick={() => setStatusFilter('overdue')}
+        />
+      </div>
+
+      {/* Header Actions & Quick Filter Buttons */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-semibold text-grc-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+            <Filter className="w-3.5 h-3.5" /> Forecast:
+          </span>
+          <button
+            onClick={() => setStatusFilter('all')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              statusFilter === 'all'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-grc-800 text-grc-400 hover:text-white'
+            }`}
+          >
+            All Lifecycle ({stats.total})
+          </button>
+          <button
+            onClick={() => setStatusFilter('due_soon')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              statusFilter === 'due_soon'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-grc-800 text-amber-400 hover:text-white'
+            }`}
+          >
+            Due Soon ({stats.due_soon})
+          </button>
+          <button
+            onClick={() => setStatusFilter('overdue')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              statusFilter === 'overdue'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-grc-800 text-rose-400 hover:text-white'
+            }`}
+          >
+            Overdue ({stats.overdue})
+          </button>
+          <button
+            onClick={() => setStatusFilter('active')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              statusFilter === 'active'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-grc-800 text-emerald-400 hover:text-white'
+            }`}
+          >
+            Active ({stats.active})
+          </button>
+        </div>
+
+        <button
+          onClick={() => setIsUploadModalOpen(true)}
+          className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
+        >
+          <Plus className="w-4 h-4" /> Upload / Register Document
+        </button>
+      </div>
+
+      {/* Main Document Register Table */}
+      <DataTable
+        columns={docColumns}
+        data={documents}
+        searchPlaceholder="Search documents by number, title, department, owner..."
+        searchKeys={['document_number', 'title', 'department', 'owner_name', 'content_summary']}
+        onRowClick={handleOpenDocDetail}
+      />
+
+      {/* Document Detail & Relationship Modal */}
+      {selectedDoc && (
+        <Modal
+          isOpen={!!selectedDoc}
+          onClose={() => setSelectedDoc(null)}
+          title={`Document: ${selectedDoc.document_number} - ${selectedDoc.title}`}
+          subtitle={`Department: ${selectedDoc.department} • Owner: ${selectedDoc.owner_name} • Version: v${selectedDoc.version}`}
+          maxWidth="4xl"
+          footer={
+            <div className="flex items-center justify-between w-full">
+              <span className="text-xs text-grc-400 font-mono">
+                Review Due Date: {new Date(selectedDoc.end_date).toLocaleDateString()}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    const doc = selectedDoc;
+                    setSelectedDoc(null);
+                    setPreviewDoc(doc);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Read / Preview Document
+                </button>
+                <button
+                  onClick={() => setSelectedDoc(null)}
+                  className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-6 text-sm">
+            {/* Metadata Summary */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                <span className="text-grc-400 block mb-1">Document Type</span>
+                <StatusBadge status={selectedDoc.document_type} size="sm" />
+              </div>
+              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                <span className="text-grc-400 block mb-1">Lifecycle Status</span>
+                <StatusBadge status={selectedDoc.status} size="sm" />
+              </div>
+              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                <span className="text-grc-400 block mb-1">Renewal Frequency</span>
+                <span className="font-semibold text-white font-mono">{selectedDoc.renewal_duration_months} Months</span>
+              </div>
+              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                <span className="text-grc-400 block mb-1">Attached Binary</span>
+                <span className="font-mono text-grc-300 truncate block">{selectedDoc.file_name || 'In-line Text Only'}</span>
+              </div>
+            </div>
+
+            {/* Content Summary */}
+            {selectedDoc.content_summary && (
+              <div className="p-4 rounded-xl bg-grc-950 border border-grc-800 space-y-1">
+                <span className="text-xs font-bold text-grc-300 uppercase tracking-wider block">Content Summary & Scope</span>
+                <p className="text-xs text-grc-200 leading-relaxed">{selectedDoc.content_summary}</p>
+              </div>
+            )}
+
+            {/* Relational Mapping 1: Linked Compliance Requirements */}
+            <div className="space-y-3 pt-2 border-t border-grc-700/80">
+              <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                <ClipboardCheck className="w-4 h-4 text-emerald-400" />
+                Linked Compliance Framework Requirements ({selectedDoc.linked_requirements?.length || 0})
+              </h4>
+
+              {(!selectedDoc.linked_requirements || selectedDoc.linked_requirements.length === 0) ? (
+                <div className="p-4 rounded-xl bg-grc-800/40 border border-grc-700/50 text-xs text-grc-400 text-center">
+                  This document is not currently mapped to any framework requirements.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {selectedDoc.linked_requirements.map((req: any) => (
+                    <div key={req.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-mono font-bold text-brand-400">{req.framework_code} {req.clause_number}:</span>{' '}
+                        <span className="font-semibold text-white">{req.clause_title}</span>
+                        {req.relevant_section && <div className="text-grc-400 text-[11px] mt-0.5">{req.relevant_section}</div>}
+                      </div>
+                      <StatusBadge status={req.compliance_status || 'not_assessed'} size="sm" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Relational Mapping 2: Originating Governance Policy Drafts */}
+            {selectedDoc.governance_drafts && selectedDoc.governance_drafts.length > 0 && (
+              <div className="space-y-3 pt-2 border-t border-grc-700/80">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-blue-400" />
+                  Originating Governance Policy Drafts
+                </h4>
+                <div className="space-y-2">
+                  {selectedDoc.governance_drafts.map((draft: any) => (
+                    <div key={draft.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-semibold text-white">{draft.title}</span>
+                        <div className="text-grc-400 text-[11px]">Author: {draft.author_name} (v{draft.version})</div>
+                      </div>
+                      <StatusBadge status={draft.status} size="sm" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* File & Text Preview Modal */}
+      {previewDoc && (
+        <FilePreviewModal
+          isOpen={!!previewDoc}
+          onClose={() => setPreviewDoc(null)}
+          title={previewDoc.title}
+          documentNumber={previewDoc.document_number}
+          fileName={previewDoc.file_name}
+          contentText={previewDoc.file_content_text}
+          filePath={previewDoc.file_path}
+          downloadUrl={previewDoc.file_path ? `/api/documents/${previewDoc.id}/download` : undefined}
+        />
+      )}
+
+      {/* Upload New Document Modal */}
+      <Modal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        title="Upload & Register Organizational Document"
+        subtitle="Track policies, procedures, and standards with 3-month forecast alerts"
+        maxWidth="2xl"
+      >
+        <form onSubmit={handleCreateDocument} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Number</label>
+              <input
+                type="text"
+                required
+                value={form.document_number}
+                onChange={(e) => setForm({ ...form, document_number: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Type</label>
+              <select
+                value={form.document_type}
+                onChange={(e) => setForm({ ...form, document_type: e.target.value as any })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-semibold"
+              >
+                <option value="policy">Policy</option>
+                <option value="standard">Standard</option>
+                <option value="procedure">Procedure</option>
+                <option value="playbook">Playbook</option>
+                <option value="guideline">Guideline</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Document Title</label>
+            <input
+              type="text"
+              required
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="e.g. Enterprise Cryptographic & Key Management Standard"
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Department</label>
+              <input
+                type="text"
+                required
+                value={form.department}
+                onChange={(e) => setForm({ ...form, department: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Owner Name</label>
+              <input
+                type="text"
+                required
+                value={form.owner_name}
+                onChange={(e) => setForm({ ...form, owner_name: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Effective Start Date</label>
+              <input
+                type="date"
+                required
+                value={form.start_date}
+                onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Review Due Date (End Date)</label>
+              <input
+                type="date"
+                required
+                value={form.end_date}
+                onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Renewal Cycle (Months)</label>
+              <input
+                type="number"
+                min={1}
+                max={36}
+                required
+                value={form.renewal_duration_months}
+                onChange={(e) => setForm({ ...form, renewal_duration_months: parseInt(e.target.value, 10) })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white text-center font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Content Summary</label>
+            <textarea
+              rows={2}
+              value={form.content_summary}
+              onChange={(e) => setForm({ ...form, content_summary: e.target.value })}
+              placeholder="High-level description of objectives, CIA requirements, and enforcement..."
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Document Body (Markdown / Text Preview)</label>
+            <textarea
+              rows={4}
+              value={form.file_content_text}
+              onChange={(e) => setForm({ ...form, file_content_text: e.target.value })}
+              placeholder="# Policy Title\n\n1. Purpose\n2. Scope\n3. Mandatory Controls..."
+              className="w-full p-2.5 bg-grc-950 border border-grc-700 rounded-xl text-xs font-mono text-grc-200"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Attach PDF / Word File (Optional)</label>
+            <input
+              type="file"
+              onChange={(e) => setForm({ ...form, file: e.target.files?.[0] || null })}
+              className="w-full p-2 bg-grc-800 border border-grc-700 rounded-xl text-grc-300 text-xs"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(false)}
+              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+            >
+              Register Document
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

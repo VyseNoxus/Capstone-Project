@@ -1,0 +1,31 @@
+import { Router } from 'express';
+import { RiskController } from '../controllers/riskController';
+import { authenticateJWT, requireRoles } from '../middleware/auth';
+
+const router = Router();
+
+// Dashboard
+router.get('/dashboard-metrics', authenticateJWT, RiskController.getDashboardMetrics);
+
+// Scoring Matrices
+router.get('/matrices', authenticateJWT, RiskController.listMatrices);
+router.get('/matrices/active', authenticateJWT, RiskController.getActiveMatrix);
+router.post('/matrices', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.saveMatrix);
+
+// Risk Register
+router.get('/registers', authenticateJWT, RiskController.listRisks);
+router.get('/registers/:id', authenticateJWT, RiskController.getRiskById);
+router.post('/registers', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.createRisk);
+router.put('/registers/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateRisk);
+
+// Risk Detail Tabs: Assessment, Treatment, Remarks
+router.put('/registers/:id/assessment', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.updateAssessment);
+router.put('/registers/:id/treatment', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateTreatment);
+router.post('/registers/:id/remarks', authenticateJWT, RiskController.addRemark);
+
+// Deviations
+router.get('/deviations', authenticateJWT, RiskController.listDeviations);
+router.post('/deviations', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.createDeviation);
+router.put('/deviations/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateDeviation);
+
+export default router;

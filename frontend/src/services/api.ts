@@ -1,0 +1,177 @@
+const API_BASE = '/api';
+
+const getHeaders = (isMultipart = false): HeadersInit => {
+  const headers: Record<string, string> = {};
+  if (!isMultipart) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const token = localStorage.getItem('grc_token');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+};
+
+async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const isFormData = options.body instanceof FormData;
+  const headers = {
+    ...getHeaders(isFormData),
+    ...(options.headers || {})
+  };
+
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers
+  });
+
+  if (response.status === 401) {
+    // If not already on login, clear token
+    if (window.location.pathname !== '/login') {
+      localStorage.removeItem('grc_token');
+      localStorage.removeItem('grc_user');
+      window.dispatchEvent(new Event('grc-unauthorized'));
+    }
+  }
+
+  if (!response.ok) {
+    let errorMessage = `HTTP error! status: ${response.status}`;
+    try {
+      const errorData = await response.json();
+      errorMessage = errorData.message || errorData.error || errorMessage;
+    } catch {
+      // ignore
+    }
+    throw new Error(errorMessage);
+  }
+
+  return response.json();
+}
+
+export const api = {
+  // Auth
+  login: (email: string, password: string) => request<{ token: string; user: any }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password })
+  }),
+  getMe: () => request<{ user: any }>('/auth/me'),
+  getUsers: () => request<{ users: any[] }>('/auth/users'),
+
+  // Documents
+  getDocuments: (params?: { search?: string; type?: string; status?: string; department?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ documents: any[]; stats: any }>(`/documents${query ? `?${query}` : ''}`);
+  },
+  getDocument: (id: string) => request<any>(`/documents/${id}`),
+  createDocument: (formData: FormData) => request<any>('/documents', {
+    method: 'POST',
+    body: formData
+  }),
+  updateDocument: (id: string, formData: FormData) => request<any>(`/documents/${id}`, {
+    method: 'PUT',
+    body: formData
+  }),
+  deleteDocument: (id: string) => request<any>(`/documents/${id}`, { method: 'DELETE' }),
+
+  // Governance
+  getGovernanceDashboard: () => request<any>('/governance/dashboard-metrics'),
+  getAudits: (params?: { search?: string; status?: string; type?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ audits: any[] }>(`/governance/audits${query ? `?${query}` : ''}`);
+  },
+  getAudit: (id: string) => request<any>(`/governance/audits/${id}`),
+  createAudit: (data: any) => request<any>('/governance/audits', { method: 'POST', body: JSON.stringify(data) }),
+  updateAudit: (id: string, data: any) => request<any>(`/governance/audits/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  createFinding: (auditId: string, data: any) => request<any>(`/governance/audits/${auditId}/findings`, { method: 'POST', body: JSON.stringify(data) }),
+  updateFinding: (findingId: string, data: any) => request<any>(`/governance/findings/${findingId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  
+  getActivities: (params?: { search?: string; status?: string; type?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ activities: any[] }>(`/governance/activities${query ? `?${query}` : ''}`);
+  },
+  createActivity: (data: any) => request<any>('/governance/activities', { method: 'POST', body: JSON.stringify(data) }),
+  updateActivity: (id: string, data: any) => request<any>(`/governance/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  getPolicyDrafts: () => request<{ drafts: any[] }>('/governance/policy-drafts'),
+  getPolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`),
+  createPolicyDraft: (data: any) => request<any>('/governance/policy-drafts', { method: 'POST', body: JSON.stringify(data) }),
+  updatePolicyDraft: (id: string, data: any) => request<any>(`/governance/policy-drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  publishPolicyDraft: (id: string, document_number: string) => request<any>(`/governance/policy-drafts/${id}/publish`, {
+    method: 'POST',
+    body: JSON.stringify({ document_number })
+  }),
+
+  // Risk
+  getRiskDashboard: () => request<any>('/risk/dashboard-metrics'),
+  getRisks: (params?: { search?: string; owner?: string; category?: string; status?: string; rating?: string; year?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ risks: any[] }>(`/risk/registers${query ? `?${query}` : ''}`);
+  },
+  getRisk: (id: string) => request<any>(`/risk/registers/${id}`),
+  createRisk: (data: any) => request<any>('/risk/registers', { method: 'POST', body: JSON.stringify(data) }),
+  updateRisk: (id: string, data: any) => request<any>(`/risk/registers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateRiskAssessment: (riskId: string, data: any) => request<any>(`/risk/registers/${riskId}/assessment`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateRiskTreatment: (riskId: string, data: any) => request<any>(`/risk/registers/${riskId}/treatment`, { method: 'PUT', body: JSON.stringify(data) }),
+  addRiskRemark: (riskId: string, comment_type: 'c_and_g' | 'bu', comment_text: string) => request<any>(`/risk/registers/${riskId}/remarks`, {
+    method: 'POST',
+    body: JSON.stringify({ comment_type, comment_text })
+  }),
+
+  getScoringMatrices: () => request<{ matrices: any[] }>('/risk/matrices'),
+  getActiveMatrix: () => request<any>('/risk/matrices/active'),
+  saveScoringMatrix: (data: any) => request<any>('/risk/matrices', { method: 'POST', body: JSON.stringify(data) }),
+
+  getDeviations: (params?: { search?: string; status?: string; business_unit?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ deviations: any[] }>(`/risk/deviations${query ? `?${query}` : ''}`);
+  },
+  createDeviation: (data: any) => request<any>('/risk/deviations', { method: 'POST', body: JSON.stringify(data) }),
+  updateDeviation: (id: string, data: any) => request<any>(`/risk/deviations/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  // Compliance
+  getComplianceDashboard: () => request<any>('/compliance/dashboard-metrics'),
+  getFrameworks: () => request<{ frameworks: any[] }>('/compliance/frameworks'),
+  getFramework: (id: string) => request<any>(`/compliance/frameworks/${id}`),
+  createFramework: (data: any) => request<any>('/compliance/frameworks', { method: 'POST', body: JSON.stringify(data) }),
+  importFrameworkCsv: (data: { code: string; name: string; version?: string; csv_content: string }) => request<any>('/compliance/frameworks/import-csv', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+
+  getRequirement: (id: string) => request<any>(`/compliance/requirements/${id}`),
+  updateComplianceAssessment: (id: string, data: any) => request<any>(`/compliance/requirements/${id}/assessment`, { method: 'PUT', body: JSON.stringify(data) }),
+  linkRequirementDocument: (reqId: string, data: { document_id: string; relevant_section?: string; relationship_type?: string }) => request<any>(`/compliance/requirements/${reqId}/documents`, {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  unlinkRequirementDocument: (reqId: string, docId: string) => request<any>(`/compliance/requirements/${reqId}/documents/${docId}`, { method: 'DELETE' }),
+
+  addEvidence: (reqId: string, formData: FormData) => request<any>(`/compliance/requirements/${reqId}/evidence`, {
+    method: 'POST',
+    body: formData
+  }),
+  deleteEvidence: (id: string) => request<any>(`/compliance/evidence/${id}`, { method: 'DELETE' }),
+
+  addGap: (reqId: string, data: any) => request<any>(`/compliance/requirements/${reqId}/gaps`, { method: 'POST', body: JSON.stringify(data) }),
+  updateGap: (gapId: string, data: any) => request<any>(`/compliance/gaps/${gapId}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  // Shared
+  getCalendarEvents: (params?: { start?: string; end?: string; module?: string }) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ events: any[] }>(`/calendar/events${query ? `?${query}` : ''}`);
+  },
+  getNotifications: () => request<any>('/notifications'),
+  getAuditTrail: (params?: any) => {
+    const query = new URLSearchParams(params as any).toString();
+    return request<{ logs: any[]; total: number }>(`/audit-trail${query ? `?${query}` : ''}`);
+  },
+
+  // AI Assistant
+  aiDraftPolicy: (data: { title?: string; policy_type: string; category: string; context_prompt?: string; target_audience?: string }) => request<any>('/ai/draft-policy', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  }),
+  aiExtractFramework: (data: { framework_name: string; framework_code: string; raw_text: string }) => request<any>('/ai/extract-framework', {
+    method: 'POST',
+    body: JSON.stringify(data)
+  })
+};

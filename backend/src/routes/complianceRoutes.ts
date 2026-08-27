@@ -1,0 +1,39 @@
+import { Router } from 'express';
+import { ComplianceController } from '../controllers/complianceController';
+import { authenticateJWT, requireRoles } from '../middleware/auth';
+import { upload } from '../middleware/upload';
+
+const router = Router();
+
+// Dashboard
+router.get('/dashboard-metrics', authenticateJWT, ComplianceController.getDashboardMetrics);
+
+// Framework Library
+router.get('/frameworks', authenticateJWT, ComplianceController.listFrameworks);
+router.get('/frameworks/:id', authenticateJWT, ComplianceController.getFrameworkById);
+router.post('/frameworks', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.createFramework);
+router.post('/frameworks/import-csv', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.importCsv);
+
+// Requirements / Clauses
+router.get('/requirements/:id', authenticateJWT, ComplianceController.getRequirementById);
+router.put('/requirements/:id/assessment', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.updateAssessment);
+
+// Requirement Document Links
+router.post('/requirements/:id/documents', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.linkDocument);
+router.delete('/requirements/:id/documents/:docId', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.unlinkDocument);
+
+// Operational Evidence
+router.post(
+  '/requirements/:id/evidence',
+  authenticateJWT,
+  requireRoles(['admin', 'grc_user', 'bu_user']),
+  upload.single('file'),
+  ComplianceController.addEvidence
+);
+router.delete('/evidence/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), ComplianceController.deleteEvidence);
+
+// Gaps & Remediation
+router.post('/requirements/:id/gaps', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.addGap);
+router.put('/gaps/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), ComplianceController.updateGap);
+
+export default router;
