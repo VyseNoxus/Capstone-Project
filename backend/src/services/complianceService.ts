@@ -711,4 +711,102 @@ export class ComplianceService {
 
     return updated;
   }
+
+  static async deleteGap(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<ComplianceGap>('SELECT * FROM compliance_gaps WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Gap record not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM compliance_gaps WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_COMPLIANCE_GAP',
+      module: 'compliance',
+      recordId: id,
+      recordName: current.gap_description.substring(0, 50),
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
+
+  static async updateFramework(id: string, updates: Partial<Framework>, user?: any, ip?: string): Promise<Framework> {
+    const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Framework not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    const res = await query<Framework>(`
+      UPDATE frameworks SET
+        name = COALESCE($1, name),
+        code = COALESCE($2, code),
+        version = COALESCE($3, version),
+        description = COALESCE($4, description),
+        category = COALESCE($5, category),
+        authority_body = COALESCE($6, authority_body),
+        status = COALESCE($7, status),
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $8
+      RETURNING *
+    `, [
+      updates.name,
+      updates.code,
+      updates.version,
+      updates.description,
+      updates.category,
+      updates.authority_body,
+      updates.status,
+      id
+    ]);
+
+    const updated = res.rows[0];
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'UPDATE_FRAMEWORK',
+      module: 'compliance',
+      recordId: id,
+      recordName: updated.name,
+      previousValue: current,
+      newValue: updated,
+      ipAddress: ip
+    });
+
+    return updated;
+  }
+
+  static async deleteFramework(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Framework not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM frameworks WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_FRAMEWORK',
+      module: 'compliance',
+      recordId: id,
+      recordName: current.name,
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
 }

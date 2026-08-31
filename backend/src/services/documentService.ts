@@ -10,23 +10,25 @@ export class DocumentService {
     status?: string;
     department?: string;
   }): Promise<{ documents: GrcDocument[]; stats: { total: number; active: number; due_soon: number; overdue: number } }> {
+    const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
+
     let sql = 'SELECT * FROM documents WHERE 1=1';
     const params: any[] = [];
     let paramIndex = 1;
 
-    if (filters?.type && filters.type !== 'all') {
+    if (isClean(filters?.type)) {
       sql += ` AND document_type = $${paramIndex++}`;
-      params.push(filters.type);
+      params.push(filters!.type);
     }
 
-    if (filters?.department && filters.department !== 'all') {
+    if (isClean(filters?.department)) {
       sql += ` AND department ILIKE $${paramIndex++}`;
-      params.push(`%${filters.department}%`);
+      params.push(`%${filters!.department}%`);
     }
 
-    if (filters?.search) {
+    if (isClean(filters?.search)) {
       sql += ` AND (title ILIKE $${paramIndex} OR document_number ILIKE $${paramIndex} OR content_summary ILIKE $${paramIndex})`;
-      params.push(`%${filters.search}%`);
+      params.push(`%${filters!.search}%`);
       paramIndex++;
     }
 
@@ -40,6 +42,8 @@ export class DocumentService {
     let dueSoonCount = 0;
     let overdueCount = 0;
 
+    const targetStatus = isClean(filters?.status) ? filters!.status : null;
+
     for (const doc of res.rows) {
       const calculatedStatus = calculateDocumentStatus(doc.end_date);
       const updatedDoc = { ...doc, status: calculatedStatus };
@@ -49,7 +53,7 @@ export class DocumentService {
       if (calculatedStatus === 'overdue') overdueCount++;
 
       // Filter by calculated status if specified
-      if (!filters?.status || filters.status === 'all' || filters.status === calculatedStatus) {
+      if (!targetStatus || targetStatus === calculatedStatus) {
         processedDocs.push(updatedDoc);
       }
     }

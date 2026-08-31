@@ -17,6 +17,7 @@ router.get('/registers', authenticateJWT, RiskController.listRisks);
 router.get('/registers/:id', authenticateJWT, RiskController.getRiskById);
 router.post('/registers', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.createRisk);
 router.put('/registers/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateRisk);
+router.delete('/registers/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.deleteRisk);
 
 // Risk Detail Tabs: Assessment, Treatment, Remarks
 router.put('/registers/:id/assessment', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.updateAssessment);
@@ -27,5 +28,6 @@ router.post('/registers/:id/remarks', authenticateJWT, RiskController.addRemark)
 router.get('/deviations', authenticateJWT, RiskController.listDeviations);
 router.post('/deviations', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.createDeviation);
 router.put('/deviations/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateDeviation);
+router.delete('/deviations/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.deleteDeviation);
 
 export default router;

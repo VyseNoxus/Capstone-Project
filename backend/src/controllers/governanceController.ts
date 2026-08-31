@@ -162,4 +162,44 @@ export class GovernanceController {
       next(err);
     }
   }
+
+  static async deleteAudit(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await GovernanceService.deleteAudit(id, req.user, req.ip);
+      res.json({ message: 'Audit deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteFinding(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await GovernanceService.deleteFinding(id, req.user, req.ip);
+      res.json({ message: 'Finding deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await GovernanceService.deleteActivity(id, req.user, req.ip);
+      res.json({ message: 'Governance activity deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deletePolicyDraft(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await GovernanceService.deletePolicyDraft(id, req.user, req.ip);
+      res.json({ message: 'Policy draft deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

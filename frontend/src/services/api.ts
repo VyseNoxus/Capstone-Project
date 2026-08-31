@@ -47,6 +47,18 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return response.json();
 }
 
+const buildQueryString = (params?: Record<string, any>): string => {
+  if (!params) return '';
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '' && value !== 'all' && value !== 'undefined' && value !== 'null') {
+      searchParams.append(key, String(value));
+    }
+  });
+  const queryString = searchParams.toString();
+  return queryString ? `?${queryString}` : '';
+};
+
 export const api = {
   // Auth
   login: (email: string, password: string) => request<{ token: string; user: any }>('/auth/login', {
@@ -58,8 +70,7 @@ export const api = {
 
   // Documents
   getDocuments: (params?: { search?: string; type?: string; status?: string; department?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ documents: any[]; stats: any }>(`/documents${query ? `?${query}` : ''}`);
+    return request<{ documents: any[]; stats: any }>(`/documents${buildQueryString(params)}`);
   },
   getDocument: (id: string) => request<any>(`/documents/${id}`),
   createDocument: (formData: FormData) => request<any>('/documents', {
@@ -75,26 +86,28 @@ export const api = {
   // Governance
   getGovernanceDashboard: () => request<any>('/governance/dashboard-metrics'),
   getAudits: (params?: { search?: string; status?: string; type?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ audits: any[] }>(`/governance/audits${query ? `?${query}` : ''}`);
+    return request<{ audits: any[] }>(`/governance/audits${buildQueryString(params)}`);
   },
   getAudit: (id: string) => request<any>(`/governance/audits/${id}`),
   createAudit: (data: any) => request<any>('/governance/audits', { method: 'POST', body: JSON.stringify(data) }),
   updateAudit: (id: string, data: any) => request<any>(`/governance/audits/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteAudit: (id: string) => request<any>(`/governance/audits/${id}`, { method: 'DELETE' }),
   createFinding: (auditId: string, data: any) => request<any>(`/governance/audits/${auditId}/findings`, { method: 'POST', body: JSON.stringify(data) }),
   updateFinding: (findingId: string, data: any) => request<any>(`/governance/findings/${findingId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFinding: (findingId: string) => request<any>(`/governance/findings/${findingId}`, { method: 'DELETE' }),
   
   getActivities: (params?: { search?: string; status?: string; type?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ activities: any[] }>(`/governance/activities${query ? `?${query}` : ''}`);
+    return request<{ activities: any[] }>(`/governance/activities${buildQueryString(params)}`);
   },
   createActivity: (data: any) => request<any>('/governance/activities', { method: 'POST', body: JSON.stringify(data) }),
   updateActivity: (id: string, data: any) => request<any>(`/governance/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteActivity: (id: string) => request<any>(`/governance/activities/${id}`, { method: 'DELETE' }),
 
   getPolicyDrafts: () => request<{ drafts: any[] }>('/governance/policy-drafts'),
   getPolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`),
   createPolicyDraft: (data: any) => request<any>('/governance/policy-drafts', { method: 'POST', body: JSON.stringify(data) }),
   updatePolicyDraft: (id: string, data: any) => request<any>(`/governance/policy-drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deletePolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`, { method: 'DELETE' }),
   publishPolicyDraft: (id: string, document_number: string) => request<any>(`/governance/policy-drafts/${id}/publish`, {
     method: 'POST',
     body: JSON.stringify({ document_number })
@@ -103,12 +116,12 @@ export const api = {
   // Risk
   getRiskDashboard: () => request<any>('/risk/dashboard-metrics'),
   getRisks: (params?: { search?: string; owner?: string; category?: string; status?: string; rating?: string; year?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ risks: any[] }>(`/risk/registers${query ? `?${query}` : ''}`);
+    return request<{ risks: any[] }>(`/risk/registers${buildQueryString(params)}`);
   },
   getRisk: (id: string) => request<any>(`/risk/registers/${id}`),
   createRisk: (data: any) => request<any>('/risk/registers', { method: 'POST', body: JSON.stringify(data) }),
   updateRisk: (id: string, data: any) => request<any>(`/risk/registers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteRisk: (id: string) => request<any>(`/risk/registers/${id}`, { method: 'DELETE' }),
   updateRiskAssessment: (riskId: string, data: any) => request<any>(`/risk/registers/${riskId}/assessment`, { method: 'PUT', body: JSON.stringify(data) }),
   updateRiskTreatment: (riskId: string, data: any) => request<any>(`/risk/registers/${riskId}/treatment`, { method: 'PUT', body: JSON.stringify(data) }),
   addRiskRemark: (riskId: string, comment_type: 'c_and_g' | 'bu', comment_text: string) => request<any>(`/risk/registers/${riskId}/remarks`, {
@@ -121,17 +134,19 @@ export const api = {
   saveScoringMatrix: (data: any) => request<any>('/risk/matrices', { method: 'POST', body: JSON.stringify(data) }),
 
   getDeviations: (params?: { search?: string; status?: string; business_unit?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ deviations: any[] }>(`/risk/deviations${query ? `?${query}` : ''}`);
+    return request<{ deviations: any[] }>(`/risk/deviations${buildQueryString(params)}`);
   },
   createDeviation: (data: any) => request<any>('/risk/deviations', { method: 'POST', body: JSON.stringify(data) }),
   updateDeviation: (id: string, data: any) => request<any>(`/risk/deviations/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteDeviation: (id: string) => request<any>(`/risk/deviations/${id}`, { method: 'DELETE' }),
 
   // Compliance
   getComplianceDashboard: () => request<any>('/compliance/dashboard-metrics'),
   getFrameworks: () => request<{ frameworks: any[] }>('/compliance/frameworks'),
   getFramework: (id: string) => request<any>(`/compliance/frameworks/${id}`),
   createFramework: (data: any) => request<any>('/compliance/frameworks', { method: 'POST', body: JSON.stringify(data) }),
+  updateFramework: (id: string, data: any) => request<any>(`/compliance/frameworks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFramework: (id: string) => request<any>(`/compliance/frameworks/${id}`, { method: 'DELETE' }),
   importFrameworkCsv: (data: { code: string; name: string; version?: string; csv_content: string }) => request<any>('/compliance/frameworks/import-csv', {
     method: 'POST',
     body: JSON.stringify(data)
@@ -153,16 +168,15 @@ export const api = {
 
   addGap: (reqId: string, data: any) => request<any>(`/compliance/requirements/${reqId}/gaps`, { method: 'POST', body: JSON.stringify(data) }),
   updateGap: (gapId: string, data: any) => request<any>(`/compliance/gaps/${gapId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteGap: (gapId: string) => request<any>(`/compliance/gaps/${gapId}`, { method: 'DELETE' }),
 
   // Shared
   getCalendarEvents: (params?: { start?: string; end?: string; module?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ events: any[] }>(`/calendar/events${query ? `?${query}` : ''}`);
+    return request<{ events: any[] }>(`/calendar/events${buildQueryString(params)}`);
   },
   getNotifications: () => request<any>('/notifications'),
   getAuditTrail: (params?: any) => {
-    const query = new URLSearchParams(params as any).toString();
-    return request<{ logs: any[]; total: number }>(`/audit-trail${query ? `?${query}` : ''}`);
+    return request<{ logs: any[]; total: number }>(`/audit-trail${buildQueryString(params)}`);
   },
 
   // AI Assistant

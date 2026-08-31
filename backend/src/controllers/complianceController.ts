@@ -205,4 +205,34 @@ export class ComplianceController {
       next(err);
     }
   }
+
+  static async updateFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const framework = await ComplianceService.updateFramework(id, req.body, req.user, req.ip);
+      res.json(framework);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await ComplianceService.deleteFramework(id, req.user, req.ip);
+      res.json({ message: 'Framework deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteGap(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await ComplianceService.deleteGap(id, req.user, req.ip);
+      res.json({ message: 'Gap record deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

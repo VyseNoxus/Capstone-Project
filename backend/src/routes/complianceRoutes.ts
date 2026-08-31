@@ -12,6 +12,8 @@ router.get('/dashboard-metrics', authenticateJWT, ComplianceController.getDashbo
 router.get('/frameworks', authenticateJWT, ComplianceController.listFrameworks);
 router.get('/frameworks/:id', authenticateJWT, ComplianceController.getFrameworkById);
 router.post('/frameworks', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.createFramework);
+router.put('/frameworks/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.updateFramework);
+router.delete('/frameworks/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.deleteFramework);
 router.post('/frameworks/import-csv', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.importCsv);
 
 // Requirements / Clauses
@@ -35,5 +37,6 @@ router.delete('/evidence/:id', authenticateJWT, requireRoles(['admin', 'grc_user
 // Gaps & Remediation
 router.post('/requirements/:id/gaps', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.addGap);
 router.put('/gaps/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), ComplianceController.updateGap);
+router.delete('/gaps/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.deleteGap);
 
 export default router;

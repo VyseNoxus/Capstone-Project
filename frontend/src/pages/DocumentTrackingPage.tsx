@@ -35,6 +35,11 @@ export const DocumentTrackingPage: React.FC = () => {
   const [selectedDoc, setSelectedDoc] = useState<any>(null);
   const [previewDoc, setPreviewDoc] = useState<GrcDocument | null>(null);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<GrcDocument | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [editFormError, setEditFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     title: '',
@@ -46,6 +51,21 @@ export const DocumentTrackingPage: React.FC = () => {
     renewal_duration_months: 12,
     start_date: new Date().toISOString().split('T')[0],
     end_date: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+    content_summary: '',
+    file_content_text: '',
+    file: null as File | null
+  });
+
+  const [editForm, setEditForm] = useState({
+    title: '',
+    document_number: '',
+    document_type: 'policy' as DocumentType,
+    department: '',
+    owner_name: '',
+    version: '1.0',
+    renewal_duration_months: 12,
+    start_date: '',
+    end_date: '',
     content_summary: '',
     file_content_text: '',
     file: null as File | null
@@ -77,8 +97,82 @@ export const DocumentTrackingPage: React.FC = () => {
     }
   };
 
+  const handleOpenEditDoc = (doc: GrcDocument) => {
+    setEditingDoc(doc);
+    setEditFormError(null);
+    setEditForm({
+      title: doc.title || '',
+      document_number: doc.document_number || '',
+      document_type: doc.document_type || 'policy',
+      department: doc.department || '',
+      owner_name: doc.owner_name || '',
+      version: doc.version || '1.0',
+      renewal_duration_months: doc.renewal_duration_months || 12,
+      start_date: doc.start_date ? new Date(doc.start_date).toISOString().split('T')[0] : '',
+      end_date: doc.end_date ? new Date(doc.end_date).toISOString().split('T')[0] : '',
+      content_summary: doc.content_summary || '',
+      file_content_text: doc.file_content_text || '',
+      file: null
+    });
+    setIsEditModalOpen(true);
+  };
+
+  const handleUpdateDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDoc) return;
+    setEditFormError(null);
+    setIsSubmitting(true);
+    try {
+      const formData = new FormData();
+      formData.append('title', editForm.title);
+      formData.append('document_number', editForm.document_number);
+      formData.append('document_type', editForm.document_type);
+      formData.append('department', editForm.department);
+      formData.append('owner_name', editForm.owner_name);
+      formData.append('version', editForm.version);
+      formData.append('renewal_duration_months', String(editForm.renewal_duration_months));
+      formData.append('start_date', editForm.start_date);
+      formData.append('end_date', editForm.end_date);
+      if (editForm.content_summary) formData.append('content_summary', editForm.content_summary);
+      if (editForm.file_content_text) formData.append('file_content_text', editForm.file_content_text);
+      if (editForm.file) formData.append('file', editForm.file);
+
+      await api.updateDocument(editingDoc.id, formData);
+      setIsEditModalOpen(false);
+      setEditingDoc(null);
+      loadDocuments();
+      if (selectedDoc && selectedDoc.id === editingDoc.id) {
+        const full = await api.getDocument(editingDoc.id);
+        setSelectedDoc(full);
+      }
+    } catch (err: any) {
+      console.error('Failed to update document:', err);
+      setEditFormError(err.message || 'Failed to update document');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteDocument = async (doc: GrcDocument) => {
+    if (!window.confirm(`Are you sure you want to permanently delete document "${doc.document_number} - ${doc.title}"?`)) {
+      return;
+    }
+    try {
+      await api.deleteDocument(doc.id);
+      if (selectedDoc && selectedDoc.id === doc.id) {
+        setSelectedDoc(null);
+      }
+      loadDocuments();
+    } catch (err) {
+      console.error('Failed to delete document:', err);
+      alert('Failed to delete document');
+    }
+  };
+
   const handleCreateDocument = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    setIsSubmitting(true);
     try {
       const formData = new FormData();
       formData.append('title', form.title);
@@ -96,9 +190,26 @@ export const DocumentTrackingPage: React.FC = () => {
 
       await api.createDocument(formData);
       setIsUploadModalOpen(false);
+      setForm({
+        title: '',
+        document_number: `POL-CYBER-${String(documents.length + 6).padStart(3, '0')}`,
+        document_type: 'policy' as DocumentType,
+        department: 'Cybersecurity Governance',
+        owner_name: user?.full_name || 'Policy Owner',
+        version: '1.0',
+        renewal_duration_months: 12,
+        start_date: new Date().toISOString().split('T')[0],
+        end_date: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+        content_summary: '',
+        file_content_text: '',
+        file: null
+      });
       loadDocuments();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to create document:', err);
+      setFormError(err.message || 'Failed to register document');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -130,7 +241,7 @@ export const DocumentTrackingPage: React.FC = () => {
     {
       header: 'Actions',
       accessor: (r) => (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -139,7 +250,27 @@ export const DocumentTrackingPage: React.FC = () => {
             className="p-1.5 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs flex items-center gap-1 border border-grc-700"
             title="Preview Text / Document"
           >
-            <Eye className="w-3.5 h-3.5" /> Preview
+            <Eye className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenEditDoc(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs flex items-center gap-1 border border-grc-700"
+            title="Edit Document"
+          >
+            <Edit className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeleteDocument(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs flex items-center gap-1 border border-grc-700"
+            title="Delete Document"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={(e) => {
@@ -276,6 +407,24 @@ export const DocumentTrackingPage: React.FC = () => {
                 <button
                   onClick={() => {
                     const doc = selectedDoc;
+                    handleOpenEditDoc(doc);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Edit className="w-3.5 h-3.5" /> Edit Document
+                </button>
+                <button
+                  onClick={() => {
+                    const doc = selectedDoc;
+                    handleDeleteDocument(doc);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
+                <button
+                  onClick={() => {
+                    const doc = selectedDoc;
                     setSelectedDoc(null);
                     setPreviewDoc(doc);
                   }}
@@ -396,6 +545,13 @@ export const DocumentTrackingPage: React.FC = () => {
         maxWidth="2xl"
       >
         <form onSubmit={handleCreateDocument} className="space-y-4 text-xs">
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Document Number</label>
@@ -534,9 +690,190 @@ export const DocumentTrackingPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5"
             >
-              Register Document
+              {isSubmitting ? 'Registering...' : 'Register Document'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Document Modal */}
+      <Modal
+        isOpen={isEditModalOpen && !!editingDoc}
+        onClose={() => {
+          setIsEditModalOpen(false);
+          setEditingDoc(null);
+        }}
+        title={`Edit Document: ${editingDoc?.document_number || ''}`}
+        subtitle="Update metadata, renewal cycles, review dates, or attach an updated binary"
+        maxWidth="2xl"
+      >
+        <form onSubmit={handleUpdateDocument} className="space-y-4 text-xs">
+          {editFormError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{editFormError}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Number</label>
+              <input
+                type="text"
+                required
+                value={editForm.document_number}
+                onChange={(e) => setEditForm({ ...editForm, document_number: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Type</label>
+              <select
+                value={editForm.document_type}
+                onChange={(e) => setEditForm({ ...editForm, document_type: e.target.value as any })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-semibold"
+              >
+                <option value="policy">Policy</option>
+                <option value="standard">Standard</option>
+                <option value="procedure">Procedure</option>
+                <option value="playbook">Playbook</option>
+                <option value="guideline">Guideline</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Title</label>
+              <input
+                type="text"
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Version</label>
+              <input
+                type="text"
+                required
+                value={editForm.version}
+                onChange={(e) => setEditForm({ ...editForm, version: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Department</label>
+              <input
+                type="text"
+                required
+                value={editForm.department}
+                onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Owner Name</label>
+              <input
+                type="text"
+                required
+                value={editForm.owner_name}
+                onChange={(e) => setEditForm({ ...editForm, owner_name: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Effective Start Date</label>
+              <input
+                type="date"
+                required
+                value={editForm.start_date}
+                onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Review Due Date (End Date)</label>
+              <input
+                type="date"
+                required
+                value={editForm.end_date}
+                onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Renewal Cycle (Months)</label>
+              <input
+                type="number"
+                min={1}
+                max={36}
+                required
+                value={editForm.renewal_duration_months}
+                onChange={(e) => setEditForm({ ...editForm, renewal_duration_months: parseInt(e.target.value, 10) })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white text-center font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Content Summary</label>
+            <textarea
+              rows={2}
+              value={editForm.content_summary}
+              onChange={(e) => setEditForm({ ...editForm, content_summary: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Document Body (Markdown / Text Preview)</label>
+            <textarea
+              rows={4}
+              value={editForm.file_content_text}
+              onChange={(e) => setEditForm({ ...editForm, file_content_text: e.target.value })}
+              className="w-full p-2.5 bg-grc-950 border border-grc-700 rounded-xl text-xs font-mono text-grc-200"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">
+              Replace Attached File (Optional {editingDoc?.file_name ? `• Current: ${editingDoc.file_name}` : ''})
+            </label>
+            <input
+              type="file"
+              onChange={(e) => setEditForm({ ...editForm, file: e.target.files?.[0] || null })}
+              className="w-full p-2 bg-grc-800 border border-grc-700 rounded-xl text-grc-300 text-xs"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditModalOpen(false);
+                setEditingDoc(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5"
+            >
+              {isSubmitting ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>

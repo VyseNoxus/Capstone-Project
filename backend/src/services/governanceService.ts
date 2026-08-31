@@ -110,6 +110,8 @@ export class GovernanceService {
   // 2. AUDITS & FINDINGS
   // =========================================================================
   static async listAudits(filters?: { search?: string; status?: string; type?: string }): Promise<Audit[]> {
+    const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
+
     let sql = `
       SELECT a.*,
         json_build_object(
@@ -128,19 +130,19 @@ export class GovernanceService {
     const params: any[] = [];
     let idx = 1;
 
-    if (filters?.status && filters.status !== 'all') {
+    if (isClean(filters?.status)) {
       sql += ` AND a.status = $${idx++}`;
-      params.push(filters.status);
+      params.push(filters!.status);
     }
 
-    if (filters?.type && filters.type !== 'all') {
+    if (isClean(filters?.type)) {
       sql += ` AND a.audit_type = $${idx++}`;
-      params.push(filters.type);
+      params.push(filters!.type);
     }
 
-    if (filters?.search) {
+    if (isClean(filters?.search)) {
       sql += ` AND (a.name ILIKE $${idx} OR a.audit_code ILIKE $${idx} OR a.auditor ILIKE $${idx} OR a.audit_owner ILIKE $${idx})`;
-      params.push(`%${filters.search}%`);
+      params.push(`%${filters!.search}%`);
       idx++;
     }
 
@@ -372,6 +374,8 @@ export class GovernanceService {
   // 3. GOVERNANCE ACTIVITIES
   // =========================================================================
   static async listActivities(filters?: { search?: string; status?: string; type?: string }): Promise<GovernanceActivity[]> {
+    const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
+
     let sql = `
       SELECT ga.*, d.title as related_document_title, d.document_number as related_document_number
       FROM governance_activities ga
@@ -381,19 +385,19 @@ export class GovernanceService {
     const params: any[] = [];
     let idx = 1;
 
-    if (filters?.status && filters.status !== 'all') {
+    if (isClean(filters?.status)) {
       sql += ` AND ga.status = $${idx++}`;
-      params.push(filters.status);
+      params.push(filters!.status);
     }
 
-    if (filters?.type && filters.type !== 'all') {
+    if (isClean(filters?.type)) {
       sql += ` AND ga.activity_type = $${idx++}`;
-      params.push(filters.type);
+      params.push(filters!.type);
     }
 
-    if (filters?.search) {
+    if (isClean(filters?.search)) {
       sql += ` AND (ga.name ILIKE $${idx} OR ga.owner ILIKE $${idx} OR ga.description ILIKE $${idx})`;
-      params.push(`%${filters.search}%`);
+      params.push(`%${filters!.search}%`);
       idx++;
     }
 
@@ -700,6 +704,102 @@ export class GovernanceService {
       });
 
       return { draft: approvedDraft, document: newDoc };
+    });
+  }
+
+  static async deleteAudit(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<Audit>('SELECT * FROM audits WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Audit record not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM audits WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_AUDIT',
+      module: 'governance',
+      recordId: id,
+      recordName: current.audit_code,
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
+
+  static async deleteFinding(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<AuditFinding>('SELECT * FROM audit_findings WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Finding record not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM audit_findings WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_FINDING',
+      module: 'governance',
+      recordId: id,
+      recordName: current.finding_code,
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
+
+  static async deleteActivity(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<GovernanceActivity>('SELECT * FROM governance_activities WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Governance activity not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM governance_activities WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_ACTIVITY',
+      module: 'governance',
+      recordId: id,
+      recordName: current.name,
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
+
+  static async deletePolicyDraft(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Policy draft not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM policy_drafts WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_POLICY_DRAFT',
+      module: 'governance',
+      recordId: id,
+      recordName: current.title,
+      previousValue: current,
+      ipAddress: ip
     });
   }
 }

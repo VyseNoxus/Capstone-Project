@@ -13,7 +13,9 @@ import {
   ExternalLink,
   ChevronRight,
   ShieldAlert,
-  Send
+  Send,
+  Edit,
+  Trash2
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
@@ -154,6 +156,126 @@ export const RiskPage: React.FC = () => {
     }
   };
 
+  const [isEditRiskModalOpen, setIsEditRiskModalOpen] = useState(false);
+  const [editingRisk, setEditingRisk] = useState<Risk | null>(null);
+
+  const [isEditDeviationModalOpen, setIsEditDeviationModalOpen] = useState(false);
+  const [editingDeviation, setEditingDeviation] = useState<RiskDeviation | null>(null);
+
+  const [editRiskForm, setEditRiskForm] = useState<any>({
+    risk_name: '',
+    system_name: '',
+    gar_number: '',
+    risk_owner: '',
+    category: 'infrastructure',
+    team_department: '',
+    risk_date: '',
+    status: 'identified',
+    description: ''
+  });
+
+  const [editDeviationForm, setEditDeviationForm] = useState<any>({
+    deviation_code: '',
+    system_name: '',
+    business_unit: '',
+    description: '',
+    justification: '',
+    risk_rating: 'medium',
+    compensating_measures: '',
+    requested_start_date: '',
+    expiry_date: '',
+    approval_status: 'pending',
+    status: 'active'
+  });
+
+  const handleOpenEditRisk = (risk: Risk) => {
+    setEditingRisk(risk);
+    setEditRiskForm({
+      risk_name: risk.risk_name,
+      system_name: risk.system_name,
+      gar_number: risk.gar_number,
+      risk_owner: risk.risk_owner,
+      category: risk.category,
+      team_department: risk.team_department,
+      risk_date: risk.risk_date ? new Date(risk.risk_date).toISOString().split('T')[0] : '',
+      status: risk.status,
+      description: risk.description || ''
+    });
+    setIsEditRiskModalOpen(true);
+  };
+
+  const handleUpdateRisk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRisk) return;
+    try {
+      await api.updateRisk(editingRisk.id, editRiskForm);
+      setIsEditRiskModalOpen(false);
+      setEditingRisk(null);
+      loadRiskData();
+      if (selectedRisk && selectedRisk.id === editingRisk.id) {
+        handleOpenRiskDetail(editingRisk);
+      }
+    } catch (err) {
+      console.error('Failed to update risk:', err);
+    }
+  };
+
+  const handleDeleteRisk = async (risk: Risk) => {
+    if (!window.confirm(`Are you sure you want to delete risk "${risk.risk_code} - ${risk.risk_name}"?`)) return;
+    try {
+      await api.deleteRisk(risk.id);
+      if (selectedRisk && selectedRisk.id === risk.id) {
+        setSelectedRisk(null);
+      }
+      loadRiskData();
+    } catch (err) {
+      console.error('Failed to delete risk:', err);
+      alert('Failed to delete risk');
+    }
+  };
+
+  const handleOpenEditDeviation = (dev: RiskDeviation) => {
+    setEditingDeviation(dev);
+    setEditDeviationForm({
+      deviation_code: dev.deviation_code,
+      system_name: dev.system_name,
+      business_unit: dev.business_unit,
+      description: dev.description,
+      justification: dev.justification,
+      risk_rating: dev.risk_rating,
+      compensating_measures: dev.compensating_measures || '',
+      requested_start_date: dev.requested_start_date ? new Date(dev.requested_start_date).toISOString().split('T')[0] : '',
+      expiry_date: dev.expiry_date ? new Date(dev.expiry_date).toISOString().split('T')[0] : '',
+      approval_status: dev.approval_status,
+      status: dev.status
+    });
+    setIsEditDeviationModalOpen(true);
+  };
+
+  const handleUpdateDeviation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDeviation) return;
+    try {
+      await api.updateDeviation(editingDeviation.id, editDeviationForm);
+      setIsEditDeviationModalOpen(false);
+      setEditingDeviation(null);
+      loadRiskData();
+    } catch (err) {
+      console.error('Failed to update deviation:', err);
+    }
+  };
+
+  const handleDeleteDeviation = async (dev: RiskDeviation) => {
+    if (!window.confirm(`Are you sure you want to delete deviation "${dev.deviation_code} - ${dev.system_name}"?`)) return;
+    try {
+      await api.deleteDeviation(dev.id);
+      loadRiskData();
+    } catch (err) {
+      console.error('Failed to delete deviation:', err);
+      alert('Failed to delete deviation');
+    }
+  };
+
   // Filter risks if cell selected on heatmap
   const filteredRisks = selectedCell
     ? risks.filter(r => r.assessment?.current_likelihood === selectedCell.likelihood && r.assessment?.current_impact === selectedCell.impact)
@@ -180,15 +302,38 @@ export const RiskPage: React.FC = () => {
     {
       header: 'Actions',
       accessor: (r) => (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleOpenRiskDetail(r);
-          }}
-          className="px-2.5 py-1 rounded-lg bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50 transition-colors"
-        >
-          View Detail <ChevronRight className="w-3 h-3" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenRiskDetail(r);
+            }}
+            className="px-2 py-1 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50"
+            title="View Details"
+          >
+            Detail <ChevronRight className="w-3 h-3" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenEditRisk(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+            title="Edit Risk"
+          >
+            <Edit className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeleteRisk(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+            title="Delete Risk"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )
     }
   ];
@@ -201,7 +346,34 @@ export const RiskPage: React.FC = () => {
     { header: 'Risk Rating', accessor: (r) => <StatusBadge status={r.risk_rating} size="sm" />, sortable: true },
     { header: 'Expiry Date', accessor: (r) => new Date(r.expiry_date).toLocaleDateString(), sortable: true },
     { header: 'Approval', accessor: (r) => <StatusBadge status={r.approval_status} size="sm" />, sortable: true },
-    { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true }
+    { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
+    {
+      header: 'Actions',
+      accessor: (r) => (
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenEditDeviation(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+            title="Edit Deviation"
+          >
+            <Edit className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeleteDeviation(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+            title="Delete Deviation"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )
+    }
   ];
 
   return (
@@ -405,12 +577,34 @@ export const RiskPage: React.FC = () => {
           subtitle={`System: ${selectedRisk.system_name} • Owner: ${selectedRisk.risk_owner} • GAR Ref: ${selectedRisk.gar_number}`}
           maxWidth="4xl"
           footer={
-            <button
-              onClick={() => setSelectedRisk(null)}
-              className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold"
-            >
-              Close Detail
-            </button>
+            <div className="flex items-center justify-between w-full">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    const risk = selectedRisk;
+                    handleOpenEditRisk(risk);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Edit className="w-3.5 h-3.5" /> Edit Risk
+                </button>
+                <button
+                  onClick={() => {
+                    const risk = selectedRisk;
+                    handleDeleteRisk(risk);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Risk
+                </button>
+              </div>
+              <button
+                onClick={() => setSelectedRisk(null)}
+                className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold"
+              >
+                Close Detail
+              </button>
+            </div>
           }
         >
           <div className="space-y-6 text-sm">
@@ -926,6 +1120,276 @@ export const RiskPage: React.FC = () => {
               className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
             >
               Submit Deviation Request
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Risk Modal */}
+      <Modal
+        isOpen={isEditRiskModalOpen && !!editingRisk}
+        onClose={() => {
+          setIsEditRiskModalOpen(false);
+          setEditingRisk(null);
+        }}
+        title={`Edit Risk Scenario: ${editingRisk?.risk_code || ''}`}
+        subtitle="Update scenario name, asset, category, owner, and lifecycle status"
+        maxWidth="2xl"
+      >
+        <form onSubmit={handleUpdateRisk} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Risk Scenario Title</label>
+            <input
+              type="text"
+              required
+              value={editRiskForm.risk_name}
+              onChange={(e) => setEditRiskForm({ ...editRiskForm, risk_name: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Impacted Asset / System</label>
+              <input
+                type="text"
+                required
+                value={editRiskForm.system_name}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, system_name: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">GAR Number</label>
+              <input
+                type="text"
+                required
+                value={editRiskForm.gar_number}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, gar_number: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Risk Owner</label>
+              <input
+                type="text"
+                required
+                value={editRiskForm.risk_owner}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, risk_owner: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Team / Department</label>
+              <input
+                type="text"
+                required
+                value={editRiskForm.team_department}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, team_department: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Category</label>
+              <select
+                value={editRiskForm.category}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, category: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="infrastructure">Infrastructure</option>
+                <option value="application">Application</option>
+                <option value="data_privacy">Data Privacy</option>
+                <option value="vendor">Vendor / Third Party</option>
+                <option value="compliance">Compliance</option>
+                <option value="operational">Operational</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Identification Date</label>
+              <input
+                type="date"
+                required
+                value={editRiskForm.risk_date}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, risk_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Status</label>
+              <select
+                value={editRiskForm.status}
+                onChange={(e) => setEditRiskForm({ ...editRiskForm, status: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="identified">Identified</option>
+                <option value="assessed">Assessed</option>
+                <option value="mitigated">Mitigated</option>
+                <option value="accepted">Accepted</option>
+                <option value="closed">Closed</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Risk Description & Threat Event</label>
+            <textarea
+              rows={3}
+              value={editRiskForm.description}
+              onChange={(e) => setEditRiskForm({ ...editRiskForm, description: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditRiskModalOpen(false);
+                setEditingRisk(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+            >
+              Save Risk Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Deviation Modal */}
+      <Modal
+        isOpen={isEditDeviationModalOpen && !!editingDeviation}
+        onClose={() => {
+          setIsEditDeviationModalOpen(false);
+          setEditingDeviation(null);
+        }}
+        title={`Edit Risk Deviation: ${editingDeviation?.deviation_code || ''}`}
+        subtitle="Update justification, approval status, compensating measures, and expiration"
+        maxWidth="2xl"
+      >
+        <form onSubmit={handleUpdateDeviation} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Impacted System / Asset</label>
+              <input
+                type="text"
+                required
+                value={editDeviationForm.system_name}
+                onChange={(e) => setEditDeviationForm({ ...editDeviationForm, system_name: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Business Unit</label>
+              <input
+                type="text"
+                required
+                value={editDeviationForm.business_unit}
+                onChange={(e) => setEditDeviationForm({ ...editDeviationForm, business_unit: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Deviation Reason / Policy Exception</label>
+            <textarea
+              rows={2}
+              required
+              value={editDeviationForm.description}
+              onChange={(e) => setEditDeviationForm({ ...editDeviationForm, description: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Technical / Operational Justification</label>
+            <textarea
+              rows={2}
+              required
+              value={editDeviationForm.justification}
+              onChange={(e) => setEditDeviationForm({ ...editDeviationForm, justification: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Compensating Security Controls</label>
+            <textarea
+              rows={2}
+              required
+              value={editDeviationForm.compensating_measures}
+              onChange={(e) => setEditDeviationForm({ ...editDeviationForm, compensating_measures: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Risk Rating</label>
+              <select
+                value={editDeviationForm.risk_rating}
+                onChange={(e) => setEditDeviationForm({ ...editDeviationForm, risk_rating: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Approval Status</label>
+              <select
+                value={editDeviationForm.approval_status}
+                onChange={(e) => setEditDeviationForm({ ...editDeviationForm, approval_status: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="expired">Expired</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Expiration Date</label>
+              <input
+                type="date"
+                required
+                value={editDeviationForm.expiry_date}
+                onChange={(e) => setEditDeviationForm({ ...editDeviationForm, expiry_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditDeviationModalOpen(false);
+                setEditingDeviation(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+            >
+              Save Deviation Changes
             </button>
           </div>
         </form>

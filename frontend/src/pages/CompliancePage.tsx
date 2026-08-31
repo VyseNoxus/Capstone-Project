@@ -17,7 +17,9 @@ import {
   Building,
   HelpCircle,
   Download,
-  X
+  X,
+  Edit,
+  Trash2
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
@@ -226,6 +228,129 @@ export const CompliancePage: React.FC = () => {
     }
   };
 
+  const [isEditFrameworkModalOpen, setIsEditFrameworkModalOpen] = useState(false);
+  const [editingFramework, setEditingFramework] = useState<Framework | null>(null);
+  const [editFrameworkForm, setEditFrameworkForm] = useState<any>({
+    code: '',
+    name: '',
+    version: '1.0',
+    description: '',
+    category: '',
+    authority_body: '',
+    status: 'in_assessment'
+  });
+
+  const [isEditGapModalOpen, setIsEditGapModalOpen] = useState(false);
+  const [editingGap, setEditingGap] = useState<any>(null);
+  const [editGapForm, setEditGapForm] = useState<any>({
+    gap_description: '',
+    severity: 'medium',
+    recommended_remediation: '',
+    due_date: '',
+    remediation_owner: '',
+    status: 'open'
+  });
+
+  const handleOpenEditFramework = (fw: Framework) => {
+    setEditingFramework(fw);
+    setEditFrameworkForm({
+      code: fw.code,
+      name: fw.name,
+      version: fw.version || '1.0',
+      description: fw.description || '',
+      category: fw.category || '',
+      authority_body: fw.authority_body || '',
+      status: fw.status || 'in_assessment'
+    });
+    setIsEditFrameworkModalOpen(true);
+  };
+
+  const handleUpdateFramework = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingFramework) return;
+    try {
+      await api.updateFramework(editingFramework.id, editFrameworkForm);
+      setIsEditFrameworkModalOpen(false);
+      setEditingFramework(null);
+      loadComplianceData();
+      if (selectedFramework && selectedFramework.id === editingFramework.id) {
+        handleOpenFramework(editingFramework);
+      }
+    } catch (err) {
+      console.error('Failed to update framework:', err);
+    }
+  };
+
+  const handleDeleteFramework = async (fw: Framework) => {
+    if (!window.confirm(`Are you sure you want to delete framework "${fw.code} - ${fw.name}" and all its requirements?`)) return;
+    try {
+      await api.deleteFramework(fw.id);
+      if (selectedFramework && selectedFramework.id === fw.id) {
+        setSelectedFramework(null);
+      }
+      loadComplianceData();
+    } catch (err) {
+      console.error('Failed to delete framework:', err);
+      alert('Failed to delete framework');
+    }
+  };
+
+  const handleOpenEditGap = (gap: any) => {
+    setEditingGap(gap);
+    setEditGapForm({
+      gap_description: gap.gap_description,
+      severity: gap.severity,
+      recommended_remediation: gap.recommended_remediation,
+      due_date: gap.due_date ? new Date(gap.due_date).toISOString().split('T')[0] : '',
+      remediation_owner: gap.remediation_owner,
+      status: gap.status
+    });
+    setIsEditGapModalOpen(true);
+  };
+
+  const handleUpdateGap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGap || !selectedRequirement) return;
+    try {
+      await api.updateGap(editingGap.id, editGapForm);
+      setIsEditGapModalOpen(false);
+      setEditingGap(null);
+      const updated = await api.getRequirement(selectedRequirement.id);
+      setSelectedRequirement(updated);
+      loadComplianceData();
+    } catch (err) {
+      console.error('Failed to update gap:', err);
+    }
+  };
+
+  const handleDeleteGap = async (gap: any) => {
+    if (!window.confirm(`Are you sure you want to delete gap "${gap.gap_description}"?`)) return;
+    if (!selectedRequirement) return;
+    try {
+      await api.deleteGap(gap.id);
+      const updated = await api.getRequirement(selectedRequirement.id);
+      setSelectedRequirement(updated);
+      loadComplianceData();
+    } catch (err) {
+      console.error('Failed to delete gap:', err);
+      alert('Failed to delete gap');
+    }
+  };
+
+  const handleDeleteEvidence = async (ev: any) => {
+    if (!window.confirm(`Are you sure you want to delete evidence "${ev.name}"?`)) return;
+    if (!selectedRequirement) return;
+    try {
+      await api.deleteEvidence(ev.id);
+      const updated = await api.getRequirement(selectedRequirement.id);
+      setSelectedRequirement(updated);
+      loadComplianceData();
+    } catch (err) {
+      console.error('Failed to delete evidence:', err);
+      alert('Failed to delete evidence');
+    }
+  };
+
   const frameworkColumns: Column<Framework>[] = [
     { header: 'Framework Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.code}</span>, sortable: true },
     { header: 'Framework Name', accessor: 'name', sortable: true },
@@ -264,15 +389,38 @@ export const CompliancePage: React.FC = () => {
     {
       header: 'Actions',
       accessor: (r) => (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleOpenFramework(r);
-          }}
-          className="px-2.5 py-1 rounded-lg bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50 transition-colors"
-        >
-          Open Clauses <ChevronRight className="w-3 h-3" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenFramework(r);
+            }}
+            className="px-2 py-1 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50"
+            title="Open Clauses"
+          >
+            Clauses <ChevronRight className="w-3 h-3" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenEditFramework(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+            title="Edit Framework"
+          >
+            <Edit className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeleteFramework(r);
+            }}
+            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+            title="Delete Framework"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )
     }
   ];
@@ -775,6 +923,13 @@ export const CompliancePage: React.FC = () => {
                               Link <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
+                          <button
+                            onClick={() => handleDeleteEvidence(ev)}
+                            className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+                            title="Delete Evidence"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
                         </div>
                       </div>
                     ))
@@ -809,7 +964,23 @@ export const CompliancePage: React.FC = () => {
                             <StatusBadge status={g.severity} size="sm" />
                             <h5 className="font-bold text-white text-xs">{g.gap_description}</h5>
                           </div>
-                          <StatusBadge status={g.status} size="sm" />
+                          <div className="flex items-center gap-2">
+                            <StatusBadge status={g.status} size="sm" />
+                            <button
+                              onClick={() => handleOpenEditGap(g)}
+                              className="p-1 rounded bg-grc-900 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+                              title="Edit Gap"
+                            >
+                              <Edit className="w-3 h-3" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteGap(g)}
+                              className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+                              title="Delete Gap"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                         <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
                           <span className="text-grc-400 font-semibold block mb-0.5">Recommended Remediation:</span>
@@ -1133,6 +1304,224 @@ export const CompliancePage: React.FC = () => {
               className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold"
             >
               Log Gap
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Framework Modal */}
+      <Modal
+        isOpen={isEditFrameworkModalOpen && !!editingFramework}
+        onClose={() => {
+          setIsEditFrameworkModalOpen(false);
+          setEditingFramework(null);
+        }}
+        title={`Edit Framework: ${editingFramework?.code || ''}`}
+        subtitle="Update framework name, version, description, and status"
+        maxWidth="2xl"
+      >
+        <form onSubmit={handleUpdateFramework} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Framework Code</label>
+              <input
+                type="text"
+                required
+                value={editFrameworkForm.code}
+                onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, code: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Version</label>
+              <input
+                type="text"
+                required
+                value={editFrameworkForm.version}
+                onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, version: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Framework Name</label>
+            <input
+              type="text"
+              required
+              value={editFrameworkForm.name}
+              onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, name: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Category / Domain</label>
+              <input
+                type="text"
+                value={editFrameworkForm.category}
+                onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, category: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Authority Body</label>
+              <input
+                type="text"
+                value={editFrameworkForm.authority_body}
+                onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, authority_body: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Status</label>
+            <select
+              value={editFrameworkForm.status}
+              onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, status: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            >
+              <option value="not_started">Not Started</option>
+              <option value="in_assessment">In Assessment</option>
+              <option value="completed">Completed</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Description</label>
+            <textarea
+              rows={3}
+              value={editFrameworkForm.description}
+              onChange={(e) => setEditFrameworkForm({ ...editFrameworkForm, description: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditFrameworkModalOpen(false);
+                setEditingFramework(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+            >
+              Save Framework Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Gap Modal */}
+      <Modal
+        isOpen={isEditGapModalOpen && !!editingGap}
+        onClose={() => {
+          setIsEditGapModalOpen(false);
+          setEditingGap(null);
+        }}
+        title="Edit Compliance Gap & Remediation Plan"
+        subtitle="Update deficiency details, remediation owner, due date, and status"
+        maxWidth="lg"
+      >
+        <form onSubmit={handleUpdateGap} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Gap / Deficiency Description</label>
+            <textarea
+              rows={2}
+              required
+              value={editGapForm.gap_description}
+              onChange={(e) => setEditGapForm({ ...editGapForm, gap_description: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Severity</label>
+              <select
+                value={editGapForm.severity}
+                onChange={(e) => setEditGapForm({ ...editGapForm, severity: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Status</label>
+              <select
+                value={editGapForm.status}
+                onChange={(e) => setEditGapForm({ ...editGapForm, status: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="open">Open</option>
+                <option value="in_progress">In Progress</option>
+                <option value="remediated">Remediated / Closed</option>
+                <option value="risk_accepted">Risk Accepted</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Remediation Due Date</label>
+              <input
+                type="date"
+                required
+                value={editGapForm.due_date}
+                onChange={(e) => setEditGapForm({ ...editGapForm, due_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Remediation Owner</label>
+              <input
+                type="text"
+                required
+                value={editGapForm.remediation_owner}
+                onChange={(e) => setEditGapForm({ ...editGapForm, remediation_owner: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Recommended Remediation Plan</label>
+            <textarea
+              rows={2}
+              required
+              value={editGapForm.recommended_remediation}
+              onChange={(e) => setEditGapForm({ ...editGapForm, recommended_remediation: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditGapModalOpen(false);
+                setEditingGap(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold"
+            >
+              Save Gap Changes
             </button>
           </div>
         </form>

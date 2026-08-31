@@ -162,37 +162,38 @@ export class RiskService {
       LEFT JOIN risk_treatments rt ON r.id = rt.risk_id
       WHERE 1=1
     `;
+    const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
     const params: any[] = [];
     let idx = 1;
 
-    if (filters?.owner && filters.owner !== 'all') {
+    if (isClean(filters?.owner)) {
       sql += ` AND r.risk_owner ILIKE $${idx++}`;
-      params.push(`%${filters.owner}%`);
+      params.push(`%${filters!.owner}%`);
     }
 
-    if (filters?.category && filters.category !== 'all') {
+    if (isClean(filters?.category)) {
       sql += ` AND r.category = $${idx++}`;
-      params.push(filters.category);
+      params.push(filters!.category);
     }
 
-    if (filters?.status && filters.status !== 'all') {
+    if (isClean(filters?.status)) {
       sql += ` AND r.status = $${idx++}`;
-      params.push(filters.status);
+      params.push(filters!.status);
     }
 
-    if (filters?.rating && filters.rating !== 'all') {
+    if (isClean(filters?.rating)) {
       sql += ` AND ra.current_rating = $${idx++}`;
-      params.push(filters.rating.toLowerCase());
+      params.push(filters!.rating!.toLowerCase());
     }
 
-    if (filters?.year && filters.year !== 'all') {
+    if (isClean(filters?.year)) {
       sql += ` AND EXTRACT(YEAR FROM r.risk_date) = $${idx++}`;
-      params.push(Number(filters.year));
+      params.push(Number(filters!.year));
     }
 
-    if (filters?.search) {
+    if (isClean(filters?.search)) {
       sql += ` AND (r.risk_name ILIKE $${idx} OR r.risk_code ILIKE $${idx} OR r.system_name ILIKE $${idx} OR r.gar_number ILIKE $${idx} OR r.description ILIKE $${idx})`;
-      params.push(`%${filters.search}%`);
+      params.push(`%${filters!.search}%`);
       idx++;
     }
 
@@ -715,6 +716,8 @@ export class RiskService {
   // 4. RISK DEVIATIONS
   // =========================================================================
   static async listDeviations(filters?: { search?: string; status?: string; business_unit?: string }): Promise<RiskDeviation[]> {
+    const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
+
     let sql = `
       SELECT rd.*, r.risk_code as related_risk_code, r.risk_name as related_risk_name
       FROM risk_deviations rd
@@ -724,19 +727,19 @@ export class RiskService {
     const params: any[] = [];
     let idx = 1;
 
-    if (filters?.status && filters.status !== 'all') {
+    if (isClean(filters?.status)) {
       sql += ` AND rd.status = $${idx++}`;
-      params.push(filters.status);
+      params.push(filters!.status);
     }
 
-    if (filters?.business_unit && filters.business_unit !== 'all') {
+    if (isClean(filters?.business_unit)) {
       sql += ` AND rd.business_unit ILIKE $${idx++}`;
-      params.push(`%${filters.business_unit}%`);
+      params.push(`%${filters!.business_unit}%`);
     }
 
-    if (filters?.search) {
+    if (isClean(filters?.search)) {
       sql += ` AND (rd.deviation_code ILIKE $${idx} OR rd.system_name ILIKE $${idx} OR rd.description ILIKE $${idx} OR rd.requestor_name ILIKE $${idx})`;
-      params.push(`%${filters.search}%`);
+      params.push(`%${filters!.search}%`);
       idx++;
     }
 
@@ -855,5 +858,53 @@ export class RiskService {
     });
 
     return updated;
+  }
+
+  static async deleteRisk(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<Risk>('SELECT * FROM risks WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Risk record not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM risks WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_RISK',
+      module: 'risk',
+      recordId: id,
+      recordName: current.risk_code,
+      previousValue: current,
+      ipAddress: ip
+    });
+  }
+
+  static async deleteDeviation(id: string, user?: any, ip?: string): Promise<void> {
+    const currentRes = await query<RiskDeviation>('SELECT * FROM risk_deviations WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Risk deviation not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+
+    await query('DELETE FROM risk_deviations WHERE id = $1', [id]);
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_RISK_DEVIATION',
+      module: 'risk',
+      recordId: id,
+      recordName: current.deviation_code,
+      previousValue: current,
+      ipAddress: ip
+    });
   }
 }

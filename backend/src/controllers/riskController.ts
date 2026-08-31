@@ -154,4 +154,24 @@ export class RiskController {
       next(err);
     }
   }
+
+  static async deleteRisk(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await RiskService.deleteRisk(id, req.user, req.ip);
+      res.json({ message: 'Risk record deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteDeviation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await RiskService.deleteDeviation(id, req.user, req.ip);
+      res.json({ message: 'Risk deviation deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
 }

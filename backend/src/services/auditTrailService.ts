@@ -12,50 +12,52 @@ export class AuditTrailService {
     limit?: number;
     offset?: number;
   }): Promise<{ logs: AuditLog[]; total: number }> {
+    const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
+
     let sql = 'SELECT * FROM audit_logs WHERE 1=1';
     let countSql = 'SELECT COUNT(*)::int as total FROM audit_logs WHERE 1=1';
     const params: any[] = [];
     let idx = 1;
 
-    if (filters?.module && filters.module !== 'all') {
+    if (isClean(filters?.module)) {
       sql += ` AND module = $${idx}`;
       countSql += ` AND module = $${idx}`;
-      params.push(filters.module);
+      params.push(filters!.module);
       idx++;
     }
 
-    if (filters?.action && filters.action !== 'all') {
+    if (isClean(filters?.action)) {
       sql += ` AND action = $${idx}`;
       countSql += ` AND action = $${idx}`;
-      params.push(filters.action);
+      params.push(filters!.action);
       idx++;
     }
 
-    if (filters?.user_name) {
+    if (isClean(filters?.user_name)) {
       sql += ` AND user_name ILIKE $${idx}`;
       countSql += ` AND user_name ILIKE $${idx}`;
-      params.push(`%${filters.user_name}%`);
+      params.push(`%${filters!.user_name}%`);
       idx++;
     }
 
-    if (filters?.startDate) {
+    if (isClean(filters?.startDate)) {
       sql += ` AND created_at >= $${idx}`;
       countSql += ` AND created_at >= $${idx}`;
-      params.push(filters.startDate);
+      params.push(filters!.startDate);
       idx++;
     }
 
-    if (filters?.endDate) {
+    if (isClean(filters?.endDate)) {
       sql += ` AND created_at <= $${idx}`;
       countSql += ` AND created_at <= $${idx}`;
-      params.push(filters.endDate);
+      params.push(filters!.endDate);
       idx++;
     }
 
-    if (filters?.search) {
+    if (isClean(filters?.search)) {
       sql += ` AND (record_name ILIKE $${idx} OR action ILIKE $${idx} OR user_name ILIKE $${idx} OR record_id ILIKE $${idx})`;
       countSql += ` AND (record_name ILIKE $${idx} OR action ILIKE $${idx} OR user_name ILIKE $${idx} OR record_id ILIKE $${idx})`;
-      params.push(`%${filters.search}%`);
+      params.push(`%${filters!.search}%`);
       idx++;
     }
 
