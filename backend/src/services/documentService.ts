@@ -1,4 +1,4 @@
-import { query } from '../db';
+import { query, withTransaction } from '../db';
 import { GrcDocument, DocumentStatus, DocumentType } from '../types';
 import { calculateDocumentStatus } from '../utils/dateForecast';
 import { logAuditTrail } from '../middleware/audit';
@@ -256,7 +256,11 @@ export class DocumentService {
     }
     const current = currentRes.rows[0];
 
-    await query('DELETE FROM documents WHERE id = $1', [id]);
+    await withTransaction(async (client) => {
+      // Remove any linked policy draft records referencing this document or sharing this document_number so the key is fully released
+      await client.query('DELETE FROM policy_drafts WHERE linked_document_id = $1 OR document_number = $2', [id, current.document_number]);
+      await client.query('DELETE FROM documents WHERE id = $1', [id]);
+    });
 
     await logAuditTrail({
       userId: user?.userId,

@@ -148,10 +148,11 @@ export interface GovernanceActivity {
   updated_at: string;
 }
 
-export type PolicyDraftStatus = 'draft' | 'under_review' | 'pending_approval' | 'approved';
+export type PolicyDraftStatus = 'draft' | 'under_review' | 'pending_approval' | 'approved' | 'superseded' | 'archived';
 
 export interface PolicyDraft {
   id: string;
+  document_number?: string;
   title: string;
   policy_type: DocumentType;
   category: string;
@@ -167,10 +168,61 @@ export interface PolicyDraft {
   approver_id?: string;
   approver_name?: string;
   approval_date?: string;
+  effective_date?: string;
+  next_review_date?: string;
+  review_frequency?: string;
+  workflow_stage?: string;
+  reviewer_decision?: string;
+  reviewer_comments?: string;
+  review_date?: string;
+  approver_decision?: string;
+  approver_comments?: string;
+  file_path?: string;
+  file_name?: string;
+  file_size?: number;
+  file_mime_type?: string;
   linked_document_id?: string;
   notes?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type Policy = PolicyDraft;
+
+export interface PolicyVersion {
+  id: string;
+  policy_id: string;
+  version: string;
+  content: string;
+  change_summary?: string;
+  author_name: string;
+  status: string;
+  approver_name?: string;
+  created_at: string;
+}
+
+export interface PolicyFrameworkMapping {
+  id: string;
+  policy_id: string;
+  requirement_id: string;
+  mapping_status: 'suggested' | 'approved' | 'rejected';
+  is_ai_suggested: boolean;
+  notes?: string;
+  created_at: string;
+  clause_number?: string;
+  framework_name?: string;
+  framework_code?: string;
+  requirement_title?: string;
+}
+
+export interface PolicyActivity {
+  id: string;
+  policy_id: string;
+  action: string;
+  user_id?: string;
+  user_name: string;
+  details?: string;
+  created_at: string;
 }
 
 export type RiskRating = 'low' | 'medium' | 'high' | 'critical';

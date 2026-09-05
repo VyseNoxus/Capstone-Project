@@ -407,6 +407,16 @@ export class GovernanceService {
     return res.rows;
   }
 
+  static async getActivityById(id: string): Promise<GovernanceActivity> {
+    const res = await query<GovernanceActivity>('SELECT * FROM governance_activities WHERE id = $1', [id]);
+    if (res.rows.length === 0) {
+      const err: any = new Error('Activity not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    return res.rows[0];
+  }
+
   static async createActivity(data: Partial<GovernanceActivity>, user?: any, ip?: string): Promise<GovernanceActivity> {
     const res = await query<GovernanceActivity>(`
       INSERT INTO governance_activities (
@@ -507,59 +517,179 @@ export class GovernanceService {
   }
 
   // =========================================================================
-  // 4. POLICY GOVERNANCE & DRAFTING (Human-in-the-Loop)
+  // =========================================================================
+  // 4. POLICY GOVERNANCE (Human-in-the-Loop Lifecycle & Mappings)
   // =========================================================================
   static async listPolicyDrafts(): Promise<PolicyDraft[]> {
-    const res = await query<PolicyDraft>('SELECT * FROM policy_drafts ORDER BY updated_at DESC');
+    const res = await query<PolicyDraft>(`
+      SELECT 
+        p.*,
+        p.author_name as owner_name,
+        COALESCE(p.workflow_stage, p.status) as workflow_stage
+      FROM policy_drafts p 
+      ORDER BY p.updated_at DESC
+    `);
     return res.rows;
   }
 
-  static async getPolicyDraftById(id: string): Promise<PolicyDraft> {
+  static async getPolicyDraftById(id: string): Promise<any> {
     const res = await query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1', [id]);
     if (res.rows.length === 0) {
-      const err: any = new Error('Policy draft not found');
+      const err: any = new Error('Policy record not found');
       err.statusCode = 404;
       throw err;
     }
-    return res.rows[0];
+    const policy = res.rows[0];
+
+    // Fetch versions
+    const versionsRes = await query(
+      'SELECT * FROM policy_versions WHERE policy_id = $1 ORDER BY created_at DESC',
+      [id]
+    );
+
+    // Fetch framework mappings
+    const mappingsRes = await query(`
+      SELECT 
+        pfm.id,
+        pfm.policy_id,
+        pfm.requirement_id,
+        pfm.mapping_status,
+        pfm.is_ai_suggested,
+        pfm.notes,
+        pfm.created_at,
+        fr.clause_number,
+        fr.title as requirement_title,
+        f.name as framework_name,
+        f.code as framework_code
+      FROM policy_framework_mappings pfm
+      JOIN framework_requirements fr ON pfm.requirement_id = fr.id
+      JOIN frameworks f ON fr.framework_id = f.id
+      WHERE pfm.policy_id = $1
+      ORDER BY fr.clause_number ASC
+    `, [id]);
+
+    // Fetch activities
+    const activitiesRes = await query(
+      'SELECT * FROM policy_activities WHERE policy_id = $1 ORDER BY created_at DESC',
+      [id]
+    );
+
+    return {
+      ...policy,
+      versions: versionsRes.rows,
+      mappings: mappingsRes.rows,
+      activities: activitiesRes.rows
+    };
   }
 
-  static async createPolicyDraft(data: Partial<PolicyDraft>, user?: any, ip?: string): Promise<PolicyDraft> {
-    const res = await query<PolicyDraft>(`
-      INSERT INTO policy_drafts (
-        title, policy_type, category, context_prompt, generated_content, reviewed_content,
-        version, status, author_id, author_name, notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      RETURNING *
-    `, [
-      data.title,
-      data.policy_type || 'policy',
-      data.category || 'General Security',
-      data.context_prompt || null,
-      data.generated_content || null,
-      data.reviewed_content || data.generated_content || null,
-      data.version || '0.1',
-      data.status || 'draft',
-      user?.userId || null,
-      user?.fullName || 'Author',
-      data.notes || null
-    ]);
+  static async createPolicyDraft(data: Partial<PolicyDraft> & { creation_mode?: string }, user?: any, ip?: string): Promise<PolicyDraft> {
+    return await withTransaction(async (client) => {
+      // Auto-assign document number if not supplied
+      let docNumber = data.document_number?.trim();
+      if (!docNumber) {
+        const countRes = await client.query('SELECT COUNT(*) FROM policy_drafts');
+        const count = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
+        docNumber = `POL-CYBER-${count.toString().padStart(3, '0')}`;
+      }
 
-    const created = res.rows[0];
+      const effectiveDate = data.effective_date || new Date().toISOString().split('T')[0];
+      let nextReviewDate = data.next_review_date;
+      if (!nextReviewDate) {
+        const nextDate = new Date();
+        nextDate.setFullYear(nextDate.getFullYear() + 1);
+        nextReviewDate = nextDate.toISOString().split('T')[0];
+      }
 
-    await logAuditTrail({
-      userId: user?.userId,
-      userName: user?.fullName || 'System',
-      userRole: user?.role || 'system',
-      action: 'CREATE_POLICY_DRAFT',
-      module: 'governance',
-      recordId: created.id,
-      recordName: created.title,
-      newValue: created,
-      ipAddress: ip
+      const initialContent = data.reviewed_content || data.generated_content || '# ' + data.title + '\n\nPolicy content details here.';
+      const status = data.status || 'draft';
+      const workflowStage = status === 'under_review' ? 'under_review' : 'draft';
+
+      const res = await client.query<PolicyDraft>(`
+        INSERT INTO policy_drafts (
+          document_number, title, policy_type, category, context_prompt, generated_content, reviewed_content,
+          version, status, workflow_stage, author_id, author_name, reviewer_name, approver_name,
+          effective_date, next_review_date, review_frequency, file_path, file_name, file_size, file_mime_type, notes
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+        RETURNING *
+      `, [
+        docNumber,
+        data.title,
+        data.policy_type || 'policy',
+        data.category || 'Information Security',
+        data.context_prompt || null,
+        data.generated_content || null,
+        initialContent,
+        data.version || '1.0',
+        status,
+        workflowStage,
+        user?.userId || null,
+        data.author_name || user?.fullName || 'Policy Owner',
+        data.reviewer_name || null,
+        data.approver_name || null,
+        effectiveDate,
+        nextReviewDate,
+        data.review_frequency || 'annual',
+        data.file_path || null,
+        data.file_name || null,
+        data.file_size || null,
+        data.file_mime_type || null,
+        data.notes || null
+      ]);
+
+      const created = res.rows[0];
+
+      // Record initial version in policy_versions
+      await client.query(`
+        INSERT INTO policy_versions (policy_id, version, content, change_summary, author_name, status)
+        VALUES ($1, $2, $3, $4, $5, $6)
+      `, [
+        created.id,
+        created.version,
+        initialContent,
+        'Initial policy creation (' + (data.creation_mode || 'manual') + ')',
+        created.author_name,
+        created.status
+      ]);
+
+      // Record in policy_activities
+      await client.query(`
+        INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+        VALUES ($1, $2, $3, $4, $5)
+      `, [
+        created.id,
+        'POLICY_CREATED',
+        user?.userId || null,
+        user?.fullName || 'System',
+        `Policy created as ${created.status} [${created.document_number} - ${created.title}]`
+      ]);
+
+      if (created.status === 'under_review') {
+        await client.query(`
+          INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+          VALUES ($1, $2, $3, $4, $5)
+        `, [
+          created.id,
+          'SUBMITTED_FOR_REVIEW',
+          user?.userId || null,
+          user?.fullName || 'System',
+          `Submitted directly for review to ${created.reviewer_name || 'Assigned Reviewer'}`
+        ]);
+      }
+
+      await logAuditTrail({
+        userId: user?.userId,
+        userName: user?.fullName || 'System',
+        userRole: user?.role || 'system',
+        action: 'CREATE_POLICY',
+        module: 'governance',
+        recordId: created.id,
+        recordName: `${created.document_number} - ${created.title}`,
+        newValue: created,
+        ipAddress: ip
+      });
+
+      return created;
     });
-
-    return created;
   }
 
   static async updatePolicyDraft(id: string, updates: Partial<PolicyDraft>, user?: any, ip?: string): Promise<PolicyDraft> {
@@ -574,24 +704,32 @@ export class GovernanceService {
     const res = await query<PolicyDraft>(`
       UPDATE policy_drafts SET
         title = COALESCE($1, title),
-        policy_type = COALESCE($2, policy_type),
-        category = COALESCE($3, category),
-        context_prompt = COALESCE($4, context_prompt),
-        generated_content = COALESCE($5, generated_content),
-        reviewed_content = COALESCE($6, reviewed_content),
-        version = COALESCE($7, version),
-        status = COALESCE($8, status),
-        reviewer_id = COALESCE($9, reviewer_id),
-        reviewer_name = COALESCE($10, reviewer_name),
-        approver_id = COALESCE($11, approver_id),
-        approver_name = COALESCE($12, approver_name),
-        approval_date = COALESCE($13, approval_date),
-        notes = COALESCE($14, notes),
+        document_number = COALESCE($2, document_number),
+        policy_type = COALESCE($3, policy_type),
+        category = COALESCE($4, category),
+        context_prompt = COALESCE($5, context_prompt),
+        generated_content = COALESCE($6, generated_content),
+        reviewed_content = COALESCE($7, reviewed_content),
+        version = COALESCE($8, version),
+        status = COALESCE($9, status),
+        workflow_stage = COALESCE($10, workflow_stage),
+        author_name = COALESCE($11, author_name),
+        reviewer_name = COALESCE($12, reviewer_name),
+        approver_name = COALESCE($13, approver_name),
+        effective_date = COALESCE($14, effective_date),
+        next_review_date = COALESCE($15, next_review_date),
+        review_frequency = COALESCE($16, review_frequency),
+        reviewer_decision = COALESCE($17, reviewer_decision),
+        reviewer_comments = COALESCE($18, reviewer_comments),
+        approver_decision = COALESCE($19, approver_decision),
+        approver_comments = COALESCE($20, approver_comments),
+        notes = COALESCE($21, notes),
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $15
+      WHERE id = $22
       RETURNING *
     `, [
       updates.title,
+      updates.document_number,
       updates.policy_type,
       updates.category,
       updates.context_prompt,
@@ -599,22 +737,39 @@ export class GovernanceService {
       updates.reviewed_content,
       updates.version,
       updates.status,
-      updates.reviewer_id,
+      updates.workflow_stage,
+      updates.author_name,
       updates.reviewer_name,
-      updates.approver_id,
       updates.approver_name,
-      updates.approval_date,
+      updates.effective_date,
+      updates.next_review_date,
+      updates.review_frequency,
+      updates.reviewer_decision,
+      updates.reviewer_comments,
+      updates.approver_decision,
+      updates.approver_comments,
       updates.notes,
       id
     ]);
 
     const updated = res.rows[0];
 
+    await query(`
+      INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      id,
+      'POLICY_EDITED',
+      user?.userId || null,
+      user?.fullName || 'System',
+      'Policy metadata or content updated'
+    ]);
+
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
       userRole: user?.role || 'system',
-      action: 'UPDATE_POLICY_DRAFT',
+      action: 'UPDATE_POLICY',
       module: 'governance',
       recordId: id,
       recordName: updated.title,
@@ -626,85 +781,372 @@ export class GovernanceService {
     return updated;
   }
 
-  /**
-   * Approves a policy draft and links/publishes it to Document Tracking
-   */
-  static async approveAndPublishPolicy(id: string, documentNumber: string, user?: any, ip?: string): Promise<{ draft: PolicyDraft; document: GrcDocument }> {
+  static async submitPolicyForReview(id: string, user?: any, ip?: string): Promise<PolicyDraft> {
+    const res = await query<PolicyDraft>(`
+      UPDATE policy_drafts SET
+        status = 'under_review',
+        workflow_stage = 'under_review',
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $1
+      RETURNING *
+    `, [id]);
+    if (res.rows.length === 0) throw new Error('Policy not found');
+    const policy = res.rows[0];
+
+    await query(`
+      INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      id,
+      'SUBMITTED_FOR_REVIEW',
+      user?.userId || null,
+      user?.fullName || 'System',
+      `Policy submitted for review to ${policy.reviewer_name || 'Assigned Reviewer'}`
+    ]);
+
+    return policy;
+  }
+
+  static async requestPolicyChanges(id: string, comments: string, user?: any, ip?: string): Promise<PolicyDraft> {
+    const res = await query<PolicyDraft>(`
+      UPDATE policy_drafts SET
+        status = 'draft',
+        workflow_stage = 'draft',
+        reviewer_decision = 'changes_requested',
+        reviewer_comments = $1,
+        review_date = CURRENT_TIMESTAMP,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+      RETURNING *
+    `, [comments, id]);
+    if (res.rows.length === 0) throw new Error('Policy not found');
+
+    await query(`
+      INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      id,
+      'CHANGES_REQUESTED',
+      user?.userId || null,
+      user?.fullName || 'Reviewer',
+      `Changes requested by reviewer: ${comments}`
+    ]);
+
+    return res.rows[0];
+  }
+
+  static async approvePolicy(id: string, comments?: string, user?: any, ip?: string): Promise<{ draft: PolicyDraft; document: GrcDocument }> {
     return await withTransaction(async (client) => {
-      const draftRes = await client.query('SELECT * FROM policy_drafts WHERE id = $1 FOR UPDATE', [id]);
-      if (draftRes.rows.length === 0) {
-        const err: any = new Error('Policy draft not found');
-        err.statusCode = 404;
-        throw err;
-      }
+      const draftRes = await client.query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1 FOR UPDATE', [id]);
+      if (draftRes.rows.length === 0) throw new Error('Policy not found');
       const draft = draftRes.rows[0];
 
-      // 1. Create published document in Document Tracking
-      const startDate = new Date().toISOString().split('T')[0];
-      const endDateObj = new Date();
-      endDateObj.setFullYear(endDateObj.getFullYear() + 1);
-      const endDate = endDateObj.toISOString().split('T')[0];
+      const docNumber = draft.document_number || `POL-CYBER-${Date.now().toString().slice(-4)}`;
+      const startDate = draft.effective_date || new Date().toISOString().split('T')[0];
+      const endDate = draft.next_review_date || new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0];
 
-      const docRes = await client.query(`
-        INSERT INTO documents (
-          title, document_number, document_type, department, owner_id, owner_name,
-          version, status, renewal_duration_months, start_date, end_date,
-          content_summary, file_content_text, created_by, updated_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
-        RETURNING *
-      `, [
-        draft.title,
-        documentNumber,
-        draft.policy_type,
-        draft.category,
-        user?.userId || null,
-        user?.fullName || 'Policy Approver',
-        '1.0',
-        'active',
-        12,
-        startDate,
-        endDate,
-        `Approved organisational policy generated via GRC governance workflow. Category: ${draft.category}.`,
-        draft.reviewed_content || draft.generated_content,
-        user?.userId || null
-      ]);
+      // Upsert into documents table (linked rather than duplicating records)
+      let docRes;
+      if (draft.linked_document_id) {
+        docRes = await client.query<GrcDocument>(`
+          UPDATE documents SET
+            title = $1,
+            document_number = $2,
+            document_type = $3,
+            department = $4,
+            owner_name = $5,
+            version = $6,
+            status = 'active',
+            start_date = $7,
+            end_date = $8,
+            content_summary = $9,
+            file_content_text = $10,
+            file_path = $11,
+            file_name = $12,
+            file_size = $13,
+            file_mime_type = $14,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = $15
+          RETURNING *
+        `, [
+          draft.title,
+          docNumber,
+          draft.policy_type,
+          draft.category,
+          draft.author_name,
+          draft.version,
+          startDate,
+          endDate,
+          `Approved policy: ${draft.title}. Category: ${draft.category}.`,
+          draft.reviewed_content || draft.generated_content,
+          draft.file_path,
+          draft.file_name,
+          draft.file_size,
+          draft.file_mime_type,
+          draft.linked_document_id
+        ]);
+      } else {
+        docRes = await client.query<GrcDocument>(`
+          INSERT INTO documents (
+            title, document_number, document_type, department, owner_id, owner_name,
+            version, status, renewal_duration_months, start_date, end_date,
+            content_summary, file_content_text, file_path, file_name, file_size, file_mime_type, created_by, updated_by
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', 12, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
+          ON CONFLICT (document_number) DO UPDATE SET
+            title = EXCLUDED.title,
+            version = EXCLUDED.version,
+            status = 'active',
+            file_content_text = EXCLUDED.file_content_text,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *
+        `, [
+          draft.title,
+          docNumber,
+          draft.policy_type,
+          draft.category,
+          draft.author_id,
+          draft.author_name,
+          draft.version,
+          startDate,
+          endDate,
+          `Approved policy: ${draft.title}. Category: ${draft.category}.`,
+          draft.reviewed_content || draft.generated_content,
+          draft.file_path,
+          draft.file_name,
+          draft.file_size,
+          draft.file_mime_type,
+          user?.userId || null
+        ]);
+      }
 
-      const newDoc = docRes.rows[0];
+      const document = docRes.rows[0];
 
-      // 2. Update policy draft status to approved and link document
-      const updatedDraftRes = await client.query(`
+      // Update policy draft status to approved
+      const updatedDraftRes = await client.query<PolicyDraft>(`
         UPDATE policy_drafts SET
           status = 'approved',
-          approver_id = $1,
-          approver_name = $2,
+          workflow_stage = 'approved',
+          approver_decision = 'approved',
+          approver_comments = $1,
           approval_date = CURRENT_TIMESTAMP,
+          approver_name = COALESCE(approver_name, $2),
           linked_document_id = $3,
           updated_at = CURRENT_TIMESTAMP
         WHERE id = $4
         RETURNING *
       `, [
-        user?.userId || null,
+        comments || 'Approved for publication',
         user?.fullName || 'Approver',
-        newDoc.id,
+        document.id,
         id
       ]);
 
       const approvedDraft = updatedDraftRes.rows[0];
 
+      // Record approved version in policy_versions
+      await client.query(`
+        INSERT INTO policy_versions (policy_id, version, content, change_summary, author_name, status, approver_name)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `, [
+        id,
+        approvedDraft.version,
+        approvedDraft.reviewed_content || approvedDraft.generated_content,
+        comments || 'Formally approved and published to Document Tracking',
+        approvedDraft.author_name,
+        'approved',
+        user?.fullName || 'Approver'
+      ]);
+
+      // Record activity
+      await client.query(`
+        INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+        VALUES ($1, $2, $3, $4, $5)
+      `, [
+        id,
+        'APPROVED_AND_PUBLISHED',
+        user?.userId || null,
+        user?.fullName || 'Approver',
+        `Policy formally approved and published to Master Document Register as ${document.document_number}`
+      ]);
+
       await logAuditTrail({
         userId: user?.userId,
         userName: user?.fullName || 'System',
         userRole: user?.role || 'system',
-        action: 'APPROVE_AND_PUBLISH_POLICY',
+        action: 'APPROVE_POLICY',
         module: 'governance',
         recordId: id,
-        recordName: `${approvedDraft.title} -> ${newDoc.document_number}`,
-        newValue: { draft: approvedDraft, document: newDoc },
+        recordName: `${approvedDraft.document_number} - ${approvedDraft.title}`,
+        newValue: { draft: approvedDraft, document },
         ipAddress: ip
       });
 
-      return { draft: approvedDraft, document: newDoc };
+      return { draft: approvedDraft, document };
     });
+  }
+
+  static async rejectPolicy(id: string, comments: string, user?: any, ip?: string): Promise<PolicyDraft> {
+    const res = await query<PolicyDraft>(`
+      UPDATE policy_drafts SET
+        status = 'draft',
+        workflow_stage = 'draft',
+        approver_decision = 'rejected',
+        approver_comments = $1,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+      RETURNING *
+    `, [comments, id]);
+    if (res.rows.length === 0) throw new Error('Policy not found');
+
+    await query(`
+      INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      id,
+      'POLICY_REJECTED',
+      user?.userId || null,
+      user?.fullName || 'Approver',
+      `Policy rejected by approver: ${comments}`
+    ]);
+
+    return res.rows[0];
+  }
+
+  static async startNewRevision(id: string, changeSummary: string, user?: any, ip?: string): Promise<PolicyDraft> {
+    return await withTransaction(async (client) => {
+      const currentRes = await client.query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1 FOR UPDATE', [id]);
+      if (currentRes.rows.length === 0) throw new Error('Policy not found');
+      const current = currentRes.rows[0];
+
+      // Calculate next version, e.g. 1.0 -> 1.1 or 2.0
+      const verParts = current.version.split('.');
+      const nextVer = verParts.length === 2 
+        ? `${verParts[0]}.${parseInt(verParts[1] || '0', 10) + 1}`
+        : `${current.version}.1`;
+
+      // Save previous version in version history
+      await client.query(`
+        INSERT INTO policy_versions (policy_id, version, content, change_summary, author_name, status, approver_name)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `, [
+        id,
+        current.version,
+        current.reviewed_content || current.generated_content,
+        changeSummary || 'Snapshot before new revision',
+        current.author_name,
+        current.status,
+        current.approver_name
+      ]);
+
+      const res = await client.query<PolicyDraft>(`
+        UPDATE policy_drafts SET
+          version = $1,
+          status = 'draft',
+          workflow_stage = 'draft',
+          reviewer_decision = NULL,
+          reviewer_comments = NULL,
+          approver_decision = NULL,
+          approver_comments = NULL,
+          approval_date = NULL,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $2
+        RETURNING *
+      `, [nextVer, id]);
+
+      await client.query(`
+        INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+        VALUES ($1, $2, $3, $4, $5)
+      `, [
+        id,
+        'NEW_VERSION_CREATED',
+        user?.userId || null,
+        user?.fullName || 'System',
+        `New policy revision ${nextVer} initiated. Summary: ${changeSummary || 'Revision started'}`
+      ]);
+
+      return res.rows[0];
+    });
+  }
+
+  // =========================================================================
+  // Policy Framework Mappings
+  // =========================================================================
+  static async addPolicyMapping(policyId: string, requirementId: string, isAiSuggested = false, notes?: string, user?: any): Promise<any> {
+    const res = await query(`
+      INSERT INTO policy_framework_mappings (policy_id, requirement_id, is_ai_suggested, mapping_status, notes)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (policy_id, requirement_id) DO UPDATE SET
+        mapping_status = EXCLUDED.mapping_status,
+        notes = EXCLUDED.notes
+      RETURNING *
+    `, [policyId, requirementId, isAiSuggested, isAiSuggested ? 'suggested' : 'approved', notes || null]);
+
+    await query(`
+      INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      policyId,
+      isAiSuggested ? 'AI_MAPPING_SUGGESTED' : 'MAPPING_ADDED',
+      user?.userId || null,
+      user?.fullName || 'System',
+      `Framework requirement mapping added (${isAiSuggested ? 'AI Suggested' : 'Manual'})`
+    ]);
+
+    return res.rows[0];
+  }
+
+  static async updateMappingStatus(mappingId: string, status: 'approved' | 'rejected', user?: any): Promise<any> {
+    const res = await query(`
+      UPDATE policy_framework_mappings SET
+        mapping_status = $1
+      WHERE id = $2
+      RETURNING *
+    `, [status, mappingId]);
+    if (res.rows.length === 0) throw new Error('Mapping not found');
+    const mapping = res.rows[0];
+
+    await query(`
+      INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [
+      mapping.policy_id,
+      status === 'approved' ? 'MAPPING_APPROVED' : 'MAPPING_REJECTED',
+      user?.userId || null,
+      user?.fullName || 'System',
+      `Mapping status updated to ${status}`
+    ]);
+
+    return mapping;
+  }
+
+  static async deletePolicyMapping(mappingId: string, user?: any): Promise<void> {
+    const current = await query('SELECT * FROM policy_framework_mappings WHERE id = $1', [mappingId]);
+    if (current.rows.length > 0) {
+      await query('DELETE FROM policy_framework_mappings WHERE id = $1', [mappingId]);
+      await query(`
+        INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
+        VALUES ($1, $2, $3, $4, $5)
+      `, [
+        current.rows[0].policy_id,
+        'MAPPING_REMOVED',
+        user?.userId || null,
+        user?.fullName || 'System',
+        'Framework requirement mapping removed'
+      ]);
+    }
+  }
+
+  // =========================================================================
+  // Policy Versions & Activities
+  // =========================================================================
+  static async getPolicyVersions(policyId: string): Promise<any[]> {
+    const res = await query('SELECT * FROM policy_versions WHERE policy_id = $1 ORDER BY created_at DESC', [policyId]);
+    return res.rows;
+  }
+
+  static async getPolicyActivities(policyId: string): Promise<any[]> {
+    const res = await query('SELECT * FROM policy_activities WHERE policy_id = $1 ORDER BY created_at DESC', [policyId]);
+    return res.rows;
   }
 
   static async deleteAudit(id: string, user?: any, ip?: string): Promise<void> {
@@ -788,16 +1230,26 @@ export class GovernanceService {
     }
     const current = currentRes.rows[0];
 
-    await query('DELETE FROM policy_drafts WHERE id = $1', [id]);
+    await withTransaction(async (client) => {
+      // 1. Delete associated published document if exists so document_number / primary key ID is released
+      if (current.linked_document_id) {
+        await client.query('DELETE FROM documents WHERE id = $1', [current.linked_document_id]);
+      } else if (current.document_number) {
+        await client.query('DELETE FROM documents WHERE document_number = $1', [current.document_number]);
+      }
+
+      // 2. Delete policy draft (cascades to versions, mappings, activities)
+      await client.query('DELETE FROM policy_drafts WHERE id = $1', [id]);
+    });
 
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
       userRole: user?.role || 'system',
-      action: 'DELETE_POLICY_DRAFT',
+      action: 'DELETE_POLICY',
       module: 'governance',
       recordId: id,
-      recordName: current.title,
+      recordName: `${current.document_number || ''} - ${current.title}`,
       previousValue: current,
       ipAddress: ip
     });

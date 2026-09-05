@@ -103,14 +103,75 @@ export const api = {
   updateActivity: (id: string, data: any) => request<any>(`/governance/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteActivity: (id: string) => request<any>(`/governance/activities/${id}`, { method: 'DELETE' }),
 
-  getPolicyDrafts: () => request<{ drafts: any[] }>('/governance/policy-drafts'),
+  getPolicyDrafts: () => request<{ drafts: any[]; policies: any[] }>('/governance/policy-drafts'),
+  getPolicies: () => request<{ drafts: any[]; policies: any[] }>('/governance/policy-drafts'),
   getPolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`),
-  createPolicyDraft: (data: any) => request<any>('/governance/policy-drafts', { method: 'POST', body: JSON.stringify(data) }),
+  getPolicy: (id: string) => request<any>(`/governance/policy-drafts/${id}`),
+  createPolicyDraft: (data: any) => {
+    const isForm = data instanceof FormData;
+    return request<any>('/governance/policy-drafts', {
+      method: 'POST',
+      body: isForm ? data : JSON.stringify(data)
+    });
+  },
+  createPolicy: (data: any) => {
+    const isForm = data instanceof FormData;
+    return request<any>('/governance/policy-drafts', {
+      method: 'POST',
+      body: isForm ? data : JSON.stringify(data)
+    });
+  },
   updatePolicyDraft: (id: string, data: any) => request<any>(`/governance/policy-drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updatePolicy: (id: string, data: any) => request<any>(`/governance/policy-drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deletePolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`, { method: 'DELETE' }),
+  deletePolicy: (id: string) => request<any>(`/governance/policy-drafts/${id}`, { method: 'DELETE' }),
+  submitPolicyForReview: (id: string) => request<any>(`/governance/policy-drafts/${id}/submit`, { method: 'POST' }),
+  requestPolicyChanges: (id: string, comments: string) => request<any>(`/governance/policy-drafts/${id}/request-changes`, {
+    method: 'POST',
+    body: JSON.stringify({ comments })
+  }),
+  approvePolicy: (id: string, comments?: string) => request<any>(`/governance/policy-drafts/${id}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ comments })
+  }),
+  rejectPolicy: (id: string, comments?: string) => request<any>(`/governance/policy-drafts/${id}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ comments })
+  }),
+  startNewPolicyRevision: (id: string, change_summary?: string) => request<any>(`/governance/policy-drafts/${id}/revision`, {
+    method: 'POST',
+    body: JSON.stringify({ change_summary })
+  }),
   publishPolicyDraft: (id: string, document_number: string) => request<any>(`/governance/policy-drafts/${id}/publish`, {
     method: 'POST',
     body: JSON.stringify({ document_number })
+  }),
+  addPolicyMapping: (id: string, requirement_id: string, is_ai_suggested = false, notes?: string) => request<any>(`/governance/policy-drafts/${id}/mappings`, {
+    method: 'POST',
+    body: JSON.stringify({ requirement_id, is_ai_suggested, notes })
+  }),
+  updatePolicyMapping: (mappingId: string, status: 'approved' | 'rejected') => request<any>(`/governance/policy-drafts/mappings/${mappingId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ status })
+  }),
+  deletePolicyMapping: (mappingId: string) => request<any>(`/governance/policy-drafts/mappings/${mappingId}`, {
+    method: 'DELETE'
+  }),
+  aiRewriteText: (text: string, instruction?: string) => request<{ result: string }>('/governance/policy-drafts/ai/rewrite', {
+    method: 'POST',
+    body: JSON.stringify({ text, instruction })
+  }),
+  aiSuggestMissingSections: (title: string, content: string) => request<{ suggestions: any[] }>('/governance/policy-drafts/ai/suggest-missing', {
+    method: 'POST',
+    body: JSON.stringify({ title, content })
+  }),
+  aiSuggestMappings: (title: string, content: string) => request<{ suggestions: any[] }>('/governance/policy-drafts/ai/suggest-mappings', {
+    method: 'POST',
+    body: JSON.stringify({ title, content })
+  }),
+  aiSummarizeDiff: (old_content: string, new_content: string) => request<{ summary: string }>('/governance/policy-drafts/ai/summarize-diff', {
+    method: 'POST',
+    body: JSON.stringify({ old_content, new_content })
   }),
 
   // Risk

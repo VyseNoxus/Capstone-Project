@@ -21,6 +21,8 @@ import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
 import { PolicyDraftingModal } from '../components/ai/PolicyDraftingModal';
+import { NewPolicyModal } from '../components/governance/NewPolicyModal';
+import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
 import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -48,6 +50,9 @@ export const GovernancePage: React.FC = () => {
   const [editingActivity, setEditingActivity] = useState<GovernanceActivity | null>(null);
 
   const [isAiDraftModalOpen, setIsAiDraftModalOpen] = useState(false);
+  const [isNewPolicyModalOpen, setIsNewPolicyModalOpen] = useState(false);
+  const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(null);
+  const [isPolicyDetailOpen, setIsPolicyDetailOpen] = useState(false);
 
   // Form states
   const [auditForm, setAuditForm] = useState<any>({
@@ -396,35 +401,64 @@ export const GovernancePage: React.FC = () => {
   ];
 
   const policyDraftColumns: Column<PolicyDraft>[] = [
-    { header: 'Policy Title', accessor: 'title', sortable: true },
-    { header: 'Type', accessor: (r) => <StatusBadge status={r.policy_type} size="sm" />, sortable: true },
-    { header: 'Category', accessor: 'category', sortable: true },
-    { header: 'Author', accessor: 'author_name', sortable: true },
-    { header: 'Version', accessor: (r) => <span className="font-mono text-xs text-grc-400">v{r.version}</span> },
-    { header: 'Status Workflow', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
+    { 
+      header: 'Policy Title', 
+      accessor: (r) => (
+        <div className="flex flex-col">
+          <span className="font-bold text-white hover:text-brand-400 transition-colors cursor-pointer">{r.title}</span>
+          <span className="text-[10px] text-grc-400 font-mono">{r.document_number || 'POL-DRAFT'}</span>
+        </div>
+      ), 
+      sortable: true 
+    },
+    { header: 'Document Type', accessor: (r) => <StatusBadge status={r.policy_type} size="sm" />, sortable: true },
+    { header: 'Owner', accessor: (r) => r.author_name || r.owner_name || 'GRC Lead', sortable: true },
+    { header: 'Reviewer', accessor: (r) => r.reviewer_name || 'Sarah Jenkins', sortable: true },
+    { header: 'Approver', accessor: (r) => r.approver_name || 'Alex Chen', sortable: true },
+    { 
+      header: 'Version', 
+      accessor: (r) => (
+        <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-grc-800 text-grc-300">
+          v{r.version}
+        </span>
+      ), 
+      sortable: true 
+    },
+    { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
+    { 
+      header: 'Last Updated', 
+      accessor: (r) => new Date(r.updated_at).toLocaleDateString(), 
+      sortable: true 
+    },
+    { 
+      header: 'Next Review Date', 
+      accessor: (r) => (
+        <span className="font-mono text-xs text-amber-400/90">
+          {r.next_review_date ? new Date(r.next_review_date).toLocaleDateString() : 'Annual'}
+        </span>
+      ), 
+      sortable: true 
+    },
     {
       header: 'Actions',
       accessor: (r) => (
-        <div className="flex items-center gap-1.5">
-          {r.status === 'approved' ? (
-            <span className="text-xs text-emerald-400 flex items-center gap-1 font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Published
-            </span>
-          ) : (
-            <button
-              onClick={() => setIsAiDraftModalOpen(true)}
-              className="px-2 py-1 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700"
-            >
-              <Edit className="w-3 h-3" /> Edit
-            </button>
-          )}
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
+              setSelectedPolicyId(r.id);
+              setIsPolicyDetailOpen(true);
+            }}
+            className="px-2 py-1 rounded bg-brand-600/20 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-brand-500/30 transition-all"
+            title="Open Policy Detail View"
+          >
+            <ExternalLink className="w-3 h-3" /> Open
+          </button>
+          <button
+            onClick={() => {
               handleDeletePolicyDraft(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
-            title="Delete Policy Draft"
+            className="p-1 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700 transition-all"
+            title="Delete Policy Record"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -476,7 +510,7 @@ export const GovernancePage: React.FC = () => {
                 : 'text-grc-400 hover:text-white hover:bg-grc-800'
             }`}
           >
-            Policy Governance & AI ({policyDrafts.length})
+            Policy Governance ({policyDrafts.length})
           </button>
         </div>
 
@@ -498,12 +532,20 @@ export const GovernancePage: React.FC = () => {
             </button>
           )}
           {activeTab === 'drafting' && (
-            <button
-              onClick={() => setIsAiDraftModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" /> AI Policy Drafting Assistant
-            </button>
+            <>
+              <button
+                onClick={() => setIsNewPolicyModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
+              >
+                <Plus className="w-4 h-4" /> New Policy
+              </button>
+              <button
+                onClick={() => setIsAiDraftModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" /> Draft Policy with AI
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -681,27 +723,39 @@ export const GovernancePage: React.FC = () => {
         </div>
       )}
 
-      {/* 4. Policy Governance & Drafting */}
+      {/* 4. Policy Governance Register */}
       {activeTab === 'drafting' && (
         <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-grc-900/60 border border-grc-700/80 flex items-center justify-between">
+          <div className="p-4 rounded-2xl bg-grc-900/60 border border-grc-700/80 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="font-bold text-base text-white">Policy Governance & Drafting Lifecycle</h3>
-              <p className="text-xs text-grc-400">Manage creation, review, AI assistance, and formal publication to Document Tracking.</p>
+              <h3 className="font-bold text-base text-white">Policy Governance Register</h3>
+              <p className="text-xs text-grc-400">Central register of organizational policies, review workflows, framework mappings, and version history.</p>
             </div>
-            <button
-              onClick={() => setIsAiDraftModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" /> New Policy Draft with AI
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsNewPolicyModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
+              >
+                <Plus className="w-4 h-4" /> New Policy
+              </button>
+              <button
+                onClick={() => setIsAiDraftModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" /> Draft Policy with AI
+              </button>
+            </div>
           </div>
 
           <DataTable
             columns={policyDraftColumns}
             data={policyDrafts}
-            searchPlaceholder="Search drafts by title, category, author..."
-            searchKeys={['title', 'category', 'author_name', 'policy_type']}
+            searchPlaceholder="Search policies by title, document number, owner, reviewer, or category..."
+            searchKeys={['title', 'document_number', 'author_name', 'reviewer_name', 'approver_name', 'category', 'policy_type']}
+            onRowClick={(r) => {
+              setSelectedPolicyId(r.id);
+              setIsPolicyDetailOpen(true);
+            }}
           />
         </div>
       )}
@@ -1639,11 +1693,30 @@ export const GovernancePage: React.FC = () => {
         </form>
       </Modal>
 
+      {/* New Policy Modal (Blank or Upload) */}
+      <NewPolicyModal
+        isOpen={isNewPolicyModalOpen}
+        onClose={() => setIsNewPolicyModalOpen(false)}
+        onPolicyCreated={loadData}
+      />
+
       {/* AI Policy Drafting Assistant Modal */}
       <PolicyDraftingModal
         isOpen={isAiDraftModalOpen}
         onClose={() => setIsAiDraftModalOpen(false)}
         onDraftCreated={loadData}
+      />
+
+      {/* Dedicated Policy Detail Page / Modal */}
+      <PolicyDetailModal
+        policyId={selectedPolicyId}
+        isOpen={isPolicyDetailOpen}
+        onClose={() => {
+          setIsPolicyDetailOpen(false);
+          setSelectedPolicyId(null);
+        }}
+        onPolicyUpdated={loadData}
+        onDeletePolicy={handleDeletePolicyDraft}
       />
     </div>
   );
