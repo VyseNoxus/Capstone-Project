@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Calendar as CalendarIcon, 
   Bell, 
@@ -12,7 +12,14 @@ import {
   ExternalLink,
   Search,
   Filter,
-  Eye
+  Eye,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  CalendarDays,
+  User,
+  CheckCircle2,
+  ArrowRight
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { GrcCalendar } from '../components/calendar/GrcCalendar';
@@ -28,13 +35,21 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
-  const [activeSection, setActiveSection] = useState<'calendar' | 'notifications' | 'audit_trail'>('calendar');
+  const [activeSection, setActiveSection] = useState<'overview' | 'calendar_full' | 'notifications' | 'audit_trail'>('overview');
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notificationSummary, setNotificationSummary] = useState<any>({ total: 0, critical: 0, warning: 0, overdue_items: 0, due_soon_items: 0 });
   const [auditLogs, setAuditLogs] = useState<AuditTrailLog[]>([]);
   const [selectedAuditLog, setSelectedAuditLog] = useState<AuditTrailLog | null>(null);
-  
+  const [isFullCalendarModalOpen, setIsFullCalendarModalOpen] = useState(false);
+
+  // Filters for Upcoming Activities
+  const [activitySearch, setActivitySearch] = useState('');
+  const [selectedModuleFilter, setSelectedModuleFilter] = useState<string>('all');
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
+
+  // Minimized Calendar state
+  const [miniCalDate, setMiniCalDate] = useState<Date>(new Date());
   const [isLoading, setIsLoading] = useState(true);
 
   const loadHomeData = async () => {
@@ -60,6 +75,126 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
   useEffect(() => {
     loadHomeData();
   }, []);
+
+  // Open Actions / Remediations Count
+  const openActionsCount = useMemo(() => {
+    return calendarEvents.filter(e => {
+      const s = (e.status || '').toLowerCase();
+      return !['closed', 'completed', 'archived'].includes(s);
+    }).length;
+  }, [calendarEvents]);
+
+  // Chronological Upcoming Activities (sorted by nearest due date ascending)
+  const upcomingActivities = useMemo(() => {
+    const sorted = [...calendarEvents].sort((a, b) => {
+      const dateA = new Date(a.due_date || a.date).getTime();
+      const dateB = new Date(b.due_date || b.date).getTime();
+      return dateA - dateB;
+    });
+
+    return sorted.filter(event => {
+      if (selectedModuleFilter !== 'all' && event.module !== selectedModuleFilter) return false;
+      if (selectedDateFilter) {
+        const eventDate = (event.due_date || event.date).split('T')[0];
+        if (eventDate !== selectedDateFilter) return false;
+      }
+      if (activitySearch.trim()) {
+        const q = activitySearch.toLowerCase();
+        const matchTitle = event.title.toLowerCase().includes(q);
+        const matchDesc = (event.description || '').toLowerCase().includes(q);
+        const matchOwner = (event.owner || '').toLowerCase().includes(q);
+        const matchModule = event.module.toLowerCase().includes(q);
+        if (!matchTitle && !matchDesc && !matchOwner && !matchModule) return false;
+      }
+      return true;
+    });
+  }, [calendarEvents, selectedModuleFilter, selectedDateFilter, activitySearch]);
+
+  // Dates with events map for mini calendar dots
+  const datesWithEvents = useMemo(() => {
+    const map: Record<string, { count: number; hasCritical: boolean }> = {};
+    calendarEvents.forEach(e => {
+      const d = (e.due_date || e.date).split('T')[0];
+      if (!map[d]) {
+        map[d] = { count: 0, hasCritical: false };
+      }
+      map[d].count += 1;
+      if (e.severity === 'critical' || (e.status || '').toLowerCase() === 'overdue') {
+        map[d].hasCritical = true;
+      }
+    });
+    return map;
+  }, [calendarEvents]);
+
+  // Minimized Calendar Month Navigation & Days Grid
+  const miniCalYear = miniCalDate.getFullYear();
+  const miniCalMonth = miniCalDate.getMonth();
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  const miniCalendarDays = useMemo(() => {
+    const firstDay = new Date(miniCalYear, miniCalMonth, 1).getDay();
+    const daysInMonth = new Date(miniCalYear, miniCalMonth + 1, 0).getDate();
+    const daysInPrevMonth = new Date(miniCalYear, miniCalMonth, 0).getDate();
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    const days: Array<{
+      dateStr: string;
+      dayNum: number;
+      isCurrentMonth: boolean;
+      isToday: boolean;
+      hasEvents: boolean;
+      hasCritical: boolean;
+    }> = [];
+
+    // Prev month padding
+    for (let i = firstDay - 1; i >= 0; i--) {
+      const dayNum = daysInPrevMonth - i;
+      const d = new Date(miniCalYear, miniCalMonth - 1, dayNum);
+      const dateStr = d.toISOString().split('T')[0];
+      days.push({
+        dateStr,
+        dayNum,
+        isCurrentMonth: false,
+        isToday: dateStr === todayStr,
+        hasEvents: !!datesWithEvents[dateStr],
+        hasCritical: !!datesWithEvents[dateStr]?.hasCritical
+      });
+    }
+
+    // Current month days
+    for (let i = 1; i <= daysInMonth; i++) {
+      const d = new Date(miniCalYear, miniCalMonth, i);
+      const dateStr = d.toISOString().split('T')[0];
+      days.push({
+        dateStr,
+        dayNum: i,
+        isCurrentMonth: true,
+        isToday: dateStr === todayStr,
+        hasEvents: !!datesWithEvents[dateStr],
+        hasCritical: !!datesWithEvents[dateStr]?.hasCritical
+      });
+    }
+
+    // Next month padding to reach 35 or 42 cells
+    const remaining = (7 - (days.length % 7)) % 7;
+    for (let i = 1; i <= remaining; i++) {
+      const d = new Date(miniCalYear, miniCalMonth + 1, i);
+      const dateStr = d.toISOString().split('T')[0];
+      days.push({
+        dateStr,
+        dayNum: i,
+        isCurrentMonth: false,
+        isToday: dateStr === todayStr,
+        hasEvents: !!datesWithEvents[dateStr],
+        hasCritical: !!datesWithEvents[dateStr]?.hasCritical
+      });
+    }
+
+    return days;
+  }, [miniCalYear, miniCalMonth, datesWithEvents]);
 
   const auditLogColumns: Column<AuditTrailLog>[] = [
     {
@@ -116,50 +251,90 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
     }
   ];
 
+  const getDaysDiffText = (dateString: string) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(dateString);
+    target.setHours(0, 0, 0, 0);
+    const diffTime = target.getTime() - today.getTime();
+    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+
+    if (diffDays < 0) {
+      return { text: `${Math.abs(diffDays)}d overdue`, isOverdue: true };
+    } else if (diffDays === 0) {
+      return { text: 'Due today', isDueSoon: true };
+    } else if (diffDays === 1) {
+      return { text: 'Due tomorrow', isDueSoon: true };
+    } else if (diffDays <= 7) {
+      return { text: `Due in ${diffDays}d`, isDueSoon: true };
+    } else {
+      return { text: `In ${diffDays}d`, isNormal: true };
+    }
+  };
+
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
-      {/* Top Metric Cards */}
+      {/* 1. TOP 4 SUMMARY CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          title="Consolidated Calendar"
-          value={calendarEvents.length}
-          subtitle="Aggregated governance milestones"
-          icon={CalendarIcon}
-          variant="brand"
-          onClick={() => setActiveSection('calendar')}
-        />
         <MetricCard
           title="Critical Overdue"
           value={notificationSummary.overdue_items || 0}
           subtitle="Requires immediate remediation"
           icon={AlertCircle}
           variant="danger"
-          onClick={() => setActiveSection('notifications')}
+          onClick={() => {
+            setActiveSection('overview');
+            setSelectedModuleFilter('all');
+            setActivitySearch('');
+          }}
         />
         <MetricCard
-          title="Forecasted Due Soon"
+          title="Due Soon (90d)"
           value={notificationSummary.due_soon_items || 0}
-          subtitle="Deadlines within 90 days"
+          subtitle="Forecasted upcoming window"
           icon={Clock}
           variant="warning"
-          onClick={() => setActiveSection('notifications')}
+          onClick={() => {
+            setActiveSection('overview');
+            setSelectedModuleFilter('all');
+          }}
         />
         <MetricCard
-          title="Audit Trail Logs"
-          value={auditLogs.length}
-          subtitle="Immutable application history"
-          icon={History}
+          title="Open Actions & Remediations"
+          value={openActionsCount}
+          subtitle="Active findings & treatment tasks"
+          icon={ClipboardCheck}
+          variant="brand"
+          onClick={() => {
+            setActiveSection('overview');
+          }}
+        />
+        <MetricCard
+          title="Notifications & Alerts"
+          value={notifications.length}
+          subtitle="Automated GRC reminders"
+          icon={Bell}
           variant="purple"
-          onClick={() => setActiveSection('audit_trail')}
+          onClick={() => setActiveSection('notifications')}
         />
       </div>
 
-      {/* Navigation Tabs */}
+      {/* 2. NAVIGATION TABS */}
       <div className="flex items-center gap-2 border-b border-grc-700/80 pb-3">
         <button
-          onClick={() => setActiveSection('calendar')}
+          onClick={() => setActiveSection('overview')}
           className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all ${
-            activeSection === 'calendar'
+            activeSection === 'overview'
+              ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
+              : 'text-grc-400 hover:text-white hover:bg-grc-800'
+          }`}
+        >
+          <CalendarDays className="w-4 h-4" /> Overview & Activities
+        </button>
+        <button
+          onClick={() => setActiveSection('calendar_full')}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all ${
+            activeSection === 'calendar_full'
               ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
               : 'text-grc-400 hover:text-white hover:bg-grc-800'
           }`}
@@ -174,7 +349,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
               : 'text-grc-400 hover:text-white hover:bg-grc-800'
           }`}
         >
-          <Bell className="w-4 h-4" /> Notification Panel ({notifications.length})
+          <Bell className="w-4 h-4" /> Notifications ({notifications.length})
         </button>
         <button
           onClick={() => setActiveSection('audit_trail')}
@@ -184,12 +359,247 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
               : 'text-grc-400 hover:text-white hover:bg-grc-800'
           }`}
         >
-          <History className="w-4 h-4" /> Application-wide Audit Trail
+          <History className="w-4 h-4" /> Application Audit Trail
         </button>
       </div>
 
-      {/* Section 1: GRC Calendar */}
-      {activeSection === 'calendar' && (
+      {/* SECTION 1: OVERVIEW & ACTIVITIES (Split 2-Pane: Left Upcoming Activities, Right Minimized Calendar) */}
+      {activeSection === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* LEFT PANE: Upcoming GRC Activities (8 cols) */}
+          <div className="lg:col-span-8 space-y-4">
+            <div className="p-5 rounded-2xl bg-grc-900/70 border border-grc-700/80 space-y-4 backdrop-blur-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-brand-400" /> Upcoming GRC Activities
+                  </h3>
+                  <p className="text-xs text-grc-400">
+                    Chronologically prioritized schedule ordered by nearest due date
+                  </p>
+                </div>
+
+                {/* Filter and clear date filter */}
+                <div className="flex items-center gap-2">
+                  {selectedDateFilter && (
+                    <button
+                      onClick={() => setSelectedDateFilter(null)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-semibold hover:bg-amber-500/30 transition-colors"
+                    >
+                      Filtered by Date: {selectedDateFilter} ✕
+                    </button>
+                  )}
+                  <span className="text-xs font-mono text-grc-400">
+                    {upcomingActivities.length} items
+                  </span>
+                </div>
+              </div>
+
+              {/* Search & Module Filters */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-grc-400" />
+                  <input
+                    type="text"
+                    value={activitySearch}
+                    onChange={(e) => setActivitySearch(e.target.value)}
+                    placeholder="Search by activity name, owner, or module..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-grc-800 border border-grc-700 rounded-xl text-xs text-white placeholder-grc-400 focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
+                  {['all', 'governance', 'risk', 'compliance', 'documents'].map((mod) => (
+                    <button
+                      key={mod}
+                      onClick={() => setSelectedModuleFilter(mod)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize whitespace-nowrap transition-all ${
+                        selectedModuleFilter === mod
+                          ? 'bg-brand-600 text-white shadow-sm'
+                          : 'bg-grc-800 text-grc-300 hover:text-white hover:bg-grc-700'
+                      }`}
+                    >
+                      {mod}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Activities List */}
+            <div className="space-y-3">
+              {upcomingActivities.length === 0 ? (
+                <div className="p-12 text-center text-grc-400 text-xs border border-dashed border-grc-700 rounded-2xl">
+                  No upcoming activities match your current filter.
+                </div>
+              ) : (
+                upcomingActivities.map((event) => {
+                  const dueDateStr = event.due_date || event.date;
+                  const diff = getDaysDiffText(dueDateStr);
+
+                  return (
+                    <div
+                      key={event.id}
+                      onClick={() => {
+                        if (event.module) onNavigateTab(event.module);
+                      }}
+                      className="p-4 rounded-2xl bg-grc-900/60 hover:bg-grc-800/80 border border-grc-700/80 hover:border-grc-600 transition-all cursor-pointer group space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <StatusBadge status={event.module} size="sm" />
+                          <span className="text-xs px-2 py-0.5 rounded-md bg-grc-800 border border-grc-700 font-mono text-grc-300 uppercase">
+                            {event.category || 'Milestone'}
+                          </span>
+                          <h4 className="font-bold text-sm text-white group-hover:text-brand-300 transition-colors">
+                            {event.title}
+                          </h4>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {event.status && <StatusBadge status={event.status} size="sm" />}
+                          <span className="text-grc-500 group-hover:text-brand-400 transition-colors">
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </div>
+
+                      {event.description && (
+                        <p className="text-xs text-grc-300 line-clamp-2 leading-relaxed">
+                          {event.description}
+                        </p>
+                      )}
+
+                      <div className="pt-2 border-t border-grc-800/80 flex flex-wrap items-center justify-between text-xs text-grc-400 gap-2">
+                        <div className="flex items-center gap-2">
+                          <User className="w-3.5 h-3.5 text-grc-500" />
+                          <span>Owner: <strong className="text-white font-medium">{event.owner || 'GRC Team'}</strong></span>
+                        </div>
+
+                        <div className="flex items-center gap-3 font-mono">
+                          <span className="flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-amber-400" />
+                            Due: {new Date(dueDateStr).toLocaleDateString()}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            diff.isOverdue 
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' 
+                              : diff.isDueSoon 
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' 
+                                : 'bg-grc-800 text-grc-400'
+                          }`}>
+                            {diff.text}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT PANE: Minimized GRC Calendar (4 cols) */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="p-5 rounded-2xl bg-grc-900/80 border border-grc-700/80 backdrop-blur-sm space-y-4">
+              {/* Mini Calendar Header */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-bold text-sm text-white">Calendar Navigator</h4>
+                  <span className="text-xs text-grc-400">
+                    {monthNames[miniCalMonth]} {miniCalYear}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setMiniCalDate(new Date(miniCalYear, miniCalMonth - 1, 1))}
+                    className="p-1.5 rounded-lg bg-grc-800 hover:bg-grc-700 text-grc-300 hover:text-white transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setMiniCalDate(new Date())}
+                    className="px-2 py-1 rounded-lg bg-grc-800 hover:bg-grc-700 text-[11px] font-semibold text-grc-300 hover:text-white transition-colors"
+                  >
+                    Today
+                  </button>
+                  <button
+                    onClick={() => setMiniCalDate(new Date(miniCalYear, miniCalMonth + 1, 1))}
+                    className="p-1.5 rounded-lg bg-grc-800 hover:bg-grc-700 text-grc-300 hover:text-white transition-colors"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Day of Week Headers */}
+              <div className="grid grid-cols-7 gap-1 text-center font-mono text-[11px] text-grc-400 font-semibold">
+                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+              </div>
+
+              {/* Calendar Days Grid */}
+              <div className="grid grid-cols-7 gap-1 text-xs">
+                {miniCalendarDays.map((d, idx) => {
+                  const isSelected = selectedDateFilter === d.dateStr;
+
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => {
+                        if (selectedDateFilter === d.dateStr) {
+                          setSelectedDateFilter(null);
+                        } else {
+                          setSelectedDateFilter(d.dateStr);
+                        }
+                      }}
+                      className={`h-9 rounded-xl flex flex-col items-center justify-center relative transition-all ${
+                        isSelected
+                          ? 'bg-brand-600 text-white font-bold shadow-md shadow-brand-600/30'
+                          : d.isToday
+                            ? 'bg-brand-500/20 text-brand-300 font-bold border border-brand-500/40'
+                            : d.isCurrentMonth
+                              ? 'text-grc-200 hover:bg-grc-800'
+                              : 'text-grc-600 hover:bg-grc-800/50'
+                      }`}
+                    >
+                      <span>{d.dayNum}</span>
+                      {d.hasEvents && (
+                        <span className={`w-1.5 h-1.5 rounded-full absolute bottom-1 ${
+                          d.hasCritical ? 'bg-rose-400 animate-ping' : isSelected ? 'bg-white' : 'bg-brand-400'
+                        }`} />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Legend */}
+              <div className="pt-2 border-t border-grc-800 flex items-center justify-between text-[11px] text-grc-400">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-brand-400" />
+                  <span>Scheduled Deadline</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-400" />
+                  <span>Critical / Overdue</span>
+                </div>
+              </div>
+
+              {/* Expand to Full GRC Calendar Button */}
+              <button
+                onClick={() => setIsFullCalendarModalOpen(true)}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-brand-600/25 transition-all group"
+              >
+                <Maximize2 className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
+                <span>View Full GRC Calendar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: FULL GRC CALENDAR VIEW */}
+      {activeSection === 'calendar_full' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -211,7 +621,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
         </div>
       )}
 
-      {/* Section 2: Notifications Panel */}
+      {/* SECTION 3: NOTIFICATIONS PANEL */}
       {activeSection === 'notifications' && (
         <div className="space-y-4">
           <div>
@@ -262,7 +672,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
         </div>
       )}
 
-      {/* Section 3: Audit Trail */}
+      {/* SECTION 4: AUDIT TRAIL */}
       {activeSection === 'audit_trail' && (
         <div className="space-y-4">
           <div>
@@ -280,6 +690,30 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
             pageSize={15}
           />
         </div>
+      )}
+
+      {/* Full GRC Calendar Modal (Triggered by "View Full GRC Calendar") */}
+      {isFullCalendarModalOpen && (
+        <Modal
+          isOpen={isFullCalendarModalOpen}
+          onClose={() => setIsFullCalendarModalOpen(false)}
+          title="Enterprise GRC Calendar"
+          subtitle="Consolidated schedule of all compliance milestones, audit cycles, and risk reviews"
+          maxWidth="6xl"
+        >
+          <div className="space-y-4">
+            <GrcCalendar
+              events={calendarEvents}
+              onNavigateToRecord={(url) => {
+                setIsFullCalendarModalOpen(false);
+                if (url.startsWith('/governance')) onNavigateTab('governance');
+                else if (url.startsWith('/risk')) onNavigateTab('risk');
+                else if (url.startsWith('/compliance')) onNavigateTab('compliance');
+                else if (url.startsWith('/documents')) onNavigateTab('documents');
+              }}
+            />
+          </div>
+        </Modal>
       )}
 
       {/* Audit Log Diff Modal */}

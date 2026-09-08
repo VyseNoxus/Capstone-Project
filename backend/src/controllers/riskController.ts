@@ -174,4 +174,56 @@ export class RiskController {
       next(err);
     }
   }
+
+  // Risk Factors
+  static async listFactors(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matrixId } = req.params;
+      const factors = await RiskService.listFactors(matrixId);
+      res.json({ factors });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async createFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matrixId } = req.params;
+      const factor = await RiskService.createFactor(matrixId, req.body, req.user, req.ip);
+      res.status(201).json(factor);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const factor = await RiskService.updateFactor(id, req.body, req.user, req.ip);
+      res.json(factor);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await RiskService.deleteFactor(id, req.user, req.ip);
+      res.json({ message: 'Factor deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateCalculationMethod(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { matrixId } = req.params;
+      const { method } = req.body;
+      const matrix = await RiskService.updateCalculationMethod(matrixId, method, req.user, req.ip);
+      res.json(matrix);
+    } catch (err) {
+      next(err);
+    }
+  }
 }

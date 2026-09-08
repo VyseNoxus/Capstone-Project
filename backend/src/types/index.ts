@@ -67,7 +67,7 @@ export interface GrcDocument {
 export type AuditType = 'internal' | 'external' | 'regulatory' | 'third_party';
 export type AuditStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
 export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
-export type FindingStatus = 'open' | 'in_remediation' | 'under_review' | 'closed';
+export type FindingStatus = 'open' | 'remediation_in_progress' | 'pending_verification' | 'closed';
 
 export interface Audit {
   id: string;
@@ -91,6 +91,8 @@ export interface Audit {
     total: number;
     open: number;
     closed: number;
+    remediation_in_progress?: number;
+    pending_verification?: number;
     critical: number;
     high: number;
     medium: number;
@@ -132,7 +134,7 @@ export type ActivityStatus = 'upcoming' | 'in_progress' | 'completed' | 'overdue
 export interface GovernanceActivity {
   id: string;
   name: string;
-  activity_type: GovernanceActivityType;
+  activity_type?: GovernanceActivityType | null;
   description?: string;
   owner_id?: string;
   owner: string;
@@ -142,6 +144,7 @@ export interface GovernanceActivity {
   status: ActivityStatus;
   related_document_id?: string;
   related_document_title?: string;
+  related_document_number?: string;
   outcome?: string;
   follow_up_information?: string;
   created_at: string;
@@ -243,6 +246,22 @@ export interface ImpactLevel {
   description: string;
 }
 
+export type FactorCalculationMethod = 'equal_average' | 'weighted_average';
+
+export interface RiskScoringFactor {
+  id: string;
+  matrix_id: string;
+  factor_key: string;
+  name: string;
+  category: 'likelihood' | 'impact';
+  description?: string;
+  weight: number;
+  is_enabled: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface RiskScoringMatrix {
   id: string;
   name: string;
@@ -250,6 +269,8 @@ export interface RiskScoringMatrix {
   likelihood_levels: LikelihoodLevel[];
   impact_levels: ImpactLevel[];
   calculation_method: 'multiplication' | 'addition' | 'matrix_lookup';
+  factor_calculation_method?: FactorCalculationMethod;
+  factors?: RiskScoringFactor[];
   score_thresholds: {
     low: [number, number];
     medium: [number, number];
@@ -296,11 +317,13 @@ export interface RiskAssessment {
   inherent_impact: number;
   inherent_score: number;
   inherent_rating: RiskRating;
+  inherent_factors?: Record<string, number>;
   existing_measures?: string;
   current_likelihood: number;
   current_impact: number;
   current_score: number;
   current_rating: RiskRating;
+  current_factors?: Record<string, number>;
   assessor_id?: string;
   assessor_name?: string;
   assessment_date: string;
@@ -497,9 +520,11 @@ export interface CalendarEvent {
   title: string;
   description?: string;
   date: string; // ISO date string YYYY-MM-DD
+  due_date?: string;
   end_date?: string;
+  owner?: string;
   module: 'governance' | 'risk' | 'compliance' | 'documents';
-  category: string; // e.g. 'audit_start', 'audit_due', 'activity_due', 'risk_remediation', 'deviation_expiry', 'compliance_gap', 'document_review'
+  category: string; // e.g. 'audit_start', 'audit_due', 'activity_due', 'risk_remediation', 'deviation_expiry', 'compliance_gap', 'document_review', 'finding_due'
   status?: string;
   severity?: 'low' | 'medium' | 'high' | 'critical';
   record_id: string;

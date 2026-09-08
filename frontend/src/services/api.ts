@@ -193,6 +193,14 @@ export const api = {
   getScoringMatrices: () => request<{ matrices: any[] }>('/risk/matrices'),
   getActiveMatrix: () => request<any>('/risk/matrices/active'),
   saveScoringMatrix: (data: any) => request<any>('/risk/matrices', { method: 'POST', body: JSON.stringify(data) }),
+  listFactors: (matrixId?: string) => request<{ factors: any[]; factor_calculation_method: string }>(`/risk/matrices/factors${matrixId ? `?matrix_id=${matrixId}` : ''}`),
+  createFactor: (data: any) => request<any>('/risk/matrices/factors', { method: 'POST', body: JSON.stringify(data) }),
+  updateFactor: (id: string, data: any) => request<any>(`/risk/matrices/factors/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFactor: (id: string) => request<any>(`/risk/matrices/factors/${id}`, { method: 'DELETE' }),
+  updateCalculationMethod: (matrixId: string, factor_calculation_method: string) => request<any>(`/risk/matrices/${matrixId}/calculation-method`, {
+    method: 'PUT',
+    body: JSON.stringify({ factor_calculation_method })
+  }),
 
   getDeviations: (params?: { search?: string; status?: string; business_unit?: string }) => {
     return request<{ deviations: any[] }>(`/risk/deviations${buildQueryString(params)}`);
@@ -211,6 +219,10 @@ export const api = {
   importFrameworkCsv: (data: { code: string; name: string; version?: string; csv_content: string }) => request<any>('/compliance/frameworks/import-csv', {
     method: 'POST',
     body: JSON.stringify(data)
+  }),
+  extractFrameworkFile: (formData: FormData) => request<{ clauses: any[]; total_clauses: number; file_type: string }>('/compliance/frameworks/extract-file', {
+    method: 'POST',
+    body: formData
   }),
 
   getRequirement: (id: string) => request<any>(`/compliance/requirements/${id}`),

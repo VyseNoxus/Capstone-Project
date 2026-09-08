@@ -41,7 +41,7 @@ export interface GrcDocument {
 export type AuditType = 'internal' | 'external' | 'regulatory' | 'third_party';
 export type AuditStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
 export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
-export type FindingStatus = 'open' | 'in_remediation' | 'under_review' | 'closed';
+export type FindingStatus = 'open' | 'remediation_in_progress' | 'pending_verification' | 'closed';
 
 export interface Audit {
   id: string;
@@ -94,7 +94,7 @@ export interface AuditFinding {
 export interface GovernanceActivity {
   id: string;
   name: string;
-  activity_type: string;
+  activity_type?: string | null;
   description?: string;
   owner_id?: string;
   owner: string;
@@ -207,6 +207,19 @@ export interface Risk {
   updated_at: string;
 }
 
+export interface RiskScoringFactor {
+  id: string;
+  matrix_id: string;
+  factor_type: 'likelihood' | 'impact';
+  name: string;
+  code: string;
+  description?: string;
+  weight: number;
+  category?: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
 export interface RiskAssessment {
   id?: string;
   risk_id?: string;
@@ -214,11 +227,13 @@ export interface RiskAssessment {
   inherent_impact: number;
   inherent_score: number;
   inherent_rating: RiskRating;
+  inherent_factors?: Record<string, number>;
   existing_measures?: string;
   current_likelihood: number;
   current_impact: number;
   current_score: number;
   current_rating: RiskRating;
+  current_factors?: Record<string, number>;
   assessor_name?: string;
   assessment_date?: string;
 }
@@ -256,6 +271,8 @@ export interface RiskScoringMatrix {
   likelihood_levels: Array<{ level: number; label: string; description: string }>;
   impact_levels: Array<{ level: number; label: string; description: string }>;
   calculation_method: 'multiplication' | 'addition' | 'matrix_lookup';
+  factor_calculation_method?: 'equal_average' | 'weighted_average';
+  factors?: RiskScoringFactor[];
   score_thresholds: {
     low: [number, number];
     medium: [number, number];
@@ -354,7 +371,9 @@ export interface CalendarEvent {
   title: string;
   description?: string;
   date: string;
+  due_date?: string;
   end_date?: string;
+  owner?: string;
   module: 'governance' | 'risk' | 'compliance' | 'documents';
   category: string;
   status?: string;

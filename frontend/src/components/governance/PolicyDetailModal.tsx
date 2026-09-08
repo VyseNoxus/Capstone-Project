@@ -710,115 +710,170 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
         {/* Tab 5.3: Framework / Control Mapping Tab */}
         {/* ========================================================================= */}
         {activeTab === 'mapping' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="space-y-5">
+            {/* Header & Primary Workflow Action */}
+            <div className="p-4 rounded-2xl bg-grc-950 border border-grc-800 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="font-bold text-white text-xs">Framework & Security Control Mappings</h4>
-                <p className="text-grc-400 text-[11px]">Map this policy to regulatory frameworks and mandatory control clauses.</p>
+                <h4 className="font-bold text-white text-sm">Policy Control & Framework Mapping</h4>
+                <p className="text-grc-400 text-xs">
+                  Map policy mandates to regulatory compliance frameworks and control clauses using RAG semantic analysis.
+                </p>
               </div>
               <button
                 onClick={handleRequestAiMappingSuggestions}
                 disabled={isSuggestingMappings}
-                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-brand-500/25 transition-all"
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all disabled:opacity-50"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                {isSuggestingMappings ? 'Analyzing Framework Controls...' : 'AI Mapping Suggestions'}
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                {isSuggestingMappings ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Analyzing Framework Controls...
+                  </>
+                ) : (
+                  'Analyse & Suggest Mappings'
+                )}
               </button>
             </div>
 
-            {/* AI Suggestions Box (Human-in-the-Loop accept/reject) */}
+            {/* Structured RAG Suggestion Review Table (Human-in-the-Loop Required) */}
             {suggestedMappings.length > 0 && (
-              <div className="p-3.5 rounded-2xl bg-indigo-950/40 border border-indigo-800/80 space-y-2.5">
+              <div className="p-4 rounded-2xl bg-indigo-950/40 border border-indigo-800/80 space-y-3 animate-in fade-in duration-200">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-indigo-300 flex items-center gap-1.5 text-xs">
-                    <Wand2 className="w-4 h-4 text-amber-400" />
-                    AI-Suggested Framework Mappings (Requires User Acceptance)
-                  </span>
-                  <button onClick={() => setSuggestedMappings([])} className="text-indigo-400 hover:text-white">
-                    <X className="w-3.5 h-3.5" />
+                  <div>
+                    <span className="font-bold text-indigo-200 flex items-center gap-2 text-sm">
+                      <Wand2 className="w-4 h-4 text-amber-400" />
+                      RAG-Assisted Mapping Suggestions ({suggestedMappings.length})
+                    </span>
+                    <p className="text-xs text-indigo-300/80 mt-0.5">
+                      Human review required: verify semantic similarity and accept or reject each clause.
+                    </p>
+                  </div>
+                  <button 
+                    onClick={() => setSuggestedMappings([])} 
+                    className="text-xs text-indigo-400 hover:text-white px-2 py-1 rounded bg-indigo-900/60 border border-indigo-700/60"
+                  >
+                    Clear Suggestions
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {suggestedMappings.map((sug, i) => (
-                    <div key={i} className="p-3 rounded-xl bg-grc-950 border border-grc-800 flex flex-col justify-between gap-2">
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-mono font-bold text-brand-400">{sug.clause_number}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-grc-800 text-grc-300 font-mono">
-                            {sug.framework_name}
-                          </span>
-                        </div>
-                        <div className="font-semibold text-white text-xs">{sug.title}</div>
-                        <p className="text-[11px] text-grc-400 mt-1">{sug.reason}</p>
-                      </div>
-                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-grc-800/60">
-                        <button
-                          onClick={() => setSuggestedMappings(suggestedMappings.filter((_, idx) => idx !== i))}
-                          className="px-2.5 py-1 rounded bg-grc-800 hover:bg-grc-700 text-grc-300 text-[11px] font-semibold"
-                        >
-                          Reject
-                        </button>
-                        <button
-                          onClick={() => handleAcceptAiSuggestion(sug)}
-                          className="px-2.5 py-1 rounded bg-brand-600 hover:bg-brand-500 text-white text-[11px] font-bold flex items-center gap-1"
-                        >
-                          <Check className="w-3 h-3" /> Accept Mapping
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                <div className="rounded-xl border border-indigo-800/80 overflow-x-auto bg-grc-950/80">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-indigo-950/90 text-indigo-200 font-semibold uppercase text-[10px] border-b border-indigo-800">
+                      <tr>
+                        <th className="p-3">Target Framework</th>
+                        <th className="p-3">Clause #</th>
+                        <th className="p-3">Clause Title</th>
+                        <th className="p-3">Match Confidence</th>
+                        <th className="p-3">Rationale / Reason</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-indigo-900/40">
+                      {suggestedMappings.map((sug, i) => (
+                        <tr key={i} className="hover:bg-indigo-900/20 transition-colors">
+                          <td className="p-3 font-semibold text-white whitespace-nowrap">
+                            {sug.framework_name || 'Cybersecurity Standard'}
+                          </td>
+                          <td className="p-3 font-mono font-bold text-brand-400 whitespace-nowrap">
+                            {sug.clause_number}
+                          </td>
+                          <td className="p-3 font-medium text-grc-200 max-w-xs">
+                            {sug.title}
+                          </td>
+                          <td className="p-3 whitespace-nowrap">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              {sug.confidence ? `${sug.confidence}%` : '85%'}
+                            </span>
+                          </td>
+                          <td className="p-3 text-grc-300 text-xs leading-relaxed max-w-sm">
+                            {sug.reason}
+                          </td>
+                          <td className="p-3 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                              {sug.status || 'Suggested'}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => handleAcceptAiSuggestion(sug)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 shadow-sm transition-all"
+                              >
+                                <Check className="w-3.5 h-3.5" /> Accept
+                              </button>
+                              <button
+                                onClick={() => setSuggestedMappings(suggestedMappings.filter((_, idx) => idx !== i))}
+                                className="px-2.5 py-1.5 rounded-lg bg-grc-800 hover:bg-rose-950 text-grc-300 hover:text-rose-300 border border-grc-700 text-xs font-semibold transition-all"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
 
-            {/* Manual Linker Card */}
-            <div className="p-3.5 rounded-xl bg-grc-950 border border-grc-800 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-              <div>
-                <label className="block text-grc-400 uppercase text-[10px] font-bold mb-1">Framework</label>
-                <select
-                  value={selectedFrameworkId}
-                  onChange={(e) => setSelectedFrameworkId(e.target.value)}
-                  className="w-full p-2 bg-grc-900 border border-grc-700 rounded-xl text-white text-xs"
+            {/* Secondary / Fallback Action: Manual Mapping Linker */}
+            <div className="p-4 rounded-2xl bg-grc-950 border border-grc-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-grc-300 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5 text-brand-400" /> Add Manual Mapping (Secondary / Fallback)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="block text-grc-400 uppercase text-[10px] font-bold mb-1">Target Framework</label>
+                  <select
+                    value={selectedFrameworkId}
+                    onChange={(e) => setSelectedFrameworkId(e.target.value)}
+                    className="w-full p-2 bg-grc-900 border border-grc-700 rounded-xl text-white text-xs"
+                  >
+                    {frameworks.map(f => (
+                      <option key={f.id} value={f.id}>{f.code} - {f.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-grc-400 uppercase text-[10px] font-bold mb-1">Clause / Requirement</label>
+                  <select
+                    value={selectedRequirementId}
+                    onChange={(e) => setSelectedRequirementId(e.target.value)}
+                    className="w-full p-2 bg-grc-900 border border-grc-700 rounded-xl text-white text-xs"
+                  >
+                    <option value="">Select Clause / Control...</option>
+                    {availableRequirements.map(r => (
+                      <option key={r.id} value={r.id}>{r.clause_number} - {r.title.substring(0, 40)}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-grc-400 uppercase text-[10px] font-bold mb-1">Mapping Notes</label>
+                  <input
+                    type="text"
+                    value={mappingNotes}
+                    onChange={(e) => setMappingNotes(e.target.value)}
+                    placeholder="e.g. Enforces cryptographic standards"
+                    className="w-full p-2 bg-grc-900 border border-grc-700 rounded-xl text-white text-xs"
+                  />
+                </div>
+
+                <button
+                  onClick={handleAddManualMapping}
+                  disabled={!selectedRequirementId}
+                  className="py-2 px-3 bg-brand-600 hover:bg-brand-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 transition-all"
                 >
-                  {frameworks.map(f => (
-                    <option key={f.id} value={f.id}>{f.code} - {f.name}</option>
-                  ))}
-                </select>
+                  <Plus className="w-3.5 h-3.5" /> Link Manual Mapping
+                </button>
               </div>
-
-              <div>
-                <label className="block text-grc-400 uppercase text-[10px] font-bold mb-1">Clause / Requirement</label>
-                <select
-                  value={selectedRequirementId}
-                  onChange={(e) => setSelectedRequirementId(e.target.value)}
-                  className="w-full p-2 bg-grc-900 border border-grc-700 rounded-xl text-white text-xs"
-                >
-                  <option value="">Select Clause / Control...</option>
-                  {availableRequirements.map(r => (
-                    <option key={r.id} value={r.id}>{r.clause_number} - {r.title.substring(0, 40)}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-grc-400 uppercase text-[10px] font-bold mb-1">Mapping Notes</label>
-                <input
-                  type="text"
-                  value={mappingNotes}
-                  onChange={(e) => setMappingNotes(e.target.value)}
-                  placeholder="e.g. Mandates encryption controls"
-                  className="w-full p-2 bg-grc-900 border border-grc-700 rounded-xl text-white text-xs"
-                />
-              </div>
-
-              <button
-                onClick={handleAddManualMapping}
-                disabled={!selectedRequirementId}
-                className="py-2 px-3 bg-brand-600 hover:bg-brand-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Mapping
-              </button>
             </div>
 
             {/* Mappings Table */}

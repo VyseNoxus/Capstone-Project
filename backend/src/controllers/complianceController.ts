@@ -235,4 +235,17 @@ export class ComplianceController {
       next(err);
     }
   }
+
+  static async extractFile(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: 'Validation Error', message: 'File is required for clause extraction' });
+        return;
+      }
+      const result = await ComplianceService.parseImportFile(req.file.path, req.file.originalname);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
 }

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { GovernanceService } from '../services/governanceService';
+import { ComplianceService } from '../services/complianceService';
 import { AiService } from '../services/aiService';
 import { query } from '../db';
 import fs from 'fs';
@@ -268,6 +269,26 @@ export class GovernanceController {
     }
   }
 
+  static async deleteFinding(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await GovernanceService.deleteFinding(id, req.user, req.ip);
+      res.json({ message: 'Finding deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      await GovernanceService.deleteActivity(id, req.user, req.ip);
+      res.json({ message: 'Governance activity deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // AI Assistance Endpoints
   static async aiRewrite(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -296,13 +317,7 @@ export class GovernanceController {
   static async aiSuggestMappings(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { title, content } = req.body;
-      const reqsRes = await query(`
-        SELECT fr.id, fr.clause_number, fr.title, fr.description, f.name as framework_name, f.code as framework_code
-        FROM framework_requirements fr
-        JOIN frameworks f ON fr.framework_id = f.id
-        LIMIT 50
-      `);
-      const suggestions = await AiService.suggestMappings(title || '', content || '', reqsRes.rows);
+      const suggestions = await ComplianceService.suggestMappingsForPolicy(title || '', content || '');
       res.json({ suggestions });
     } catch (err) {
       next(err);
@@ -338,26 +353,6 @@ export class GovernanceController {
       const { id } = req.params;
       await GovernanceService.deleteAudit(id, req.user, req.ip);
       res.json({ message: 'Audit deleted successfully' });
-    } catch (err) {
-      next(err);
-    }
-  }
-
-  static async deleteFinding(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const { id } = req.params;
-      await GovernanceService.deleteFinding(id, req.user, req.ip);
-      res.json({ message: 'Finding deleted successfully' });
-    } catch (err) {
-      next(err);
-    }
-  }
-
-  static async deleteActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const { id } = req.params;
-      await GovernanceService.deleteActivity(id, req.user, req.ip);
-      res.json({ message: 'Governance activity deleted successfully' });
     } catch (err) {
       next(err);
     }

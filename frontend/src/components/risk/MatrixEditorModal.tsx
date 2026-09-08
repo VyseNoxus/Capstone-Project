@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
-import { RiskScoringMatrix } from '../../types';
-import { Settings, Plus, Trash2, Check } from 'lucide-react';
+import { RiskScoringMatrix, RiskScoringFactor } from '../../types';
+import { api } from '../../services/api';
+import { Settings, Plus, Trash2, Check, Sliders, Layers, Scale } from 'lucide-react';
 
 interface MatrixEditorModalProps {
   isOpen: boolean;
@@ -16,6 +17,9 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
   matrix,
   onSave
 }) => {
+  const [activeTab, setActiveTab] = useState<'matrix' | 'factors'>('matrix');
+
+  // Matrix Configuration State
   const [name, setName] = useState(matrix?.name || 'Standard Enterprise 5x5 Matrix');
   const [method, setMethod] = useState<'multiplication' | 'addition' | 'matrix_lookup'>(matrix?.calculation_method || 'multiplication');
   const [thresholds, setThresholds] = useState(matrix?.score_thresholds || {
@@ -38,7 +42,67 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
     { level: 4, label: 'Major', description: '$250k-$1M loss, major breach of PII' },
     { level: 5, label: 'Catastrophic', description: '> $1M loss, severe regulatory sanctions' }
   ]);
+
+  // Sub-Factor Configuration State
+  const [factorMethod, setFactorMethod] = useState<'equal_average' | 'weighted_average'>(
+    matrix?.factor_calculation_method || 'equal_average'
+  );
+  const [factorsList, setFactorsList] = useState<RiskScoringFactor[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Load factors on modal open
+  useEffect(() => {
+    if (isOpen) {
+      api.listFactors(matrix?.id)
+        .then(res => {
+          if (res.factors && res.factors.length > 0) {
+            setFactorsList(res.factors);
+          } else {
+            // Seed defaults if not yet present
+            setFactorsList([
+              { id: 'f-1', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Discoverability', code: 'discoverability', weight: 1, category: 'Threat Landscape', sort_order: 1, is_active: true },
+              { id: 'f-2', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Exploitability', code: 'exploitability', weight: 1, category: 'Vulnerability', sort_order: 2, is_active: true },
+              { id: 'f-3', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Reproducibility', code: 'reproducibility', weight: 1, category: 'Technical Complexity', sort_order: 3, is_active: true },
+              { id: 'f-4', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Confidentiality', code: 'confidentiality', weight: 1, category: 'Information Security', sort_order: 1, is_active: true },
+              { id: 'f-5', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Integrity', code: 'integrity', weight: 1, category: 'Data & System Trust', sort_order: 2, is_active: true },
+              { id: 'f-6', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Availability', code: 'availability', weight: 1, category: 'Business Continuity', sort_order: 3, is_active: true }
+            ]);
+          }
+          if (res.factor_calculation_method) {
+            setFactorMethod(res.factor_calculation_method as any);
+          }
+        })
+        .catch(err => console.error('Failed to load matrix factors:', err));
+    }
+  }, [isOpen, matrix?.id]);
+
+  const handleAddFactor = (type: 'likelihood' | 'impact') => {
+    const nextIdx = factorsList.filter(f => f.factor_type === type).length + 1;
+    const newFactor: RiskScoringFactor = {
+      id: `new-${Date.now()}`,
+      matrix_id: matrix?.id || 'default',
+      factor_type: type,
+      name: `Custom ${type === 'likelihood' ? 'Likelihood' : 'Impact'} Factor ${nextIdx}`,
+      code: `custom_${type}_${Date.now()}`,
+      weight: 1.0,
+      category: type === 'likelihood' ? 'Threat Environment' : 'Operational Consequence',
+      sort_order: nextIdx,
+      is_active: true
+    };
+    setFactorsList(prev => [...prev, newFactor]);
+  };
+
+  const handleUpdateFactorField = (index: number, field: keyof RiskScoringFactor, val: any) => {
+    setFactorsList(prev => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], [field]: val };
+      return copy;
+    });
+  };
+
+  const handleDeleteFactor = (id: string) => {
+    setFactorsList(prev => prev.filter(f => f.id !== id));
+  };
 
   const handleSave = async () => {
     try {
@@ -48,11 +112,18 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
         name,
         is_active: true,
         calculation_method: method,
+        factor_calculation_method: factorMethod,
         score_thresholds: thresholds,
         rating_labels: { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' },
         likelihood_levels: likelihoodLevels,
         impact_levels: impactLevels
       });
+
+      // Update factor calculation method on backend if matrix exists
+      if (matrix?.id) {
+        await api.updateCalculationMethod(matrix.id, factorMethod);
+      }
+
       onClose();
     } catch (err) {
       console.error('Failed to save scoring matrix:', err);
@@ -65,216 +136,421 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Custom Risk Scoring Matrix Configuration"
-      subtitle="Define likelihood, impact levels, calculation methods, and rating intervals"
-      maxWidth="4xl"
+      title="Custom Risk Scoring Matrix & Sub-Factor Configuration"
+      subtitle="Configure calculation engines, 5x5 rating intervals, and sub-factor weighting"
+      maxWidth="6xl"
       footer={
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-300 text-xs font-semibold"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-500/20 disabled:opacity-50"
-          >
-            <Check className="w-4 h-4" /> Save & Activate Matrix
-          </button>
+        <div className="flex items-center justify-between w-full">
+          <span className="text-xs text-grc-400 font-mono">
+            Mode: {factorMethod === 'weighted_average' ? 'Weighted Average' : 'Equal Average'} Sub-Factor Math
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-300 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-500/20 disabled:opacity-50"
+            >
+              <Check className="w-4 h-4" /> Save & Activate Configuration
+            </button>
+          </div>
         </div>
       }
     >
       <div className="space-y-6 text-sm">
-        {/* Matrix Name & Method */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-grc-300 uppercase tracking-wider mb-1.5">
-              Matrix Profile Name
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-grc-300 uppercase tracking-wider mb-1.5">
-              Score Calculation Formula
-            </label>
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value as any)}
-              className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
-            >
-              <option value="multiplication">Multiplication (Likelihood × Impact) [Standard 1-25]</option>
-              <option value="addition">Addition (Likelihood + Impact) [Linear 2-10]</option>
-            </select>
-          </div>
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-2 border-b border-grc-700 pb-2">
+          <button
+            onClick={() => setActiveTab('matrix')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+              activeTab === 'matrix'
+                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
+                : 'text-grc-400 hover:text-white hover:bg-grc-800'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" /> Matrix Scale & Thresholds
+          </button>
+          <button
+            onClick={() => setActiveTab('factors')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+              activeTab === 'factors'
+                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
+                : 'text-grc-400 hover:text-white hover:bg-grc-800'
+            }`}
+          >
+            <Scale className="w-3.5 h-3.5" /> Sub-Factor Scoring Architecture
+          </button>
         </div>
 
-        {/* Score Thresholds */}
-        <div>
-          <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-3">
-            Score Thresholds & Rating Mapping
-          </h4>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/40">
-              <span className="text-xs font-semibold text-emerald-400">Low Risk Rating</span>
-              <div className="flex items-center gap-2 mt-2">
+        {/* TAB 1: MATRIX SCALE & THRESHOLDS */}
+        {activeTab === 'matrix' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
+            {/* Matrix Name & Method */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-grc-300 uppercase tracking-wider mb-1.5">
+                  Matrix Profile Name
+                </label>
                 <input
-                  type="number"
-                  value={thresholds.low[0]}
-                  onChange={(e) => setThresholds({ ...thresholds, low: [parseInt(e.target.value, 10), thresholds.low[1]] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
                 />
-                <span className="text-grc-400 text-xs">to</span>
-                <input
-                  type="number"
-                  value={thresholds.low[1]}
-                  onChange={(e) => setThresholds({ ...thresholds, low: [thresholds.low[0], parseInt(e.target.value, 10)] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-grc-300 uppercase tracking-wider mb-1.5">
+                  Overall Score Calculation Formula
+                </label>
+                <select
+                  value={method}
+                  onChange={(e: any) => setMethod(e.target.value)}
+                  className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
+                >
+                  <option value="multiplication">Likelihood × Impact (Multiplication)</option>
+                  <option value="addition">Likelihood + Impact (Addition)</option>
+                </select>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-800/40">
-              <span className="text-xs font-semibold text-amber-400">Medium Risk Rating</span>
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="number"
-                  value={thresholds.medium[0]}
-                  onChange={(e) => setThresholds({ ...thresholds, medium: [parseInt(e.target.value, 10), thresholds.medium[1]] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
-                <span className="text-grc-400 text-xs">to</span>
-                <input
-                  type="number"
-                  value={thresholds.medium[1]}
-                  onChange={(e) => setThresholds({ ...thresholds, medium: [thresholds.medium[0], parseInt(e.target.value, 10)] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
+            {/* Threshold Configuration */}
+            <div>
+              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
+                Rating Interval Thresholds
+              </h4>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-1">
+                  <span className="text-[11px] font-bold text-emerald-400 uppercase">Low Risk</span>
+                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
+                    <span>{thresholds.low[0]} to</span>
+                    <input
+                      type="number"
+                      value={thresholds.low[1]}
+                      onChange={(e) => setThresholds({ ...thresholds, low: [thresholds.low[0], parseInt(e.target.value, 10)] })}
+                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-800/40 space-y-1">
+                  <span className="text-[11px] font-bold text-amber-400 uppercase">Medium Risk</span>
+                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
+                    <span>{thresholds.medium[0]} to</span>
+                    <input
+                      type="number"
+                      value={thresholds.medium[1]}
+                      onChange={(e) => setThresholds({ ...thresholds, medium: [thresholds.medium[0], parseInt(e.target.value, 10)] })}
+                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-orange-950/20 border border-orange-800/40 space-y-1">
+                  <span className="text-[11px] font-bold text-orange-400 uppercase">High Risk</span>
+                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
+                    <span>{thresholds.high[0]} to</span>
+                    <input
+                      type="number"
+                      value={thresholds.high[1]}
+                      onChange={(e) => setThresholds({ ...thresholds, high: [thresholds.high[0], parseInt(e.target.value, 10)] })}
+                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-800/40 space-y-1">
+                  <span className="text-[11px] font-bold text-rose-400 uppercase">Critical Risk</span>
+                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
+                    <span>{thresholds.critical[0]} to</span>
+                    <input
+                      type="number"
+                      value={thresholds.critical[1]}
+                      onChange={(e) => setThresholds({ ...thresholds, critical: [thresholds.critical[0], parseInt(e.target.value, 10)] })}
+                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-orange-950/20 border border-orange-800/40">
-              <span className="text-xs font-semibold text-orange-400">High Risk Rating</span>
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="number"
-                  value={thresholds.high[0]}
-                  onChange={(e) => setThresholds({ ...thresholds, high: [parseInt(e.target.value, 10), thresholds.high[1]] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
-                <span className="text-grc-400 text-xs">to</span>
-                <input
-                  type="number"
-                  value={thresholds.high[1]}
-                  onChange={(e) => setThresholds({ ...thresholds, high: [thresholds.high[0], parseInt(e.target.value, 10)] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
+            {/* Likelihood Levels */}
+            <div>
+              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
+                Likelihood Scale (1 to 5)
+              </h4>
+              <div className="space-y-2">
+                {likelihoodLevels.map((lvl, index) => (
+                  <div key={lvl.level} className="flex items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                    <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
+                      L{lvl.level}
+                    </span>
+                    <input
+                      type="text"
+                      value={lvl.label}
+                      onChange={(e) => {
+                        const next = [...likelihoodLevels];
+                        next[index].label = e.target.value;
+                        setLikelihoodLevels(next);
+                      }}
+                      placeholder="Level Label"
+                      className="w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={lvl.description}
+                      onChange={(e) => {
+                        const next = [...likelihoodLevels];
+                        next[index].description = e.target.value;
+                        setLikelihoodLevels(next);
+                      }}
+                      placeholder="Operational Criteria / Frequency"
+                      className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-800/40">
-              <span className="text-xs font-semibold text-rose-400">Critical Risk Rating</span>
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="number"
-                  value={thresholds.critical[0]}
-                  onChange={(e) => setThresholds({ ...thresholds, critical: [parseInt(e.target.value, 10), thresholds.critical[1]] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
-                <span className="text-grc-400 text-xs">to</span>
-                <input
-                  type="number"
-                  value={thresholds.critical[1]}
-                  onChange={(e) => setThresholds({ ...thresholds, critical: [thresholds.critical[0], parseInt(e.target.value, 10)] })}
-                  className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-xs text-white"
-                />
+            {/* Impact Levels */}
+            <div>
+              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
+                Impact Scale (1 to 5)
+              </h4>
+              <div className="space-y-2">
+                {impactLevels.map((lvl, index) => (
+                  <div key={lvl.level} className="flex items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                    <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
+                      I{lvl.level}
+                    </span>
+                    <input
+                      type="text"
+                      value={lvl.label}
+                      onChange={(e) => {
+                        const next = [...impactLevels];
+                        next[index].label = e.target.value;
+                        setImpactLevels(next);
+                      }}
+                      placeholder="Level Label"
+                      className="w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={lvl.description}
+                      onChange={(e) => {
+                        const next = [...impactLevels];
+                        next[index].description = e.target.value;
+                        setImpactLevels(next);
+                      }}
+                      placeholder="Financial / Reputational / Operational Impact"
+                      className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Likelihood Levels */}
-        <div>
-          <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
-            Likelihood Scale (1 to 5)
-          </h4>
-          <div className="space-y-2">
-            {likelihoodLevels.map((lvl, index) => (
-              <div key={lvl.level} className="flex items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
-                  L{lvl.level}
-                </span>
-                <input
-                  type="text"
-                  value={lvl.label}
-                  onChange={(e) => {
-                    const next = [...likelihoodLevels];
-                    next[index].label = e.target.value;
-                    setLikelihoodLevels(next);
-                  }}
-                  placeholder="Level Label"
-                  className="w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={lvl.description}
-                  onChange={(e) => {
-                    const next = [...likelihoodLevels];
-                    next[index].description = e.target.value;
-                    setLikelihoodLevels(next);
-                  }}
-                  placeholder="Operational Criteria / Frequency"
-                  className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
+        {/* TAB 2: SUB-FACTOR SCORING ARCHITECTURE */}
+        {activeTab === 'factors' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
+            {/* Calculation Method Selection */}
+            <div className="p-4 rounded-2xl bg-grc-900/80 border border-grc-700/80 space-y-3">
+              <span className="text-xs font-bold text-grc-300 uppercase tracking-wider block">
+                Sub-Factor Calculation Method
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                  factorMethod === 'equal_average'
+                    ? 'bg-brand-950/30 border-brand-500 text-white'
+                    : 'bg-grc-800/60 border-grc-700 text-grc-400'
+                }`}>
+                  <input
+                    type="radio"
+                    name="factMethod"
+                    checked={factorMethod === 'equal_average'}
+                    onChange={() => setFactorMethod('equal_average')}
+                    className="mt-0.5 text-brand-600"
+                  />
+                  <div>
+                    <strong className="block text-xs text-white font-semibold">Equal Average (Default)</strong>
+                    <span className="text-[11px] text-grc-400 leading-snug block mt-0.5">
+                      Likelihood & Impact are the simple arithmetic mean of active sub-factors: Σ(Factor) / N.
+                    </span>
+                  </div>
+                </label>
 
-        {/* Impact Levels */}
-        <div>
-          <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
-            Impact Scale (1 to 5)
-          </h4>
-          <div className="space-y-2">
-            {impactLevels.map((lvl, index) => (
-              <div key={lvl.level} className="flex items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
-                  I{lvl.level}
-                </span>
-                <input
-                  type="text"
-                  value={lvl.label}
-                  onChange={(e) => {
-                    const next = [...impactLevels];
-                    next[index].label = e.target.value;
-                    setImpactLevels(next);
-                  }}
-                  placeholder="Level Label"
-                  className="w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={lvl.description}
-                  onChange={(e) => {
-                    const next = [...impactLevels];
-                    next[index].description = e.target.value;
-                    setImpactLevels(next);
-                  }}
-                  placeholder="Financial / Reputational / Operational Impact"
-                  className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
-                />
+                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
+                  factorMethod === 'weighted_average'
+                    ? 'bg-brand-950/30 border-brand-500 text-white'
+                    : 'bg-grc-800/60 border-grc-700 text-grc-400'
+                }`}>
+                  <input
+                    type="radio"
+                    name="factMethod"
+                    checked={factorMethod === 'weighted_average'}
+                    onChange={() => setFactorMethod('weighted_average')}
+                    className="mt-0.5 text-brand-600"
+                  />
+                  <div>
+                    <strong className="block text-xs text-white font-semibold">Weighted Average</strong>
+                    <span className="text-[11px] text-grc-400 leading-snug block mt-0.5">
+                      Sub-factors contribute according to custom assigned weights: Σ(Factor × Weight) / Σ(Weights).
+                    </span>
+                  </div>
+                </label>
               </div>
-            ))}
+            </div>
+
+            {/* Likelihood Sub-Factors Section */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Likelihood Sub-Factors (Discoverability, Exploitability, Reproducibility)
+                  </h4>
+                  <p className="text-[11px] text-grc-400">Determines the probability component of inherent & current risk</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleAddFactor('likelihood')}
+                  className="px-3 py-1.5 rounded-xl bg-grc-800 hover:bg-grc-700 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Likelihood Factor
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {factorsList.map((f, idx) => {
+                  if (f.factor_type !== 'likelihood') return null;
+                  return (
+                    <div key={f.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex flex-wrap items-center gap-3">
+                      <div className="flex-1 min-w-[160px]">
+                        <label className="text-[10px] text-grc-400 block mb-0.5">Factor Name</label>
+                        <input
+                          type="text"
+                          value={f.name}
+                          onChange={(e) => handleUpdateFactorField(idx, 'name', e.target.value)}
+                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
+                        />
+                      </div>
+                      <div className="w-36">
+                        <label className="text-[10px] text-grc-400 block mb-0.5">Category</label>
+                        <input
+                          type="text"
+                          value={f.category || ''}
+                          onChange={(e) => handleUpdateFactorField(idx, 'category', e.target.value)}
+                          placeholder="Category"
+                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
+                        />
+                      </div>
+                      {factorMethod === 'weighted_average' && (
+                        <div className="w-24">
+                          <label className="text-[10px] text-grc-400 block mb-0.5">Weight</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0.1"
+                            value={f.weight || 1}
+                            onChange={(e) => handleUpdateFactorField(idx, 'weight', parseFloat(e.target.value) || 1)}
+                            className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white font-mono text-center"
+                          />
+                        </div>
+                      )}
+                      <div className="pt-4">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFactor(f.id)}
+                          className="p-1.5 rounded-lg bg-grc-900 hover:bg-rose-600/30 text-rose-300 border border-grc-700"
+                          title="Remove Factor"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Impact Sub-Factors Section */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Impact Sub-Factors (Confidentiality, Integrity, Availability)
+                  </h4>
+                  <p className="text-[11px] text-grc-400">Determines the consequence component of inherent & current risk</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleAddFactor('impact')}
+                  className="px-3 py-1.5 rounded-xl bg-grc-800 hover:bg-grc-700 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Impact Factor
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {factorsList.map((f, idx) => {
+                  if (f.factor_type !== 'impact') return null;
+                  return (
+                    <div key={f.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex flex-wrap items-center gap-3">
+                      <div className="flex-1 min-w-[160px]">
+                        <label className="text-[10px] text-grc-400 block mb-0.5">Factor Name</label>
+                        <input
+                          type="text"
+                          value={f.name}
+                          onChange={(e) => handleUpdateFactorField(idx, 'name', e.target.value)}
+                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
+                        />
+                      </div>
+                      <div className="w-36">
+                        <label className="text-[10px] text-grc-400 block mb-0.5">Category</label>
+                        <input
+                          type="text"
+                          value={f.category || ''}
+                          onChange={(e) => handleUpdateFactorField(idx, 'category', e.target.value)}
+                          placeholder="Category"
+                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
+                        />
+                      </div>
+                      {factorMethod === 'weighted_average' && (
+                        <div className="w-24">
+                          <label className="text-[10px] text-grc-400 block mb-0.5">Weight</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0.1"
+                            value={f.weight || 1}
+                            onChange={(e) => handleUpdateFactorField(idx, 'weight', parseFloat(e.target.value) || 1)}
+                            className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white font-mono text-center"
+                          />
+                        </div>
+                      )}
+                      <div className="pt-4">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFactor(f.id)}
+                          className="p-1.5 rounded-lg bg-grc-900 hover:bg-rose-600/30 text-rose-300 border border-grc-700"
+                          title="Remove Factor"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </Modal>
   );

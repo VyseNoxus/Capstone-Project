@@ -15,6 +15,7 @@ router.post('/frameworks', authenticateJWT, requireRoles(['admin', 'grc_user']),
 router.put('/frameworks/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.updateFramework);
 router.delete('/frameworks/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.deleteFramework);
 router.post('/frameworks/import-csv', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.importCsv);
+router.post('/frameworks/extract-file', authenticateJWT, requireRoles(['admin', 'grc_user']), upload.single('file'), ComplianceController.extractFile);
 
 // Requirements / Clauses
 router.get('/requirements/:id', authenticateJWT, ComplianceController.getRequirementById);

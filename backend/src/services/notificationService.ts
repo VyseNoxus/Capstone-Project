@@ -49,6 +49,20 @@ export class NotificationService {
           date: doc.end_date
         });
       }
+
+      // 21-Day Reviewer Notification / Email Reminder Trigger
+      if (daysLeft <= 21 && daysLeft > 0) {
+        alerts.push({
+          id: `notif-doc-reminder21-${doc.id}`,
+          title: `Reviewer Reminder (21 Days): ${doc.document_number}`,
+          message: `${doc.title} review is due in ${daysLeft} days. Automated reviewer email notification triggered.`,
+          module: 'documents',
+          severity: 'warning',
+          item_id: doc.id,
+          link_url: `/documents/${doc.id}`,
+          date: doc.end_date
+        });
+      }
     }
 
     // 2. Check Ongoing Audits
@@ -91,7 +105,7 @@ export class NotificationService {
       SELECT f.id, f.finding_code, f.title, f.due_date, f.severity, a.id as audit_id, a.audit_code
       FROM audit_findings f
       JOIN audits a ON f.audit_id = a.id
-      WHERE f.status IN ('open', 'in_remediation')
+      WHERE f.status IN ('open', 'remediation_in_progress')
     `);
     for (const f of findings.rows) {
       const daysLeft = Math.ceil((new Date(f.due_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24));

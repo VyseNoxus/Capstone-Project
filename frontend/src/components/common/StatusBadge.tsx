@@ -73,9 +73,13 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
       break;
     case 'in_progress':
     case 'in_remediation':
+    case 'remediation_in_progress':
     case 'treating':
-    case 'under_review':
     case 'in_assessment':
+      colorClasses = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+      break;
+    case 'under_review':
+    case 'pending_verification':
       colorClasses = 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
       break;
     case 'completed':

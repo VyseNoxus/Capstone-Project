@@ -1,4 +1,8 @@
 import { query, withTransaction } from '../db';
+import fs from 'fs';
+import path from 'path';
+import * as XLSX from 'xlsx';
+const pdfParse = require('pdf-parse');
 import {
   Framework,
   FrameworkRequirement,
@@ -326,11 +330,24 @@ export class ComplianceService {
             sortOrder++
           ]);
 
+          const reqId = reqInsert.rows[0].id;
+
           // Create default unassessed record
           await client.query(`
             INSERT INTO compliance_assessments (requirement_id, applicability, compliance_status, assessment_date)
             VALUES ($1, 'applicable', 'not_assessed', CURRENT_DATE)
-          `, [reqInsert.rows[0].id]);
+          `, [reqId]);
+
+          // Index into framework_clause_embeddings for RAG retrieval
+          const fullContent = `${clause.clause_number} ${clause.title} ${clause.description || ''} ${clause.category || ''}`;
+          await client.query(`
+            INSERT INTO framework_clause_embeddings (requirement_id, framework_id, clause_number, title, content, tsv)
+            VALUES ($1, $2, $3, $4, $5, to_tsvector('english', $5))
+            ON CONFLICT (requirement_id) DO UPDATE SET
+              title = EXCLUDED.title,
+              content = EXCLUDED.content,
+              tsv = EXCLUDED.tsv
+          `, [reqId, framework.id, clause.clause_number, clause.title, fullContent]);
         }
       }
 
@@ -806,7 +823,277 @@ export class ComplianceService {
       recordId: id,
       recordName: current.name,
       previousValue: current,
+      newValue: null,
       ipAddress: ip
     });
+  }
+
+  // =========================================================================
+  // 7. MULTI-FORMAT FILE IMPORT PIPELINE (CSV, XLSX, PDF) & RAG SEARCH
+  // =========================================================================
+  static async parseImportFile(filePath: string, originalName: string): Promise<{
+    framework_name: string;
+    framework_code: string;
+    clauses: Array<{
+      clause_number: string;
+      title: string;
+      description: string;
+      category?: string;
+      subcategory?: string;
+    }>;
+    warnings: string[];
+  }> {
+    const ext = path.extname(originalName || filePath).toLowerCase();
+    const baseName = path.basename(originalName || filePath, ext);
+    let clauses: Array<{
+      clause_number: string;
+      title: string;
+      description: string;
+      category?: string;
+      subcategory?: string;
+    }> = [];
+    const warnings: string[] = [];
+
+    if (ext === '.xlsx' || ext === '.xls') {
+      const workbook = XLSX.readFile(filePath);
+      const firstSheetName = workbook.SheetNames[0];
+      const sheet = workbook.Sheets[firstSheetName];
+      const rawRows: any[] = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+      if (rawRows.length > 0) {
+        // Find header index
+        let headerRowIdx = 0;
+        let colMap = { clause: -1, title: -1, description: -1, category: -1, subcategory: -1 };
+
+        for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
+          const row = rawRows[i] || [];
+          for (let j = 0; j < row.length; j++) {
+            const cell = String(row[j] || '').toLowerCase().trim();
+            if (cell.includes('clause') || cell.includes('control') || cell.includes('section') || cell.includes('req')) {
+              colMap.clause = j;
+            } else if (cell.includes('title') || cell.includes('name')) {
+              colMap.title = j;
+            } else if (cell.includes('desc') || cell.includes('statement') || cell.includes('text')) {
+              colMap.description = j;
+            } else if (cell.includes('category') || cell.includes('domain')) {
+              colMap.category = j;
+            } else if (cell.includes('subcat')) {
+              colMap.subcategory = j;
+            }
+          }
+          if (colMap.clause !== -1 || colMap.title !== -1) {
+            headerRowIdx = i;
+            break;
+          }
+        }
+
+        // Fallback default column indices if headers weren't named standardly
+        if (colMap.clause === -1) colMap.clause = 0;
+        if (colMap.title === -1) colMap.title = 1;
+        if (colMap.description === -1) colMap.description = 2;
+        if (colMap.category === -1) colMap.category = 3;
+
+        for (let i = headerRowIdx + 1; i < rawRows.length; i++) {
+          const row = rawRows[i];
+          if (!row || row.length === 0) continue;
+          const clauseNum = String(row[colMap.clause] || '').trim();
+          const title = String(row[colMap.title] || '').trim();
+          const desc = colMap.description !== -1 ? String(row[colMap.description] || '').trim() : title;
+          const cat = colMap.category !== -1 ? String(row[colMap.category] || '').trim() : 'General Controls';
+          const subcat = colMap.subcategory !== -1 ? String(row[colMap.subcategory] || '').trim() : undefined;
+
+          if (clauseNum || title) {
+            clauses.push({
+              clause_number: clauseNum || `CLAUSE-${i}`,
+              title: title || `Control ${clauseNum}`,
+              description: desc || title || `Specification for ${clauseNum}`,
+              category: cat || 'General Controls',
+              subcategory: subcat
+            });
+          }
+        }
+      }
+    } else if (ext === '.pdf') {
+      const dataBuffer = fs.readFileSync(filePath);
+      const pdfData = await pdfParse(dataBuffer);
+      const text = pdfData.text || '';
+      const lines = text.split(/\r?\n/).map((l: string) => l.trim()).filter((l: string) => l.length > 0);
+
+      const clauseRegex = /^(?:clause\s+|section\s+|article\s+|req\s+)?([A-Z0-9]+[.-][A-Z0-9.-]+|[0-9]+(?:\.[0-9]+)+)\s*[:.-]?\s*(.*)$/i;
+      let currentClause: any = null;
+
+      for (const line of lines) {
+        const match = line.match(clauseRegex);
+        if (match) {
+          if (currentClause && currentClause.clause_number) {
+            clauses.push(currentClause);
+          }
+          currentClause = {
+            clause_number: match[1],
+            title: match[2] || `Requirement ${match[1]}`,
+            description: match[2] || '',
+            category: 'Standard Controls'
+          };
+        } else if (currentClause) {
+          currentClause.description = (currentClause.description + ' ' + line).trim();
+          if (!currentClause.title || currentClause.title.length < 5) {
+            currentClause.title = line.substring(0, 100);
+          }
+        }
+      }
+      if (currentClause && currentClause.clause_number) {
+        clauses.push(currentClause);
+      }
+
+      // If text parsing did not find regex matches, parse paragraphs
+      if (clauses.length === 0) {
+        const paragraphs = text.split(/\n\s*\n/).filter((p: string) => p.trim().length > 20).slice(0, 20);
+        paragraphs.forEach((p: string, idx: number) => {
+          clauses.push({
+            clause_number: `REQ-${(idx + 1).toString().padStart(2, '0')}`,
+            title: p.trim().substring(0, 70),
+            description: p.trim(),
+            category: 'Extracted Clauses'
+          });
+        });
+      }
+    } else {
+      // Default CSV / TXT parser
+      const rawText = fs.readFileSync(filePath, 'utf8');
+      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+
+      for (let i = 0; i < lines.length; i++) {
+        // Skip header if line 0 looks like header
+        if (i === 0 && (lines[0].toLowerCase().includes('clause') || lines[0].toLowerCase().includes('number'))) {
+          continue;
+        }
+
+        // Split CSV by commas taking into account quotes
+        const parts = lines[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || lines[i].split(',');
+        const cleanParts = parts.map(p => p.trim().replace(/^["']|["']$/g, ''));
+
+        if (cleanParts.length >= 2) {
+          clauses.push({
+            clause_number: cleanParts[0] || `CLAUSE-${i + 1}`,
+            title: cleanParts[1] || `Requirement ${cleanParts[0]}`,
+            description: cleanParts[2] || cleanParts[1],
+            category: cleanParts[3] || 'General Controls',
+            subcategory: cleanParts[4] || undefined
+          });
+        }
+      }
+    }
+
+    // Validation & Warnings
+    const seenClauses = new Set<string>();
+    clauses.forEach((c, idx) => {
+      if (!c.clause_number || c.clause_number.trim() === '') {
+        warnings.push(`Row ${idx + 1}: Missing clause number.`);
+      } else if (seenClauses.has(c.clause_number.toLowerCase())) {
+        warnings.push(`Duplicate clause number detected: "${c.clause_number}".`);
+      } else {
+        seenClauses.add(c.clause_number.toLowerCase());
+      }
+      if (!c.title || c.title.trim() === '') {
+        warnings.push(`Clause "${c.clause_number}": Missing clause title.`);
+      }
+    });
+
+    const codeGuess = baseName.toUpperCase().replace(/[^A-Z0-9_-]/g, '').substring(0, 20) || 'FRAMEWORK-IMPORT';
+    const nameGuess = baseName.replace(/[_-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+    return {
+      framework_name: nameGuess,
+      framework_code: codeGuess,
+      clauses,
+      warnings
+    };
+  }
+
+  static async suggestMappingsForPolicy(policyTitle: string, content: string): Promise<any[]> {
+    const text = `${policyTitle} ${content}`.trim();
+    const suggestions: any[] = [];
+
+    // 1. Try PostgreSQL full-text search against indexed framework clauses
+    try {
+      const searchTerms = text
+        .replace(/[^a-zA-Z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(w => w.length > 3)
+        .slice(0, 15)
+        .join(' | ');
+
+      if (searchTerms) {
+        const ftsRes = await query(`
+          SELECT 
+            fce.requirement_id,
+            fce.clause_number,
+            fce.title,
+            f.name as framework_name,
+            f.code as framework_code,
+            fr.description,
+            ts_rank(fce.tsv, to_tsquery('english', $1)) as rank
+          FROM framework_clause_embeddings fce
+          JOIN frameworks f ON fce.framework_id = f.id
+          JOIN framework_requirements fr ON fce.requirement_id = fr.id
+          WHERE fce.tsv @@ to_tsquery('english', $1)
+          ORDER BY rank DESC
+          LIMIT 8
+        `, [searchTerms]);
+
+        for (const row of ftsRes.rows) {
+          const confidence = Math.min(95, Math.round(75 + Number(row.rank) * 40));
+          suggestions.push({
+            requirement_id: row.requirement_id,
+            clause_number: row.clause_number,
+            title: row.title,
+            framework_name: row.framework_name,
+            framework_code: row.framework_code,
+            confidence,
+            reason: `Semantic match on security control domain with relevance score ${(Number(row.rank) * 10).toFixed(1)}.`,
+            mapping_status: 'suggested'
+          });
+        }
+      }
+    } catch (ftsErr) {
+      console.warn('FTS semantic query fallback:', ftsErr);
+    }
+
+    // 2. If no full-text results found or table empty, match directly against framework_requirements keywords
+    if (suggestions.length === 0) {
+      const reqsRes = await query(`
+        SELECT fr.id as requirement_id, fr.clause_number, fr.title, fr.description, f.name as framework_name, f.code as framework_code
+        FROM framework_requirements fr
+        JOIN frameworks f ON fr.framework_id = f.id
+        ORDER BY fr.sort_order ASC
+        LIMIT 40
+      `);
+
+      const keywords = ['access', 'password', 'encryption', 'incident', 'network', 'cloud', 'backup', 'audit', 'risk', 'vulnerability', 'governance', 'training', 'physical', 'patch', 'review', 'identity', 'mfa'];
+      const textLower = text.toLowerCase();
+
+      for (const req of reqsRes.rows) {
+        const titleLower = (req.title || '').toLowerCase();
+        const descLower = (req.description || '').toLowerCase();
+        const matched = keywords.filter(k => textLower.includes(k) && (titleLower.includes(k) || descLower.includes(k)));
+
+        if (matched.length > 0) {
+          const confidence = Math.min(92, 70 + matched.length * 6);
+          suggestions.push({
+            requirement_id: req.requirement_id,
+            clause_number: req.clause_number,
+            title: req.title,
+            framework_name: req.framework_name,
+            framework_code: req.framework_code,
+            confidence,
+            reason: `Policy discusses ${matched.join(', ')}, directly matching this control specification.`,
+            mapping_status: 'suggested'
+          });
+        }
+        if (suggestions.length >= 6) break;
+      }
+    }
+
+    return suggestions;
   }
 }

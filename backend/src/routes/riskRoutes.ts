@@ -11,6 +11,13 @@ router.get('/dashboard-metrics', authenticateJWT, RiskController.getDashboardMet
 router.get('/matrices', authenticateJWT, RiskController.listMatrices);
 router.get('/matrices/active', authenticateJWT, RiskController.getActiveMatrix);
 router.post('/matrices', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.saveMatrix);
+router.put('/matrices/:matrixId/calculation-method', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.updateCalculationMethod);
+
+// Risk Factors
+router.get('/matrices/:matrixId/factors', authenticateJWT, RiskController.listFactors);
+router.post('/matrices/:matrixId/factors', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.createFactor);
+router.put('/factors/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.updateFactor);
+router.delete('/factors/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.deleteFactor);
 
 // Risk Register
 router.get('/registers', authenticateJWT, RiskController.listRisks);

@@ -1,6 +1,6 @@
 import { query, withTransaction } from '../db';
-import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskRating } from '../types';
-import { calculateRiskScoreAndRating } from '../utils/riskMatrixEngine';
+import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskRating, RiskScoringFactor, FactorCalculationMethod } from '../types';
+import { calculateRiskScoreAndRating, calculateSubFactorAverage } from '../utils/riskMatrixEngine';
 import { logAuditTrail } from '../middleware/audit';
 
 export class RiskService {
@@ -142,10 +142,13 @@ export class RiskService {
           'inherent_impact', ra.inherent_impact,
           'inherent_score', ra.inherent_score,
           'inherent_rating', ra.inherent_rating,
+          'inherent_factors', ra.inherent_factors,
+          'existing_measures', ra.existing_measures,
           'current_likelihood', ra.current_likelihood,
           'current_impact', ra.current_impact,
           'current_score', ra.current_score,
           'current_rating', ra.current_rating,
+          'current_factors', ra.current_factors,
           'assessment_date', ra.assessment_date
         ) as assessment,
         json_build_object(
@@ -241,9 +244,11 @@ export class RiskService {
     assessment?: {
       inherent_likelihood: number;
       inherent_impact: number;
+      inherent_factors?: Record<string, number>;
       existing_measures?: string;
       current_likelihood: number;
       current_impact: number;
+      current_factors?: Record<string, number>;
     };
     treatment?: {
       treatment_required?: boolean;
@@ -292,28 +297,57 @@ export class RiskService {
         existing_measures: ''
       };
 
-      const inherentCalc = calculateRiskScoreAndRating(assessData.inherent_likelihood, assessData.inherent_impact, matrix);
-      const currentCalc = calculateRiskScoreAndRating(assessData.current_likelihood, assessData.current_impact, matrix);
+      const matrixId = matrix?.id || '55555555-5555-5555-5555-555555555555';
+      const factorsRes = await client.query<RiskScoringFactor>(
+        'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 AND is_enabled = true ORDER BY sort_order ASC',
+        [matrixId]
+      );
+      const factors = factorsRes.rows;
+      const likelihoodFactors = factors.filter(f => f.category === 'likelihood');
+      const impactFactors = factors.filter(f => f.category === 'impact');
+
+      let inherentL = assessData.inherent_likelihood || 3;
+      let inherentI = assessData.inherent_impact || 3;
+      let currentL = assessData.current_likelihood || 3;
+      let currentI = assessData.current_impact || 3;
+
+      if (assessData.inherent_factors && likelihoodFactors.length > 0) {
+        inherentL = calculateSubFactorAverage(assessData.inherent_factors, likelihoodFactors, matrix?.factor_calculation_method);
+      }
+      if (assessData.inherent_factors && impactFactors.length > 0) {
+        inherentI = calculateSubFactorAverage(assessData.inherent_factors, impactFactors, matrix?.factor_calculation_method);
+      }
+      if (assessData.current_factors && likelihoodFactors.length > 0) {
+        currentL = calculateSubFactorAverage(assessData.current_factors, likelihoodFactors, matrix?.factor_calculation_method);
+      }
+      if (assessData.current_factors && impactFactors.length > 0) {
+        currentI = calculateSubFactorAverage(assessData.current_factors, impactFactors, matrix?.factor_calculation_method);
+      }
+
+      const inherentCalc = calculateRiskScoreAndRating(inherentL, inherentI, matrix);
+      const currentCalc = calculateRiskScoreAndRating(currentL, currentI, matrix);
 
       const assessInsert = await client.query<RiskAssessment>(`
         INSERT INTO risk_assessments (
-          risk_id, matrix_id, inherent_likelihood, inherent_impact, inherent_score, inherent_rating,
-          existing_measures, current_likelihood, current_impact, current_score, current_rating,
+          risk_id, matrix_id, inherent_likelihood, inherent_impact, inherent_score, inherent_rating, inherent_factors,
+          existing_measures, current_likelihood, current_impact, current_score, current_rating, current_factors,
           assessor_id, assessor_name, assessment_date
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_DATE)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CURRENT_DATE)
         RETURNING *
       `, [
         createdRisk.id,
         matrix?.id || null,
-        assessData.inherent_likelihood,
-        assessData.inherent_impact,
+        inherentL,
+        inherentI,
         inherentCalc.score,
         inherentCalc.rating,
+        assessData.inherent_factors ? JSON.stringify(assessData.inherent_factors) : null,
         assessData.existing_measures || null,
-        assessData.current_likelihood,
-        assessData.current_impact,
+        currentL,
+        currentI,
         currentCalc.score,
         currentCalc.rating,
+        assessData.current_factors ? JSON.stringify(assessData.current_factors) : null,
         user?.userId || null,
         user?.fullName || 'Assessor'
       ]);
@@ -427,10 +461,58 @@ export class RiskService {
     const currentRes = await query<RiskAssessment>('SELECT * FROM risk_assessments WHERE risk_id = $1', [riskId]);
     const current = currentRes.rows[0];
 
-    const inherentL = data.inherent_likelihood ?? current?.inherent_likelihood ?? 3;
-    const inherentI = data.inherent_impact ?? current?.inherent_impact ?? 3;
-    const currentL = data.current_likelihood ?? current?.current_likelihood ?? 3;
-    const currentI = data.current_impact ?? current?.current_impact ?? 3;
+    // Fetch active factors for matrix
+    const matrixId = matrix?.id || '55555555-5555-5555-5555-555555555555';
+    const factorsRes = await query<RiskScoringFactor>(
+      'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 AND is_enabled = true ORDER BY sort_order ASC',
+      [matrixId]
+    );
+    const factors = factorsRes.rows;
+    const likelihoodFactors = factors.filter(f => f.category === 'likelihood');
+    const impactFactors = factors.filter(f => f.category === 'impact');
+
+    const inherentFactors = data.inherent_factors || current?.inherent_factors || null;
+    const currentFactors = data.current_factors || current?.current_factors || null;
+
+    // Validate 1-5 range for any provided factors
+    if (data.inherent_factors) {
+      for (const [k, v] of Object.entries(data.inherent_factors)) {
+        const val = Number(v);
+        if (isNaN(val) || val < 1 || val > 5) {
+          const err: any = new Error(`Factor "${k}" value (${v}) must be between 1 and 5`);
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+    }
+    if (data.current_factors) {
+      for (const [k, v] of Object.entries(data.current_factors)) {
+        const val = Number(v);
+        if (isNaN(val) || val < 1 || val > 5) {
+          const err: any = new Error(`Factor "${k}" value (${v}) must be between 1 and 5`);
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+    }
+
+    let inherentL = data.inherent_likelihood ?? current?.inherent_likelihood ?? 3;
+    let inherentI = data.inherent_impact ?? current?.inherent_impact ?? 3;
+    let currentL = data.current_likelihood ?? current?.current_likelihood ?? 3;
+    let currentI = data.current_impact ?? current?.current_impact ?? 3;
+
+    if (inherentFactors && likelihoodFactors.length > 0) {
+      inherentL = calculateSubFactorAverage(inherentFactors, likelihoodFactors, matrix?.factor_calculation_method);
+    }
+    if (inherentFactors && impactFactors.length > 0) {
+      inherentI = calculateSubFactorAverage(inherentFactors, impactFactors, matrix?.factor_calculation_method);
+    }
+    if (currentFactors && likelihoodFactors.length > 0) {
+      currentL = calculateSubFactorAverage(currentFactors, likelihoodFactors, matrix?.factor_calculation_method);
+    }
+    if (currentFactors && impactFactors.length > 0) {
+      currentI = calculateSubFactorAverage(currentFactors, impactFactors, matrix?.factor_calculation_method);
+    }
 
     const inherentCalc = calculateRiskScoreAndRating(inherentL, inherentI, matrix);
     const currentCalc = calculateRiskScoreAndRating(currentL, currentI, matrix);
@@ -444,16 +526,18 @@ export class RiskService {
           inherent_impact = $3,
           inherent_score = $4,
           inherent_rating = $5,
-          existing_measures = COALESCE($6, existing_measures),
-          current_likelihood = $7,
-          current_impact = $8,
-          current_score = $9,
-          current_rating = $10,
-          assessor_id = $11,
-          assessor_name = $12,
+          inherent_factors = $6,
+          existing_measures = COALESCE($7, existing_measures),
+          current_likelihood = $8,
+          current_impact = $9,
+          current_score = $10,
+          current_rating = $11,
+          current_factors = $12,
+          assessor_id = $13,
+          assessor_name = $14,
           assessment_date = CURRENT_DATE,
           updated_at = CURRENT_TIMESTAMP
-        WHERE risk_id = $13
+        WHERE risk_id = $15
         RETURNING *
       `, [
         matrix?.id || null,
@@ -461,11 +545,13 @@ export class RiskService {
         inherentI,
         inherentCalc.score,
         inherentCalc.rating,
+        inherentFactors ? JSON.stringify(inherentFactors) : null,
         data.existing_measures,
         currentL,
         currentI,
         currentCalc.score,
         currentCalc.rating,
+        currentFactors ? JSON.stringify(currentFactors) : null,
         user?.userId || null,
         user?.fullName || 'Assessor',
         riskId
@@ -474,9 +560,9 @@ export class RiskService {
       res = await query<RiskAssessment>(`
         INSERT INTO risk_assessments (
           risk_id, matrix_id, inherent_likelihood, inherent_impact, inherent_score, inherent_rating,
-          existing_measures, current_likelihood, current_impact, current_score, current_rating,
-          assessor_id, assessor_name, assessment_date
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_DATE)
+          inherent_factors, existing_measures, current_likelihood, current_impact, current_score, current_rating,
+          current_factors, assessor_id, assessor_name, assessment_date
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CURRENT_DATE)
         RETURNING *
       `, [
         riskId,
@@ -485,11 +571,13 @@ export class RiskService {
         inherentI,
         inherentCalc.score,
         inherentCalc.rating,
+        inherentFactors ? JSON.stringify(inherentFactors) : null,
         data.existing_measures || null,
         currentL,
         currentI,
         currentCalc.score,
         currentCalc.rating,
+        currentFactors ? JSON.stringify(currentFactors) : null,
         user?.userId || null,
         user?.fullName || 'Assessor'
       ]);
@@ -625,7 +713,7 @@ export class RiskService {
   }
 
   // =========================================================================
-  // 3. CUSTOM SCORING MATRIX
+  // 3. CUSTOM SCORING MATRIX & FACTORS
   // =========================================================================
   static async getActiveMatrix(): Promise<RiskScoringMatrix> {
     const res = await query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices WHERE is_active = true ORDER BY created_at DESC LIMIT 1');
@@ -634,12 +722,133 @@ export class RiskService {
       err.statusCode = 404;
       throw err;
     }
-    return res.rows[0];
+    const matrix = res.rows[0];
+    const factorsRes = await query<RiskScoringFactor>(
+      'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 ORDER BY category ASC, sort_order ASC, name ASC',
+      [matrix.id]
+    );
+    matrix.factors = factorsRes.rows;
+    return matrix;
   }
 
   static async listMatrices(): Promise<RiskScoringMatrix[]> {
     const res = await query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices ORDER BY created_at DESC');
     return res.rows;
+  }
+
+  static async listFactors(matrixId?: string): Promise<RiskScoringFactor[]> {
+    let mId = matrixId;
+    if (!mId) {
+      const active = await this.getActiveMatrix();
+      mId = active.id;
+    }
+    const res = await query<RiskScoringFactor>(
+      'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 ORDER BY category ASC, sort_order ASC, name ASC',
+      [mId]
+    );
+    return res.rows;
+  }
+
+  static async createFactor(matrixId: string, data: Partial<RiskScoringFactor>, user?: any, ip?: string): Promise<RiskScoringFactor> {
+    const factorKey = (data.factor_key || data.name || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const res = await query<RiskScoringFactor>(`
+      INSERT INTO risk_scoring_factors (matrix_id, factor_key, name, category, description, weight, is_enabled, sort_order)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING *
+    `, [
+      matrixId,
+      factorKey,
+      data.name || 'New Factor',
+      data.category || 'likelihood',
+      data.description || null,
+      data.weight ?? 1.0,
+      data.is_enabled ?? true,
+      data.sort_order ?? 0
+    ]);
+    const created = res.rows[0];
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'CREATE_RISK_FACTOR',
+      module: 'risk',
+      recordId: created.id,
+      recordName: created.name,
+      newValue: created,
+      ipAddress: ip
+    });
+    return created;
+  }
+
+  static async updateFactor(factorId: string, data: Partial<RiskScoringFactor>, user?: any, ip?: string): Promise<RiskScoringFactor> {
+    const res = await query<RiskScoringFactor>(`
+      UPDATE risk_scoring_factors SET
+        name = COALESCE($1, name),
+        category = COALESCE($2, category),
+        description = COALESCE($3, description),
+        weight = COALESCE($4, weight),
+        is_enabled = COALESCE($5, is_enabled),
+        sort_order = COALESCE($6, sort_order),
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $7
+      RETURNING *
+    `, [
+      data.name,
+      data.category,
+      data.description,
+      data.weight,
+      data.is_enabled,
+      data.sort_order,
+      factorId
+    ]);
+    const updated = res.rows[0];
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'UPDATE_RISK_FACTOR',
+      module: 'risk',
+      recordId: factorId,
+      recordName: updated?.name,
+      newValue: updated,
+      ipAddress: ip
+    });
+    return updated;
+  }
+
+  static async deleteFactor(factorId: string, user?: any, ip?: string): Promise<void> {
+    await query('DELETE FROM risk_scoring_factors WHERE id = $1', [factorId]);
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'DELETE_RISK_FACTOR',
+      module: 'risk',
+      recordId: factorId,
+      ipAddress: ip
+    });
+  }
+
+  static async updateCalculationMethod(matrixId: string, method: FactorCalculationMethod, user?: any, ip?: string): Promise<RiskScoringMatrix> {
+    const res = await query<RiskScoringMatrix>(`
+      UPDATE risk_scoring_matrices SET
+        factor_calculation_method = $1,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+      RETURNING *
+    `, [method, matrixId]);
+    const updated = res.rows[0];
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'UPDATE_FACTOR_CALCULATION_METHOD',
+      module: 'risk',
+      recordId: matrixId,
+      newValue: { factor_calculation_method: method },
+      ipAddress: ip
+    });
+    return updated;
   }
 
   static async saveMatrix(data: Partial<RiskScoringMatrix>, user?: any, ip?: string): Promise<RiskScoringMatrix> {
@@ -657,11 +866,12 @@ export class RiskService {
             likelihood_levels = COALESCE($3, likelihood_levels),
             impact_levels = COALESCE($4, impact_levels),
             calculation_method = COALESCE($5, calculation_method),
-            score_thresholds = COALESCE($6, score_thresholds),
-            rating_labels = COALESCE($7, rating_labels),
-            matrix_grid = COALESCE($8, matrix_grid),
+            factor_calculation_method = COALESCE($6, factor_calculation_method),
+            score_thresholds = COALESCE($7, score_thresholds),
+            rating_labels = COALESCE($8, rating_labels),
+            matrix_grid = COALESCE($9, matrix_grid),
             updated_at = CURRENT_TIMESTAMP
-          WHERE id = $9
+          WHERE id = $10
           RETURNING *
         `, [
           data.name,
@@ -669,6 +879,7 @@ export class RiskService {
           JSON.stringify(data.likelihood_levels),
           JSON.stringify(data.impact_levels),
           data.calculation_method,
+          data.factor_calculation_method,
           JSON.stringify(data.score_thresholds),
           JSON.stringify(data.rating_labels),
           JSON.stringify(data.matrix_grid),
@@ -678,8 +889,8 @@ export class RiskService {
         res = await client.query<RiskScoringMatrix>(`
           INSERT INTO risk_scoring_matrices (
             name, is_active, likelihood_levels, impact_levels, calculation_method,
-            score_thresholds, rating_labels, matrix_grid, created_by
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            factor_calculation_method, score_thresholds, rating_labels, matrix_grid, created_by
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
           RETURNING *
         `, [
           data.name || 'Custom Enterprise Scoring Matrix',
@@ -687,6 +898,7 @@ export class RiskService {
           JSON.stringify(data.likelihood_levels),
           JSON.stringify(data.impact_levels),
           data.calculation_method || 'multiplication',
+          data.factor_calculation_method || 'equal_average',
           JSON.stringify(data.score_thresholds),
           JSON.stringify(data.rating_labels),
           JSON.stringify(data.matrix_grid),

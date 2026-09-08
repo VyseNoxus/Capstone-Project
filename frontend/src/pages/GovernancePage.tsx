@@ -23,6 +23,7 @@ import { Modal } from '../components/common/Modal';
 import { PolicyDraftingModal } from '../components/ai/PolicyDraftingModal';
 import { NewPolicyModal } from '../components/governance/NewPolicyModal';
 import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
+import { AuditDetailModal } from '../components/governance/AuditDetailModal';
 import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -83,7 +84,6 @@ export const GovernancePage: React.FC = () => {
 
   const [activityForm, setActivityForm] = useState<any>({
     name: '',
-    activity_type: 'user_access_review',
     description: '',
     owner: user?.full_name || 'GRC Team',
     start_date: new Date().toISOString().split('T')[0],
@@ -358,7 +358,7 @@ export const GovernancePage: React.FC = () => {
 
   const activityColumns: Column<GovernanceActivity>[] = [
     { header: 'Activity Name', accessor: 'name', sortable: true },
-    { header: 'Type', accessor: (r) => <span className="text-xs text-grc-300 capitalize">{r.activity_type.replace(/_/g, ' ')}</span>, sortable: true },
+    { header: 'Type', accessor: (r) => <span className="text-xs text-grc-300 capitalize">{r.activity_type ? r.activity_type.replace(/_/g, ' ') : 'General'}</span>, sortable: true },
     { header: 'Owner', accessor: 'owner', sortable: true },
     { header: 'Frequency', accessor: (r) => <span className="uppercase text-[11px] font-mono font-semibold text-grc-400">{r.frequency}</span>, sortable: true },
     { header: 'Due Date', accessor: (r) => new Date(r.due_date).toLocaleDateString(), sortable: true },
@@ -760,156 +760,18 @@ export const GovernancePage: React.FC = () => {
         </div>
       )}
 
-      {/* Audit Detail Modal with Parent-Child Findings Tab */}
+      {/* Audit Detail Modal with 4 Tabs: Overview, Findings, Documents/Evidence, History */}
       {selectedAudit && (
-        <Modal
+        <AuditDetailModal
           isOpen={!!selectedAudit}
+          audit={selectedAudit}
           onClose={() => setSelectedAudit(null)}
-          title={`Audit Detail: ${selectedAudit.audit_code} - ${selectedAudit.name}`}
-          subtitle={`Auditor: ${selectedAudit.auditor} • Owner: ${selectedAudit.audit_owner}`}
-          maxWidth="6xl"
-          footer={
-            <div className="flex items-center justify-between w-full">
-              <span className="text-xs font-mono text-grc-400">
-                Target Date: {new Date(selectedAudit.target_completion_date).toLocaleDateString()}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    const audit = selectedAudit;
-                    handleOpenEditAudit(audit);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 text-xs font-semibold flex items-center gap-1.5"
-                >
-                  <Edit className="w-3.5 h-3.5" /> Edit Audit
-                </button>
-                <button
-                  onClick={() => {
-                    const audit = selectedAudit;
-                    handleDeleteAudit(audit);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-semibold flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete Audit
-                </button>
-                <button
-                  onClick={() => setSelectedAudit(null)}
-                  className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold"
-                >
-                  Close Audit Page
-                </button>
-              </div>
-            </div>
-          }
-        >
-          <div className="space-y-6 text-sm">
-            {/* Top Overview Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="text-grc-400 block mb-1">Audit Type</span>
-                <StatusBadge status={selectedAudit.audit_type} size="sm" />
-              </div>
-              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="text-grc-400 block mb-1">Audit Status</span>
-                <StatusBadge status={selectedAudit.status} size="sm" />
-              </div>
-              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="text-grc-400 block mb-1">Start Date</span>
-                <span className="font-semibold text-white">{new Date(selectedAudit.start_date).toLocaleDateString()}</span>
-              </div>
-              <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="text-grc-400 block mb-1">Audit Completion Progress</span>
-                <span className="font-bold text-brand-400 text-sm">{selectedAudit.progress}%</span>
-              </div>
-            </div>
-
-            {/* Scope & Executive Summary */}
-            <div className="p-4 rounded-xl bg-grc-950 border border-grc-800 space-y-2">
-              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider">Audit Scope & Objective</h4>
-              <p className="text-xs text-grc-200 leading-relaxed">{selectedAudit.scope}</p>
-              {selectedAudit.executive_summary && (
-                <div className="pt-2 border-t border-grc-800">
-                  <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider">Executive Summary</h4>
-                  <p className="text-xs text-grc-300 leading-relaxed mt-1">{selectedAudit.executive_summary}</p>
-                </div>
-              )}
-            </div>
-
-            {/* Parent-Child Relationship: Findings Tab */}
-            <div className="space-y-4 pt-2 border-t border-grc-700/80">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-brand-400" /> Audit Findings ({selectedAudit.findings?.length || 0})
-                  </h4>
-                  <p className="text-xs text-grc-400">Parent-child relational findings belonging to this specific audit</p>
-                </div>
-                <button
-                  onClick={() => setIsFindingModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Finding to Audit
-                </button>
-              </div>
-
-              {/* Findings List */}
-              <div className="space-y-3">
-                {(!selectedAudit.findings || selectedAudit.findings.length === 0) ? (
-                  <div className="p-8 text-center text-grc-400 text-xs border border-dashed border-grc-700 rounded-xl">
-                    No findings recorded for this audit.
-                  </div>
-                ) : (
-                  selectedAudit.findings.map((f) => (
-                    <div key={f.id} className="p-4 rounded-xl bg-grc-800/80 border border-grc-700 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-xs text-brand-400">{f.finding_code}</span>
-                          <StatusBadge status={f.severity} size="sm" />
-                          <h5 className="font-bold text-xs text-white">{f.title}</h5>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <StatusBadge status={f.status} size="sm" />
-                          <button
-                            onClick={() => handleOpenEditFinding(f)}
-                            className="p-1 rounded bg-grc-900 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
-                            title="Edit Finding"
-                          >
-                            <Edit className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteFinding(f)}
-                            className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
-                            title="Delete Finding"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-grc-300 leading-relaxed">{f.description}</p>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 text-xs">
-                        <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
-                          <span className="text-grc-400 font-semibold block mb-0.5">Auditor Recommendation:</span>
-                          <p className="text-grc-200">{f.recommendation}</p>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
-                          <span className="text-grc-400 font-semibold block mb-0.5">Remediation Plan & Owner:</span>
-                          <p className="text-grc-200">{f.remediation_plan || 'Pending remediation plan submission'} ({f.responsible_owner})</p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-grc-400 pt-1 font-mono">
-                        <span>Due: {new Date(f.due_date).toLocaleDateString()}</span>
-                        {f.closure_date && <span className="text-emerald-400">Closed on: {new Date(f.closure_date).toLocaleDateString()}</span>}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        </Modal>
+          onEditAudit={(a) => handleOpenEditAudit(a)}
+          onDeleteAudit={(a) => handleDeleteAudit(a)}
+          onAddFinding={() => setIsFindingModalOpen(true)}
+          onEditFinding={(f) => handleOpenEditFinding(f)}
+          onDeleteFinding={(f) => handleDeleteFinding(f)}
+        />
       )}
 
       {/* New Audit Record Modal */}
@@ -1128,6 +990,22 @@ export const GovernancePage: React.FC = () => {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Initial Status</label>
+              <select
+                value={findingForm.status}
+                onChange={(e) => setFindingForm({ ...findingForm, status: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="open">Open</option>
+                <option value="remediation_in_progress">Remediation in Progress</option>
+                <option value="pending_verification">Pending Verification</option>
+                <option value="closed">Closed</option>
+              </select>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -1169,19 +1047,15 @@ export const GovernancePage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Activity Type</label>
-              <select
-                value={activityForm.activity_type}
-                onChange={(e) => setActivityForm({ ...activityForm, activity_type: e.target.value })}
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Owner / Lead</label>
+              <input
+                type="text"
+                required
+                value={activityForm.owner}
+                onChange={(e) => setActivityForm({ ...activityForm, owner: e.target.value })}
+                placeholder="e.g. GRC Team / SecOps"
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              >
-                <option value="user_access_review">User Access Review (UAR)</option>
-                <option value="management_cybersecurity_review">Management Cyber Review</option>
-                <option value="periodic_governance_review">Periodic Governance Review</option>
-                <option value="cybersecurity_exercise">Cybersecurity Drill / Exercise</option>
-                <option value="control_review">Control Review</option>
-                <option value="third_party_review">Third Party Review</option>
-              </select>
+              />
             </div>
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Frequency</label>
@@ -1219,6 +1093,22 @@ export const GovernancePage: React.FC = () => {
                 onChange={(e) => setActivityForm({ ...activityForm, due_date: e.target.value })}
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Status</label>
+              <select
+                value={activityForm.status}
+                onChange={(e) => setActivityForm({ ...activityForm, status: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              >
+                <option value="upcoming">Upcoming</option>
+                <option value="in_progress">In Progress</option>
+                <option value="completed">Completed</option>
+                <option value="overdue">Overdue</option>
+              </select>
             </div>
           </div>
 
@@ -1345,14 +1235,14 @@ export const GovernancePage: React.FC = () => {
             </div>
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Progress (%)</label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={auditForm.progress}
-                onChange={(e) => setAuditForm({ ...auditForm, progress: parseInt(e.target.value, 10) || 0 })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono text-center"
-              />
+              <div className="w-full p-2.5 bg-grc-900 border border-grc-700 rounded-xl text-brand-400 font-mono text-center font-bold">
+                {editingAudit ? (
+                  editingAudit.findings && editingAudit.findings.length > 0
+                    ? Math.round((editingAudit.findings.filter(f => f.status === 'closed').length / editingAudit.findings.length) * 100)
+                    : (editingAudit.status === 'completed' ? 100 : 0)
+                ) : auditForm.progress}%
+              </div>
+              <span className="text-[10px] text-grc-400 text-center block mt-0.5">Calculated from closed findings</span>
             </div>
           </div>
 
@@ -1519,10 +1409,9 @@ export const GovernancePage: React.FC = () => {
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
               >
                 <option value="open">Open</option>
-                <option value="in_remediation">In Remediation</option>
-                <option value="under_review">Under Review</option>
-                <option value="closed">Closed / Remediated</option>
-                <option value="risk_accepted">Risk Accepted</option>
+                <option value="remediation_in_progress">Remediation in Progress</option>
+                <option value="pending_verification">Pending Verification</option>
+                <option value="closed">Closed</option>
               </select>
             </div>
           </div>
@@ -1583,21 +1472,6 @@ export const GovernancePage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Activity Type</label>
-              <select
-                value={activityForm.activity_type}
-                onChange={(e) => setActivityForm({ ...activityForm, activity_type: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              >
-                <option value="user_access_review">User Access Review</option>
-                <option value="vulnerability_scan">Vulnerability Scan</option>
-                <option value="bcp_dr_drill">BCP / DR Drill</option>
-                <option value="security_awareness">Security Awareness</option>
-                <option value="vendor_assessment">Vendor Assessment</option>
-                <option value="penetration_test">Penetration Test</option>
-              </select>
-            </div>
-            <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Owner / Lead</label>
               <input
                 type="text"
@@ -1607,9 +1481,6 @@ export const GovernancePage: React.FC = () => {
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Frequency</label>
               <select
@@ -1624,6 +1495,9 @@ export const GovernancePage: React.FC = () => {
                 <option value="ad_hoc">Ad-Hoc</option>
               </select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Status</label>
               <select

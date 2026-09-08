@@ -290,15 +290,19 @@ export class AiService {
       const matched = keywords.filter(k => textToMatch.includes(k) && (titleLower.includes(k) || descLower.includes(k)));
 
       if (matched.length > 0 || textToMatch.includes(clauseLower)) {
+        const confidence = Math.min(96, Math.max(72, 70 + matched.length * 7));
         suggestions.push({
           requirement_id: req.id,
           clause_number: req.clause_number,
           title: req.title,
           framework_name: req.framework_name || req.framework_code,
-          reason: `Policy discusses ${matched.join(', ')}, matching requirement control domain.`
+          framework_code: req.framework_code || 'FW',
+          confidence,
+          reason: `Policy content matches keywords (${matched.slice(0, 3).join(', ')}), aligning directly with this control specification.`,
+          mapping_status: 'suggested'
         });
       }
-      if (suggestions.length >= 6) break;
+      if (suggestions.length >= 8) break;
     }
 
     return suggestions;

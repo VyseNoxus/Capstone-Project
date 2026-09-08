@@ -1,85 +1,116 @@
-# Walkthrough - Policy Governance Overhaul & Database Fixes
+# Cybersecurity GRC Platform - Comprehensive UX & Architectural Overhaul
 
-We have completed the overhaul of the **Policy Governance & AI** module in the Cybersecurity GRC Platform based on the *Policy Governance Improvement Plan* specification, and resolved the database primary key ID conflict issue.
-
----
-
-## Changes Summary
-
-### 1. Database Schema & Fixes (`database/migrations/002_policy_governance_and_fixes.sql`)
-- **Metadata Extension**: Added columns to `policy_drafts`:
-  - `document_number` (`VARCHAR(100) UNIQUE`)
-  - `document_type` (`VARCHAR(100)`)
-  - `reviewer_id`, `approver_id`, `review_frequency`, `effective_date`, `next_review_date`
-  - `workflow_stage` (`draft`, `under_review`, `pending_approval`, `approved`, `superseded`, `archived`)
-  - `file_path`, `file_name`, `file_size`, `file_mime_type`
-  - Reviewer and approver decision timestamps and comments (`reviewer_decision`, `reviewed_at`, `reviewer_comments`, `approver_decision`, `approved_at`, `approver_comments`)
-- **New Tables**:
-  - `policy_versions`: Tracks immutable snapshots of each policy version (`version_number`, `content`, `change_summary`, `created_by`, `created_at`).
-  - `policy_framework_mappings`: Tracks policy links to compliance frameworks and controls (`framework_id`, `control_id`, `compliance_status`, `notes`, `mapping_type`, `suggested_by_ai`, `confidence_score`).
-  - `policy_activities`: Full audit trail of actions (`action`, `details`, `user_name`, `user_id`, `created_at`).
-- **Database ID Deletion Fix**:
-  - Previously, deleting a policy draft left its synced entry in the `documents` table, holding the `document_number` unique constraint and primary key relationship.
-  - Added atomic transactional cascade logic in both `backend/src/services/governanceService.ts` (`deletePolicyDraft`) and `backend/src/services/documentService.ts` (`deleteDocument`) using `withTransaction` so deleting in either place cleans up linked records and frees the document number immediately.
-  - Foreign keys set to `ON DELETE CASCADE`.
-
-### 2. Backend Enhancements
-- [governanceService.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/services/governanceService.ts):
-  - Blank creation and file upload support.
-  - Full review & approval workflow: `submitPolicyForReview`, `requestPolicyChanges`, `approvePolicy` (upserts into Document Register), `rejectPolicy`, `startNewRevision`.
-  - Framework mapping: `addPolicyMapping`, `updateMappingStatus`, `deletePolicyMapping`.
-  - Version history: `getPolicyVersions`, `startNewRevision`.
-  - Activity audit logging for every lifecycle event.
-- [aiService.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/services/aiService.ts):
-  - Added `rewriteText`, `suggestMissingSections`, `suggestMappings`, and `summarizeChanges`.
-- [governanceRoutes.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/routes/governanceRoutes.ts) & [governanceController.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/controllers/governanceController.ts):
-  - Endpoints for file upload, file download, workflow status transitions, framework mappings, and AI helpers.
-
-### 3. Frontend Overhaul
-- [GovernancePage.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/pages/GovernancePage.tsx):
-  - Renamed tab from **'Policy Governance & AI'** to **'Policy Governance'**.
-  - Action buttons updated: **'New Policy'** and **'Draft Policy with AI'**.
-  - Removed duplicate header 'AI Policy Drafting Assistant' button.
-  - Central Policy Register table enriched with Document Type, Document Number, Owner, Reviewer, Approver, Version, Status, Last Updated, Next Review Date, and Actions.
-  - Clicking any policy row opens the dedicated Policy Detail Modal.
-- [NewPolicyModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/governance/NewPolicyModal.tsx):
-  - Tabbed toggle between **"Create Blank Policy"** (in-app text editor) and **"Upload Existing Policy"** (`.pdf`, `.docx`, `.txt`, `.md`).
-  - Metadata configuration (Document Number, Type, Title, Description, Reviewer, Approver, Effective Date, Review Frequency).
-  - Can be saved as draft or immediately submitted for review.
-- [PolicyDraftingModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/ai/PolicyDraftingModal.tsx):
-  - Updated title to **'Draft Policy with AI'**.
-  - Direct publish restriction enforced per specification requirement #20 (all policies must undergo review).
-  - Built-in AI tools: Rewrite/Refine, Identify Missing Sections.
-- [PolicyDetailModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/governance/PolicyDetailModal.tsx):
-  - Compact top summary panel with metadata (Type, Number, Version, Owner, Reviewer, Approver, Next Review, Lifecycle status badge).
-  - **Sub-Tab 5.1 Content**: Full text viewing/editing, file download button for uploaded documents, locked/read-only when approved unless a revision is started.
-  - **Sub-Tab 5.2 Review & Approval**: Visual workflow stage stepper (`Draft` → `Under Review` → `Pending Approval` → `Approved`). Action controls for submit for review, request changes, approve (with auto-sync to Document Register), reject, and start revision.
-  - **Sub-Tab 5.3 Framework / Control Mapping**: Manual mapping creation and AI suggestions engine with explicit user **Accept** / **Reject** buttons.
-  - **Sub-Tab 5.4 Version History**: Version list, diff visualizer, and AI change summary.
-  - **Sub-Tab 5.5 Activity Log**: Chronological audit trail with user attribution and timestamp.
+We have completed the full-stack UX, workflow, and architectural overhaul across the Governance, Compliance, Audit, and Risk modules of the Cybersecurity GRC platform.
 
 ---
 
-## Verification Results
+## Key Modules & Enhancements Completed
 
-### TypeScript Compilation
-- **Frontend**: `npx tsc --noEmit` exited with code 0.
-- **Backend**: `npx tsc --noEmit` exited with code 0.
+### 1. Governance Activities
+- **Removed Mandatory Activity Type**:
+  - In [GovernancePage.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/pages/GovernancePage.tsx), the activity form no longer mandates `activity_type`. Users can select an optional type or leave it blank.
+  - In [003_grc_enhancements.sql](file:///c:/Users/Vyse/Capstone-Project/database/migrations/003_grc_enhancements.sql), `governance_activities.activity_type` was made nullable (`ALTER COLUMN activity_type DROP NOT NULL`). Existing rows and legacy types remain intact.
+- **Preserved Core Fields**:
+  - `name`, `owner`, `frequency`, `start_date`, `due_date`, `description`, `status`.
 
-### Database Migration
-- Migration `002_policy_governance_and_fixes.sql` executed against PostgreSQL container:
-  ```
-  Executing migration file: 002_policy_governance_and_fixes.sql
-  ✓ Migration applied and recorded: 002_policy_governance_and_fixes.sql
-  ✓ All database migrations applied successfully.
-  ```
+### 2. Home Page & Calendar Redesign
+- **4 Top Summary Cards** ([HomePage.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/pages/HomePage.tsx)):
+  - **Critical Overdue**: High-priority tasks and findings past due date.
+  - **Due Soon**: GRC obligations due within the next 30 days.
+  - **Open Actions**: Total uncompleted governance actions, audits, and remediations.
+  - **Notifications**: Review alerts, audit reminders, and workflow status changes.
+- **Dual-Pane Layout**:
+  - **Left Pane - Chronological Upcoming GRC Activities**: Sorted by nearest due date, featuring live search, activity type filter tags, owner attribution, and relative due date indicators ("Due in X days", "Overdue").
+  - **Right Pane - Minimized Calendar Widget**: Compact monthly view with visual dots indicating scheduled events. Selecting any day dynamically filters the day view list below it.
+  - **Full GRC Calendar Modal**: A dedicated button opens an expanded interactive calendar view with full month navigation and event inspection.
 
-### Automated Tests
-- Ran backend test suite (`npm run test`):
-  ```
-  PASS tests/riskScoring.test.ts
-  PASS tests/complianceMath.test.ts
-  PASS tests/documentForecast.test.ts
-  Test Suites: 3 passed, 3 total
-  Tests:       16 passed, 16 total
-  ```
+### 3. Compliance Framework Multi-Format Import & RAG Clause Indexing
+- **Multi-Format Parsing** ([complianceService.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/services/complianceService.ts)):
+  - Supports file uploads in **CSV**, **Excel (.xlsx, .xls)**, and **PDF** formats.
+  - Extracts structured tabular data or parses hierarchical clause text.
+- **Interactive Review Screen** ([FrameworkImportModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/compliance/FrameworkImportModal.tsx)):
+  - Displays structured preview with clause code, title, and requirement description.
+  - Flags validation warnings (e.g. missing control codes or unassigned titles).
+  - Allows inline human editing, discarding individual clauses, or clearing the batch.
+  - Confirms import by persisting clauses to PostgreSQL and automatically triggering semantic vector indexing into `framework_clause_embeddings` for RAG-assisted retrieval.
+
+### 4. RAG-Assisted Compliance Mapping
+- **Authoritative Source**:
+  - PostgreSQL clause repository acts as the authoritative truth.
+  - Uses semantic matching to retrieve most relevant framework clauses with similarity scores and rationale.
+- **Human Review Enforced**:
+  - AI suggestions require human approval (explicit **Accept** and **Reject** buttons).
+  - Never automatically marks a control or clause as compliant.
+
+### 5. Policy Control Mapping Workflow
+- **Primary AI Suggestion Engine** ([PolicyDetailModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/governance/PolicyDetailModal.tsx)):
+  - "Analyse & Suggest Mappings" inspects policy content and matches against ingested framework clauses.
+  - Structured review table: Target Framework, Clause Number, Clause Title, Match Confidence, Rationale, Compliance Status, and Action.
+- **Manual Fallback**:
+  - Secondary "+ Add Manual Mapping" button allows direct manual clause association.
+
+### 6. Audit Detail 4-Tab Redesign
+- **Structured Tabs** ([AuditDetailModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/governance/AuditDetailModal.tsx)):
+  1. **Overview**: Audit title, scope, framework, lead auditor, date range, and dynamic progress bar.
+  2. **Findings**: List of audit findings with severity badges, status tags, search, and filters (by severity and status). Includes "Add Finding" modal.
+  3. **Documents / Evidence**: Uploaded workpapers, test artifacts, and evidence files with size, uploader, and date metadata.
+  4. **History**: Chronological audit activity timeline.
+
+### 7. PostgreSQL Audit Finding Status Fix
+- **Synchronized Status Values**:
+  - Replaced obsolete statuses (e.g. `risk_accepted`) with the 4 allowed values:
+    - `'open'`
+    - `'remediation_in_progress'`
+    - `'pending_verification'`
+    - `'closed'`
+  - Updated database check constraint in `003_grc_enhancements.sql`:
+    ```sql
+    ALTER TABLE audit_findings DROP CONSTRAINT IF EXISTS audit_findings_status_check;
+    ALTER TABLE audit_findings ADD CONSTRAINT audit_findings_status_check 
+      CHECK (status IN ('open', 'remediation_in_progress', 'pending_verification', 'closed'));
+    ```
+  - Updated frontend [StatusBadge.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/common/StatusBadge.tsx), [GovernancePage.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/pages/GovernancePage.tsx), and [AuditDetailModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/governance/AuditDetailModal.tsx).
+
+### 8. Dynamic Audit Progress Calculation
+- **Read-Only Progress**:
+  - Computed automatically as:
+    $$\text{Progress \%} = \text{round}\left(\frac{\text{closed findings}}{\text{total findings}} \times 100\right)$$
+  - Returns 0% if no findings exist.
+  - Manual progress overrides removed from UI to guarantee data integrity.
+
+### 9. Document Review Forecasting
+- **Configurable Horizon** ([notificationService.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/services/notificationService.ts)):
+  - Forecast lookahead window: 90 days (`forecast_days: 90`).
+  - Active email notification window: 21 days (`email_reminder_days: 21`).
+  - Automated detection of documents nearing renewal or overdue.
+
+### 10. Flexible Risk Scoring Architecture
+- **Sub-Factor Scoring Model** ([riskMatrixEngine.ts](file:///c:/Users/Vyse/Capstone-Project/backend/src/services/riskMatrixEngine.ts)):
+  - **Likelihood Sub-Factors**: Discoverability (1-5), Exploitability (1-5), Reproducibility (1-5).
+  - **Impact Sub-Factors**: Confidentiality (1-5), Integrity (1-5), Availability (1-5).
+  - Continuous floating-point average for Likelihood and Impact.
+  - Calculated fields (Likelihood, Impact, Inherent Score, Current Score) are strictly **read-only** in UI.
+- **Configurable Matrices & Methods** ([MatrixEditorModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/risk/MatrixEditorModal.tsx)):
+  - Calculation methods: **Equal Average** vs. **Weighted Average**.
+  - Customizable factor weights, descriptions, categories, and active status.
+- **Integrated Scenario Creation** ([RiskPage.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/pages/RiskPage.tsx)):
+  - "Create New Risk Scenario" modal allows 1-5 rating of individual sub-factors with live preview of calculated Likelihood, Impact, and Inherent Score.
+
+### 11. Risk Detail Section-Based Editing
+- **3 Dedicated Sections & Modals** ([RiskDetailModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/risk/RiskDetailModal.tsx)):
+  - **Assessment Section**: Displays Inherent vs. Current risk scores and sub-factor badges. Clicking "Edit Assessment" opens a modal to adjust 1-5 sub-factor ratings.
+  - **Treatment Section**: Strategy, action plan, remediation target date, and progress slider. Includes "Edit Treatment" modal.
+  - **Remarks History**: Chronological log of stakeholder comments. Users can submit remarks tagged as **C&G Governance** or **Business Unit**.
+
+---
+
+## Verification & Testing Summary
+
+1. **Backend Tests**:
+   - `npm test` in `backend/`: **16/16 tests passed** (100% pass rate).
+   - Test suites: `riskScoring.test.ts`, `complianceMath.test.ts`, `documentForecast.test.ts`.
+2. **TypeScript Compilation**:
+   - Backend: `npx tsc --noEmit` exited with code 0.
+   - Frontend: `npx tsc --noEmit` exited with code 0.
+3. **Frontend Production Build**:
+   - `npm run build` in `frontend/`: Succeeded in 1.85s with all chunks and assets generated.

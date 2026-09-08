@@ -15,6 +15,8 @@ export class GovernanceService {
       open: number;
       in_remediation: number;
       under_review: number;
+      remediation_in_progress?: number;
+      pending_verification?: number;
       closed: number;
       by_severity: { critical: number; high: number; medium: number; low: number };
     };
@@ -27,9 +29,15 @@ export class GovernanceService {
     // 1. Ongoing audits ordered by proximity to target completion date
     const auditsRes = await query<Audit>(`
       SELECT a.*,
+        CASE 
+          WHEN COUNT(f.id) = 0 THEN 0
+          ELSE ROUND((COUNT(CASE WHEN f.status = 'closed' THEN 1 END)::numeric / COUNT(f.id)::numeric) * 100)::int
+        END as progress,
         json_build_object(
           'total', COUNT(f.id),
-          'open', COUNT(CASE WHEN f.status IN ('open', 'in_remediation', 'under_review') THEN 1 END),
+          'open', COUNT(CASE WHEN f.status = 'open' THEN 1 END),
+          'remediation_in_progress', COUNT(CASE WHEN f.status = 'remediation_in_progress' THEN 1 END),
+          'pending_verification', COUNT(CASE WHEN f.status = 'pending_verification' THEN 1 END),
           'closed', COUNT(CASE WHEN f.status = 'closed' THEN 1 END),
           'critical', COUNT(CASE WHEN f.severity = 'critical' AND f.status != 'closed' THEN 1 END),
           'high', COUNT(CASE WHEN f.severity = 'high' AND f.status != 'closed' THEN 1 END),
@@ -45,7 +53,7 @@ export class GovernanceService {
 
     // 2. Upcoming / Ongoing governance activities
     const activitiesRes = await query<GovernanceActivity>(`
-      SELECT ga.*, d.title as related_document_title
+      SELECT ga.*, d.title as related_document_title, d.document_number as related_document_number
       FROM governance_activities ga
       LEFT JOIN documents d ON ga.related_document_id = d.id
       WHERE ga.status IN ('upcoming', 'in_progress')
@@ -58,8 +66,8 @@ export class GovernanceService {
       SELECT 
         COUNT(*)::int as total,
         COUNT(CASE WHEN status = 'open' THEN 1 END)::int as open,
-        COUNT(CASE WHEN status = 'in_remediation' THEN 1 END)::int as in_remediation,
-        COUNT(CASE WHEN status = 'under_review' THEN 1 END)::int as under_review,
+        COUNT(CASE WHEN status = 'remediation_in_progress' THEN 1 END)::int as remediation_in_progress,
+        COUNT(CASE WHEN status = 'pending_verification' THEN 1 END)::int as pending_verification,
         COUNT(CASE WHEN status = 'closed' THEN 1 END)::int as closed,
         COUNT(CASE WHEN severity = 'critical' THEN 1 END)::int as critical,
         COUNT(CASE WHEN severity = 'high' THEN 1 END)::int as high,
@@ -68,7 +76,7 @@ export class GovernanceService {
       FROM audit_findings
     `);
 
-    const findingsRow = findingsRes.rows[0] || { total: 0, open: 0, in_remediation: 0, under_review: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0 };
+    const findingsRow = findingsRes.rows[0] || { total: 0, open: 0, remediation_in_progress: 0, pending_verification: 0, closed: 0, critical: 0, high: 0, medium: 0, low: 0 };
 
     // 4. Policy reviews due soon or overdue (sourced relationally from Document Tracking)
     const docsRes = await query<GrcDocument>('SELECT * FROM documents WHERE status != \'archived\' ORDER BY end_date ASC');
@@ -88,8 +96,10 @@ export class GovernanceService {
       findings_metrics: {
         total: findingsRow.total,
         open: findingsRow.open,
-        in_remediation: findingsRow.in_remediation,
-        under_review: findingsRow.under_review,
+        in_remediation: findingsRow.remediation_in_progress,
+        under_review: findingsRow.pending_verification,
+        remediation_in_progress: findingsRow.remediation_in_progress,
+        pending_verification: findingsRow.pending_verification,
         closed: findingsRow.closed,
         by_severity: {
           critical: findingsRow.critical,
@@ -114,9 +124,15 @@ export class GovernanceService {
 
     let sql = `
       SELECT a.*,
+        CASE 
+          WHEN COUNT(f.id) = 0 THEN 0
+          ELSE ROUND((COUNT(CASE WHEN f.status = 'closed' THEN 1 END)::numeric / COUNT(f.id)::numeric) * 100)::int
+        END as progress,
         json_build_object(
           'total', COUNT(f.id),
-          'open', COUNT(CASE WHEN f.status != 'closed' THEN 1 END),
+          'open', COUNT(CASE WHEN f.status = 'open' THEN 1 END),
+          'remediation_in_progress', COUNT(CASE WHEN f.status = 'remediation_in_progress' THEN 1 END),
+          'pending_verification', COUNT(CASE WHEN f.status = 'pending_verification' THEN 1 END),
           'closed', COUNT(CASE WHEN f.status = 'closed' THEN 1 END),
           'critical', COUNT(CASE WHEN f.severity = 'critical' AND f.status != 'closed' THEN 1 END),
           'high', COUNT(CASE WHEN f.severity = 'high' AND f.status != 'closed' THEN 1 END),
@@ -165,9 +181,15 @@ export class GovernanceService {
       [id]
     );
 
+    const findings = findingsRes.rows;
+    const totalFindings = findings.length;
+    const closedFindings = findings.filter(f => f.status === 'closed').length;
+    const dynamicProgress = totalFindings > 0 ? Math.round((closedFindings / totalFindings) * 100) : 0;
+
     return {
       ...auditRes.rows[0],
-      findings: findingsRes.rows
+      progress: dynamicProgress,
+      findings
     };
   }
 
@@ -272,6 +294,14 @@ export class GovernanceService {
   }
 
   static async createFinding(auditId: string, data: Partial<AuditFinding>, user?: any, ip?: string): Promise<AuditFinding> {
+    const validStatuses = ['open', 'remediation_in_progress', 'pending_verification', 'closed'];
+    const status = data.status || 'open';
+    if (!validStatuses.includes(status)) {
+      const err: any = new Error(`Invalid finding status "${status}". Allowed values: ${validStatuses.join(', ')}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
     const res = await query<AuditFinding>(`
       INSERT INTO audit_findings (
         audit_id, finding_code, title, description, severity, recommendation,
@@ -289,7 +319,7 @@ export class GovernanceService {
       data.owner_id || null,
       data.responsible_owner || 'Unassigned',
       data.due_date,
-      data.status || 'open',
+      status,
       data.supporting_evidence || null
     ]);
 
@@ -319,7 +349,17 @@ export class GovernanceService {
     }
     const current = currentRes.rows[0];
 
-    const closureDate = updates.status === 'closed' ? (current.closure_date || new Date().toISOString().split('T')[0]) : null;
+    const validStatuses = ['open', 'remediation_in_progress', 'pending_verification', 'closed'];
+    if (updates.status && !validStatuses.includes(updates.status)) {
+      const err: any = new Error(`Invalid finding status "${updates.status}". Allowed values: ${validStatuses.join(', ')}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const isClosed = updates.status === 'closed';
+    const closureDate = isClosed 
+      ? (current.closure_date || new Date().toISOString().split('T')[0]) 
+      : (updates.status ? null : current.closure_date);
 
     const res = await query<AuditFinding>(`
       UPDATE audit_findings SET
@@ -426,7 +466,7 @@ export class GovernanceService {
       RETURNING *
     `, [
       data.name,
-      data.activity_type || 'other',
+      data.activity_type || null,
       data.description || null,
       data.owner_id || null,
       data.owner || 'GRC Team',
@@ -468,7 +508,7 @@ export class GovernanceService {
     const res = await query<GovernanceActivity>(`
       UPDATE governance_activities SET
         name = COALESCE($1, name),
-        activity_type = COALESCE($2, activity_type),
+        activity_type = CASE WHEN $2::text IS NOT NULL THEN $2 ELSE activity_type END,
         description = COALESCE($3, description),
         owner_id = COALESCE($4, owner_id),
         owner = COALESCE($5, owner),
@@ -484,7 +524,7 @@ export class GovernanceService {
       RETURNING *
     `, [
       updates.name,
-      updates.activity_type,
+      updates.activity_type !== undefined ? updates.activity_type : null,
       updates.description,
       updates.owner_id,
       updates.owner,

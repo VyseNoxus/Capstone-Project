@@ -26,6 +26,7 @@ import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
 import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
+import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
 import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -506,7 +507,7 @@ export const CompliancePage: React.FC = () => {
             onClick={() => setIsCsvImportOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700 transition-colors"
           >
-            <Upload className="w-4 h-4 text-emerald-400" /> Import CSV Framework
+            <Upload className="w-4 h-4 text-emerald-400" /> Import Framework (CSV/XLSX/PDF)
           </button>
           <button
             onClick={() => setIsAiIngestionOpen(true)}
@@ -1526,6 +1527,13 @@ export const CompliancePage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Multi-Format Framework Import Modal (CSV, XLSX, PDF) */}
+      <FrameworkImportModal
+        isOpen={isCsvImportOpen}
+        onClose={() => setIsCsvImportOpen(false)}
+        onFrameworkCreated={loadComplianceData}
+      />
 
       {/* AI Framework Ingestion Modal */}
       <FrameworkExtractionModal
