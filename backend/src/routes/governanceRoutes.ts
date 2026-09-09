@@ -19,6 +19,7 @@ router.delete('/audits/:id', authenticateJWT, requireRoles(['admin', 'grc_user']
 router.post('/audits/:auditId/findings', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.createFinding);
 router.put('/findings/:findingId', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), GovernanceController.updateFinding);
 router.delete('/findings/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.deleteFinding);
+router.get('/findings/:findingId/evidence/download', authenticateJWT, GovernanceController.downloadFindingEvidence);
 
 // Activities
 router.get('/activities', authenticateJWT, GovernanceController.listActivities);

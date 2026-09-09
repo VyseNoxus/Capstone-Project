@@ -2,7 +2,6 @@ import { query, withTransaction } from '../db';
 import fs from 'fs';
 import path from 'path';
 import * as XLSX from 'xlsx';
-const pdfParse = require('pdf-parse');
 import {
   Framework,
   FrameworkRequirement,
@@ -914,9 +913,42 @@ export class ComplianceService {
         }
       }
     } else if (ext === '.pdf') {
+      // Dynamically require pdf-parse and handle default-export discrepancy
+      let pdfParse: any;
+      try {
+        const pdfMod = require('pdf-parse');
+        pdfParse = (typeof pdfMod === 'function') ? pdfMod : (pdfMod.default || pdfMod);
+        if (typeof pdfParse !== 'function') {
+          throw new Error('pdf-parse module did not export a callable function');
+        }
+      } catch (importErr: any) {
+        const err: any = new Error(`PDF parser unavailable: ${importErr.message}`);
+        err.statusCode = 500;
+        throw err;
+      }
+
       const dataBuffer = fs.readFileSync(filePath);
-      const pdfData = await pdfParse(dataBuffer);
+      let pdfData: any;
+      try {
+        pdfData = await pdfParse(dataBuffer);
+      } catch (parseErr: any) {
+        const err: any = new Error(`PDF parsing failed: ${parseErr.message}. The file may be corrupted or password-protected.`);
+        err.statusCode = 422;
+        throw err;
+      }
+
       const text = pdfData.text || '';
+      // Detect scanned / image-only PDF (very low text density)
+      if (text.trim().length < 50) {
+        const err: any = new Error(
+          'This appears to be a scanned or image-based PDF. OCR processing is required to extract text. ' +
+          'Please convert to a text-based PDF or upload a CSV/XLSX version of the framework.'
+        );
+        err.statusCode = 422;
+        throw err;
+      }
+
+      warnings.push('PDF clause extraction uses pattern matching. Please review extracted clauses before saving.');
       const lines = text.split(/\r?\n/).map((l: string) => l.trim()).filter((l: string) => l.length > 0);
 
       const clauseRegex = /^(?:clause\s+|section\s+|article\s+|req\s+)?([A-Z0-9]+[.-][A-Z0-9.-]+|[0-9]+(?:\.[0-9]+)+)\s*[:.-]?\s*(.*)$/i;
@@ -945,7 +977,7 @@ export class ComplianceService {
         clauses.push(currentClause);
       }
 
-      // If text parsing did not find regex matches, parse paragraphs
+      // If regex matching found nothing, fall back to paragraph chunking
       if (clauses.length === 0) {
         const paragraphs = text.split(/\n\s*\n/).filter((p: string) => p.trim().length > 20).slice(0, 20);
         paragraphs.forEach((p: string, idx: number) => {
@@ -956,6 +988,9 @@ export class ComplianceService {
             category: 'Extracted Clauses'
           });
         });
+        if (clauses.length > 0) {
+          warnings.push('No structured clause numbering found. Paragraphs extracted as requirements — manual review required.');
+        }
       }
     } else {
       // Default CSV / TXT parser

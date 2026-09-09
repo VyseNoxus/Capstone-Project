@@ -178,9 +178,16 @@ export class RiskController {
   // Risk Factors
   static async listFactors(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { matrixId } = req.params;
-      const factors = await RiskService.listFactors(matrixId);
-      res.json({ factors });
+      // Accept matrixId from path param OR query string (for /matrices/factors?matrix_id=...)
+      const matrixId = (req.params.matrixId && req.params.matrixId !== 'factors')
+        ? req.params.matrixId
+        : (req.query.matrix_id as string | undefined);
+      const result = await RiskService.listFactors(matrixId);
+      // Return both factors array and calculation method for convenience
+      res.json({
+        factors: Array.isArray(result) ? result : result,
+        factor_calculation_method: 'average'
+      });
     } catch (err) {
       next(err);
     }
@@ -188,7 +195,13 @@ export class RiskController {
 
   static async createFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { matrixId } = req.params;
+      const matrixId = (req.params.matrixId && req.params.matrixId !== 'factors')
+        ? req.params.matrixId
+        : req.body.matrix_id;
+      if (!matrixId) {
+        res.status(400).json({ error: 'Validation Error', message: 'matrix_id is required' });
+        return;
+      }
       const factor = await RiskService.createFactor(matrixId, req.body, req.user, req.ip);
       res.status(201).json(factor);
     } catch (err) {

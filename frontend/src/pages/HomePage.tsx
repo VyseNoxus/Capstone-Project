@@ -110,17 +110,33 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
     });
   }, [calendarEvents, selectedModuleFilter, selectedDateFilter, activitySearch]);
 
-  // Dates with events map for mini calendar dots
+  // Module color coding for mini calendar dots
+  const MODULE_COLORS: Record<string, string> = {
+    governance: '#3b82f6',  // blue
+    risk:       '#f59e0b',  // amber
+    compliance: '#10b981',  // emerald
+    documents:  '#a855f7',  // purple
+  };
+
+  // Dates with events map for mini calendar dots (per-module)
   const datesWithEvents = useMemo(() => {
-    const map: Record<string, { count: number; hasCritical: boolean }> = {};
+    const map: Record<string, { count: number; hasCritical: boolean; modules: string[]; titles: string[] }> = {};
     calendarEvents.forEach(e => {
-      const d = (e.due_date || e.date).split('T')[0];
+      const d = (e.due_date || e.date || '').split('T')[0];
+      if (!d) return;
       if (!map[d]) {
-        map[d] = { count: 0, hasCritical: false };
+        map[d] = { count: 0, hasCritical: false, modules: [], titles: [] };
       }
       map[d].count += 1;
       if (e.severity === 'critical' || (e.status || '').toLowerCase() === 'overdue') {
         map[d].hasCritical = true;
+      }
+      const mod = (e.module || '').toLowerCase();
+      if (mod && !map[d].modules.includes(mod)) {
+        map[d].modules.push(mod);
+      }
+      if (e.title) {
+        map[d].titles.push(e.title);
       }
     });
     return map;
@@ -147,50 +163,39 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
       isToday: boolean;
       hasEvents: boolean;
       hasCritical: boolean;
+      modules: string[];
+      titles: string[];
+      count: number;
     }> = [];
+
+    const makeDay = (d: Date, isCurrentMonth: boolean) => {
+      const dateStr = d.toISOString().split('T')[0];
+      const ev = datesWithEvents[dateStr];
+      return {
+        dateStr,
+        dayNum: d.getDate(),
+        isCurrentMonth,
+        isToday: dateStr === todayStr,
+        hasEvents: !!ev,
+        hasCritical: !!ev?.hasCritical,
+        modules: ev?.modules || [],
+        titles: ev?.titles || [],
+        count: ev?.count || 0
+      };
+    };
 
     // Prev month padding
     for (let i = firstDay - 1; i >= 0; i--) {
-      const dayNum = daysInPrevMonth - i;
-      const d = new Date(miniCalYear, miniCalMonth - 1, dayNum);
-      const dateStr = d.toISOString().split('T')[0];
-      days.push({
-        dateStr,
-        dayNum,
-        isCurrentMonth: false,
-        isToday: dateStr === todayStr,
-        hasEvents: !!datesWithEvents[dateStr],
-        hasCritical: !!datesWithEvents[dateStr]?.hasCritical
-      });
+      days.push(makeDay(new Date(miniCalYear, miniCalMonth - 1, daysInPrevMonth - i), false));
     }
-
     // Current month days
     for (let i = 1; i <= daysInMonth; i++) {
-      const d = new Date(miniCalYear, miniCalMonth, i);
-      const dateStr = d.toISOString().split('T')[0];
-      days.push({
-        dateStr,
-        dayNum: i,
-        isCurrentMonth: true,
-        isToday: dateStr === todayStr,
-        hasEvents: !!datesWithEvents[dateStr],
-        hasCritical: !!datesWithEvents[dateStr]?.hasCritical
-      });
+      days.push(makeDay(new Date(miniCalYear, miniCalMonth, i), true));
     }
-
     // Next month padding to reach 35 or 42 cells
     const remaining = (7 - (days.length % 7)) % 7;
     for (let i = 1; i <= remaining; i++) {
-      const d = new Date(miniCalYear, miniCalMonth + 1, i);
-      const dateStr = d.toISOString().split('T')[0];
-      days.push({
-        dateStr,
-        dayNum: i,
-        isCurrentMonth: false,
-        isToday: dateStr === todayStr,
-        hasEvents: !!datesWithEvents[dateStr],
-        hasCritical: !!datesWithEvents[dateStr]?.hasCritical
-      });
+      days.push(makeDay(new Date(miniCalYear, miniCalMonth + 1, i), false));
     }
 
     return days;
@@ -541,32 +546,41 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
               <div className="grid grid-cols-7 gap-1 text-xs">
                 {miniCalendarDays.map((d, idx) => {
                   const isSelected = selectedDateFilter === d.dateStr;
+                  const tooltip = d.titles.slice(0, 3).join('\n') + (d.count > 3 ? `\n+${d.count - 3} more` : '');
 
                   return (
                     <button
                       key={idx}
                       onClick={() => {
-                        if (selectedDateFilter === d.dateStr) {
-                          setSelectedDateFilter(null);
-                        } else {
-                          setSelectedDateFilter(d.dateStr);
-                        }
+                        setSelectedDateFilter(prev => prev === d.dateStr ? null : d.dateStr);
                       }}
-                      className={`h-9 rounded-xl flex flex-col items-center justify-center relative transition-all ${
+                      title={d.hasEvents ? tooltip : undefined}
+                      className={`h-9 rounded-xl flex flex-col items-center justify-center relative transition-all group ${
                         isSelected
                           ? 'bg-brand-600 text-white font-bold shadow-md shadow-brand-600/30'
                           : d.isToday
                             ? 'bg-brand-500/20 text-brand-300 font-bold border border-brand-500/40'
                             : d.isCurrentMonth
-                              ? 'text-grc-200 hover:bg-grc-800'
-                              : 'text-grc-600 hover:bg-grc-800/50'
+                              ? 'theme-text-primary hover:theme-bg-hover'
+                              : 'theme-text-muted hover:theme-bg-hover opacity-50'
                       }`}
                     >
                       <span>{d.dayNum}</span>
+                      {/* Module-coded colored dots */}
                       {d.hasEvents && (
-                        <span className={`w-1.5 h-1.5 rounded-full absolute bottom-1 ${
-                          d.hasCritical ? 'bg-rose-400 animate-ping' : isSelected ? 'bg-white' : 'bg-brand-400'
-                        }`} />
+                        <span className="flex items-center gap-0.5 absolute bottom-0.5">
+                          {d.hasCritical ? (
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-400" style={{ boxShadow: isSelected ? 'none' : '0 0 4px #f87171' }} />
+                          ) : (
+                            d.modules.slice(0, 3).map((mod, mi) => (
+                              <span
+                                key={mi}
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: MODULE_COLORS[mod] || '#94a3b8' }}
+                              />
+                            ))
+                          )}
+                        </span>
                       )}
                     </button>
                   );
@@ -574,16 +588,28 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
               </div>
 
               {/* Legend */}
-              <div className="pt-2 border-t border-grc-800 flex items-center justify-between text-[11px] text-grc-400">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-brand-400" />
-                  <span>Scheduled Deadline</span>
-                </div>
-                <div className="flex items-center gap-1.5">
+              <div className="pt-2 border-t theme-border flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] theme-text-muted">
+                {Object.entries(MODULE_COLORS).map(([mod, color]) => (
+                  <div key={mod} className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+                    <span className="capitalize">{mod}</span>
+                  </div>
+                ))}
+                <div className="flex items-center gap-1 ml-auto">
                   <span className="w-2 h-2 rounded-full bg-rose-400" />
-                  <span>Critical / Overdue</span>
+                  <span>Critical</span>
                 </div>
               </div>
+
+              {/* Active date filter clear button */}
+              {selectedDateFilter && (
+                <button
+                  onClick={() => setSelectedDateFilter(null)}
+                  className="w-full py-1.5 text-xs text-grc-400 hover:text-white border border-grc-700 rounded-lg transition-colors"
+                >
+                  ✕ Clear date filter: {selectedDateFilter}
+                </button>
+              )}
 
               {/* Expand to Full GRC Calendar Button */}
               <button

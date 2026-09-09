@@ -7,6 +7,7 @@ import {
 } from '../../types';
 import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
+import { api, getAuthHeaders } from '../../services/api';
 import { 
   AlertCircle, 
   Plus, 
@@ -24,7 +25,8 @@ import {
   ShieldCheck,
   Calendar,
   User,
-  Layers
+  Layers,
+  Paperclip
 } from 'lucide-react';
 
 interface AuditDetailModalProps {
@@ -45,7 +47,25 @@ interface AuditEvidenceDoc {
   uploaded_by: string;
   uploaded_at: string;
   type: string;
+  download_url?: string; // Real backend URL if available
 }
+
+// Helper: download a file using authenticated fetch (sends Bearer token)
+const downloadAuthenticated = async (url: string, filename: string) => {
+  try {
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(objUrl);
+  } catch (err: any) {
+    alert(`Download failed: ${err.message}`);
+  }
+};
 
 export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
   isOpen,
@@ -90,6 +110,22 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
   const totalFindings = findings.length;
   const closedFindings = findings.filter(f => f.status === 'closed').length;
   const dynamicProgress = totalFindings > 0 ? Math.round((closedFindings / totalFindings) * 100) : (audit.status === 'completed' ? 100 : 0);
+
+  // Combine uploaded demo docs with any real evidence files attached to findings
+  const allDocs = useMemo(() => {
+    const findingDocs: AuditEvidenceDoc[] = findings
+      .filter(f => Boolean(f.evidence_file_name || f.evidence_file_path))
+      .map(f => ({
+        id: `finding-doc-${f.id}`,
+        name: f.evidence_file_name || `${f.finding_code}_Evidence`,
+        size: 'Attached File',
+        uploaded_by: f.responsible_owner || 'Finding Owner',
+        uploaded_at: f.due_date ? new Date(f.due_date).toLocaleDateString() : 'N/A',
+        type: (f.evidence_file_name?.split('.').pop() || 'FILE').toUpperCase(),
+        download_url: api.getFindingEvidenceDownloadUrl(f.id)
+      }));
+    return [...findingDocs, ...evidenceDocs];
+  }, [findings, evidenceDocs]);
 
   // Filtered findings
   const filteredFindings = useMemo(() => {
@@ -421,6 +457,22 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
                       </div>
                     </div>
 
+                    {/* Finding Evidence Attachment */}
+                    {f.evidence_file_name && (
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-grc-900/80 border border-grc-700/60 mt-1">
+                        <span className="text-[11px] font-mono text-grc-300 flex items-center gap-1.5 truncate max-w-[70%]">
+                          <Paperclip className="w-3.5 h-3.5 text-brand-400 flex-shrink-0" />
+                          <span className="truncate">{f.evidence_file_name}</span>
+                        </span>
+                        <button
+                          onClick={() => downloadAuthenticated(api.getFindingEvidenceDownloadUrl(f.id), f.evidence_file_name || 'finding_evidence')}
+                          className="px-2.5 py-1 rounded-lg bg-brand-600/20 hover:bg-brand-600/30 text-brand-300 border border-brand-500/30 text-xs font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Download className="w-3 h-3" /> Evidence
+                        </button>
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between text-[11px] text-grc-400 pt-1 font-mono">
                       <span>Due Date: {new Date(f.due_date).toLocaleDateString()}</span>
                       {f.closure_date && <span className="text-emerald-400">Closed on: {new Date(f.closure_date).toLocaleDateString()}</span>}
@@ -455,7 +507,7 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
 
             {/* Documents List */}
             <div className="space-y-3">
-              {evidenceDocs.map((doc) => (
+              {allDocs.map((doc) => (
                 <div
                   key={doc.id}
                   className="p-4 rounded-xl bg-grc-800/70 border border-grc-700 flex items-center justify-between hover:bg-grc-800 transition-colors"
@@ -478,7 +530,16 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
 
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => alert(`Downloading ${doc.name}`)}
+                      onClick={() => {
+                        if (doc.download_url) {
+                          downloadAuthenticated(doc.download_url, doc.name);
+                        } else {
+                          // No backend URL — show informative message instead of alert
+                          const msg = `'${doc.name}' is a demonstration file.\nReal uploaded documents will have a working Download button.`;
+                          console.info(msg);
+                          alert(msg);
+                        }
+                      }}
                       className="px-3 py-1.5 rounded-lg bg-grc-900 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700"
                     >
                       <Download className="w-3.5 h-3.5" /> Download

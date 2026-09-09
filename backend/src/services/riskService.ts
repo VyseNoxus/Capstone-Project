@@ -739,8 +739,13 @@ export class RiskService {
   static async listFactors(matrixId?: string): Promise<RiskScoringFactor[]> {
     let mId = matrixId;
     if (!mId) {
-      const active = await this.getActiveMatrix();
-      mId = active.id;
+      try {
+        const active = await this.getActiveMatrix();
+        mId = active.id;
+      } catch {
+        // No active matrix — return empty factors list instead of throwing
+        return [];
+      }
     }
     const res = await query<RiskScoringFactor>(
       'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 ORDER BY category ASC, sort_order ASC, name ASC',

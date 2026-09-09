@@ -1,5 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
+import path from 'path';
 import { ComplianceService } from '../services/complianceService';
+import { streamFileDownload } from '../services/fileStorageService';
+import { query } from '../db';
 
 export class ComplianceController {
   static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -244,6 +247,29 @@ export class ComplianceController {
       }
       const result = await ComplianceService.parseImportFile(req.file.path, req.file.originalname);
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // GET /compliance/evidence/:id/download
+  static async downloadEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const result = await query<{ file_path: string; file_name: string; file_mime_type: string; name: string }>(
+        'SELECT file_path, file_name, file_mime_type, name FROM evidence WHERE id = $1',
+        [id]
+      );
+      if (result.rows.length === 0) {
+        res.status(404).json({ error: 'Not Found', message: 'Evidence record not found.' });
+        return;
+      }
+      const { file_path, file_name, file_mime_type } = result.rows[0];
+      if (!file_path) {
+        res.status(404).json({ error: 'Not Found', message: 'No file attached to this evidence record.' });
+        return;
+      }
+      streamFileDownload(res, file_path, file_name || path.basename(file_path), file_mime_type);
     } catch (err) {
       next(err);
     }

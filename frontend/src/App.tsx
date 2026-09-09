@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { ThemeProvider } from './contexts/ThemeContext';
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { LoginPage } from './pages/LoginPage';
@@ -13,15 +13,16 @@ import { ShieldCheck } from 'lucide-react';
 
 const MainApp: React.FC = () => {
   const { user, token, isLoading } = useAuth();
+  const { theme } = useTheme();
   const [currentTab, setCurrentTab] = useState<string>('home');
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-grc-950 flex flex-col items-center justify-center space-y-4">
+      <div className="min-h-screen theme-bg-primary flex flex-col items-center justify-center space-y-4">
         <div className="w-12 h-12 rounded-2xl bg-brand-600 flex items-center justify-center animate-pulse shadow-xl shadow-brand-600/30">
           <ShieldCheck className="w-7 h-7 text-white" />
         </div>
-        <p className="text-xs font-mono text-grc-400">Loading Antigravity GRC Platform...</p>
+        <p className="text-xs font-mono theme-text-muted">Loading GRC Platform...</p>
       </div>
     );
   }
@@ -56,7 +57,7 @@ const MainApp: React.FC = () => {
   const currentHeader = pageHeaders[currentTab] || pageHeaders.home;
 
   return (
-    <div className="flex min-h-screen bg-grc-950 text-slate-100 selection:bg-brand-500 selection:text-white">
+    <div className={`flex min-h-screen theme-bg-primary theme-text-primary selection:bg-brand-500 selection:text-white ${theme}`}>
       {/* Persistent Left Navigation Sidebar */}
       <Sidebar
         currentTab={currentTab}

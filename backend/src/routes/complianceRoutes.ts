@@ -34,6 +34,7 @@ router.post(
   ComplianceController.addEvidence
 );
 router.delete('/evidence/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), ComplianceController.deleteEvidence);
+router.get('/evidence/:id/download', authenticateJWT, ComplianceController.downloadEvidence);
 
 // Gaps & Remediation
 router.post('/requirements/:id/gaps', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.addGap);

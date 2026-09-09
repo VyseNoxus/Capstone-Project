@@ -41,10 +41,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
   const currentRoleConfig = roleLabels[userRole] || roleLabels.viewer;
 
   return (
-    <aside className="w-72 bg-grc-900 border-r border-grc-700/80 flex flex-col justify-between shrink-0 h-screen sticky top-0 select-none z-30">
+    <aside className="w-72 theme-sidebar flex flex-col justify-between shrink-0 h-screen sticky top-0 select-none z-30">
       {/* Brand Header */}
       <div>
-        <div className="px-6 py-5 border-b border-grc-700/80 flex items-center gap-3">
+        <div className="px-6 py-5 border-b theme-border flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-brand-500/20 ring-1 ring-white/20">
             <ShieldCheck className="w-6 h-6 text-white" />
           </div>

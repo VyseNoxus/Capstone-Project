@@ -86,6 +86,9 @@ export interface AuditFinding {
   due_date: string;
   status: FindingStatus;
   supporting_evidence?: string;
+  evidence_file_name?: string;
+  evidence_file_path?: string;
+  evidence_mime_type?: string;
   closure_date?: string;
   created_at: string;
   updated_at: string;

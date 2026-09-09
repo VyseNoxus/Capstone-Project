@@ -302,6 +302,22 @@ export class GovernanceService {
       throw err;
     }
 
+    // Auto-generate finding_code if not provided: [AUDIT_CODE]-FND-[NNN]
+    let findingCode = data.finding_code?.trim() || '';
+    if (!findingCode) {
+      // Get audit code for prefix
+      const auditRes = await query<{ audit_code: string }>('SELECT audit_code FROM audits WHERE id = $1', [auditId]);
+      const auditCode = auditRes.rows[0]?.audit_code || 'AUD';
+
+      // Count existing findings for this audit to determine next sequence number
+      const countRes = await query<{ count: string }>(
+        'SELECT COUNT(*) as count FROM audit_findings WHERE audit_id = $1',
+        [auditId]
+      );
+      const nextSeq = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
+      findingCode = `${auditCode}-FND-${String(nextSeq).padStart(3, '0')}`;
+    }
+
     const res = await query<AuditFinding>(`
       INSERT INTO audit_findings (
         audit_id, finding_code, title, description, severity, recommendation,
@@ -310,7 +326,7 @@ export class GovernanceService {
       RETURNING *
     `, [
       auditId,
-      data.finding_code,
+      findingCode,
       data.title,
       data.description,
       data.severity || 'medium',

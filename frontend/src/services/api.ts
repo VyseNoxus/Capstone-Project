@@ -60,7 +60,15 @@ const buildQueryString = (params?: Record<string, any>): string => {
 };
 
 export const api = {
-  // Auth
+  // Generic request passthrough (for components that need custom endpoints)
+  request: <T = any>(method: string, endpoint: string, body?: any): Promise<T> => {
+    const isForm = body instanceof FormData;
+    return request<T>(endpoint, {
+      method,
+      body: body ? (isForm ? body : JSON.stringify(body)) : undefined
+    });
+  },
+
   login: (email: string, password: string) => request<{ token: string; user: any }>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password })
@@ -82,6 +90,8 @@ export const api = {
     body: formData
   }),
   deleteDocument: (id: string) => request<any>(`/documents/${id}`, { method: 'DELETE' }),
+  getNextDocumentNumber: (type: string, department?: string) =>
+    request<{ document_number: string }>(`/documents/next-number?type=${encodeURIComponent(type)}${department ? `&department=${encodeURIComponent(department)}` : ''}`),
 
   // Governance
   getGovernanceDashboard: () => request<any>('/governance/dashboard-metrics'),
@@ -195,8 +205,8 @@ export const api = {
   saveScoringMatrix: (data: any) => request<any>('/risk/matrices', { method: 'POST', body: JSON.stringify(data) }),
   listFactors: (matrixId?: string) => request<{ factors: any[]; factor_calculation_method: string }>(`/risk/matrices/factors${matrixId ? `?matrix_id=${matrixId}` : ''}`),
   createFactor: (data: any) => request<any>('/risk/matrices/factors', { method: 'POST', body: JSON.stringify(data) }),
-  updateFactor: (id: string, data: any) => request<any>(`/risk/matrices/factors/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  deleteFactor: (id: string) => request<any>(`/risk/matrices/factors/${id}`, { method: 'DELETE' }),
+  updateFactor: (id: string, data: any) => request<any>(`/risk/factors/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFactor: (id: string) => request<any>(`/risk/factors/${id}`, { method: 'DELETE' }),
   updateCalculationMethod: (matrixId: string, factor_calculation_method: string) => request<any>(`/risk/matrices/${matrixId}/calculation-method`, {
     method: 'PUT',
     body: JSON.stringify({ factor_calculation_method })
@@ -238,6 +248,9 @@ export const api = {
     body: formData
   }),
   deleteEvidence: (id: string) => request<any>(`/compliance/evidence/${id}`, { method: 'DELETE' }),
+  // Returns a URL string to use in a fetch/download call (auth header must be added by caller)
+  getEvidenceDownloadUrl: (evidenceId: string) => `/api/compliance/evidence/${evidenceId}/download`,
+  getFindingEvidenceDownloadUrl: (findingId: string) => `/api/governance/findings/${findingId}/evidence/download`,
 
   addGap: (reqId: string, data: any) => request<any>(`/compliance/requirements/${reqId}/gaps`, { method: 'POST', body: JSON.stringify(data) }),
   updateGap: (gapId: string, data: any) => request<any>(`/compliance/gaps/${gapId}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -262,3 +275,8 @@ export const api = {
     body: JSON.stringify(data)
   })
 };
+
+// ─── Auth helpers exported for components ────────────────────────────────────
+export const getAuthHeaders = () => ({
+  Authorization: `Bearer ${localStorage.getItem('grc_token') || ''}`
+});

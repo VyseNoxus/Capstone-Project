@@ -43,7 +43,7 @@ export const DocumentTrackingPage: React.FC = () => {
 
   const [form, setForm] = useState({
     title: '',
-    document_number: 'POL-CYBER-005',
+    document_number: '',  // auto-generated server-side; shown as preview
     document_type: 'policy' as DocumentType,
     department: 'Cybersecurity Governance',
     owner_name: user?.full_name || 'Policy Owner',
@@ -55,6 +55,9 @@ export const DocumentTrackingPage: React.FC = () => {
     file_content_text: '',
     file: null as File | null
   });
+
+  const [nextDocNumber, setNextDocNumber] = useState<string>('');
+  const [nextDocLoading, setNextDocLoading] = useState(false);
 
   const [editForm, setEditForm] = useState({
     title: '',
@@ -87,6 +90,20 @@ export const DocumentTrackingPage: React.FC = () => {
   useEffect(() => {
     loadDocuments();
   }, [statusFilter, typeFilter]);
+
+  // Fetch auto-generated document number preview whenever type or department changes
+  useEffect(() => {
+    if (!isUploadModalOpen) return;
+    let cancelled = false;
+    setNextDocLoading(true);
+    api.getNextDocumentNumber(form.document_type, form.department || undefined)
+      .then((data) => {
+        if (!cancelled) setNextDocNumber(data.document_number || '');
+      })
+      .catch(() => { if (!cancelled) setNextDocNumber(''); })
+      .finally(() => { if (!cancelled) setNextDocLoading(false); });
+    return () => { cancelled = true; };
+  }, [form.document_type, form.department, isUploadModalOpen]);
 
   const handleOpenDocDetail = async (doc: GrcDocument) => {
     try {
@@ -190,20 +207,14 @@ export const DocumentTrackingPage: React.FC = () => {
 
       await api.createDocument(formData);
       setIsUploadModalOpen(false);
-      setForm({
+      setForm(prev => ({
+        ...prev,
         title: '',
-        document_number: `POL-CYBER-${String(documents.length + 6).padStart(3, '0')}`,
-        document_type: 'policy' as DocumentType,
-        department: 'Cybersecurity Governance',
-        owner_name: user?.full_name || 'Policy Owner',
-        version: '1.0',
-        renewal_duration_months: 12,
-        start_date: new Date().toISOString().split('T')[0],
-        end_date: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+        document_number: '',
         content_summary: '',
         file_content_text: '',
         file: null
-      });
+      }));
       loadDocuments();
     } catch (err: any) {
       console.error('Failed to create document:', err);
@@ -523,18 +534,27 @@ export const DocumentTrackingPage: React.FC = () => {
       )}
 
       {/* File & Text Preview Modal */}
-      {previewDoc && (
-        <FilePreviewModal
-          isOpen={!!previewDoc}
-          onClose={() => setPreviewDoc(null)}
-          title={previewDoc.title}
-          documentNumber={previewDoc.document_number}
-          fileName={previewDoc.file_name}
-          contentText={previewDoc.file_content_text}
-          filePath={previewDoc.file_path}
-          downloadUrl={previewDoc.file_path ? `/api/documents/${previewDoc.id}/download` : undefined}
-        />
-      )}
+      {previewDoc && (() => {
+        const ext = (previewDoc.file_name || '').split('.').pop()?.toLowerCase() || '';
+        const isPdf = ext === 'pdf';
+        const apiBase = '/api/documents';
+        const hasFile = !!previewDoc.file_path;
+        return (
+          <FilePreviewModal
+            isOpen={!!previewDoc}
+            onClose={() => setPreviewDoc(null)}
+            title={previewDoc.title}
+            documentNumber={previewDoc.document_number}
+            fileName={previewDoc.file_name || undefined}
+            previewHtml={(previewDoc as any).preview_html || undefined}
+            contentText={previewDoc.file_content_text || undefined}
+            isPdf={isPdf}
+            pdfInlineUrl={hasFile && isPdf ? `${apiBase}/${previewDoc.id}/preview` : undefined}
+            previewApiUrl={hasFile && !isPdf ? `${apiBase}/${previewDoc.id}/preview` : undefined}
+            downloadUrl={hasFile ? `${apiBase}/${previewDoc.id}/download` : undefined}
+          />
+        );
+      })()}
 
       {/* Upload New Document Modal */}
       <Modal
@@ -554,17 +574,29 @@ export const DocumentTrackingPage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Number</label>
-              <input
-                type="text"
-                required
-                value={form.document_number}
-                onChange={(e) => setForm({ ...form, document_number: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
-              />
+              <label className="block font-semibold text-grc-300 uppercase mb-1 text-xs">Document Number (Auto-Generated)</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly={!form.document_number}
+                  value={form.document_number || (nextDocLoading ? 'Generating…' : nextDocNumber)}
+                  onChange={(e) => setForm({ ...form, document_number: e.target.value })}
+                  placeholder={nextDocLoading ? 'Generating…' : nextDocNumber || 'Auto'}
+                  className="flex-1 p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-brand-300 font-mono text-sm"
+                />
+                {form.document_number && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, document_number: '' })}
+                    className="text-xs text-grc-400 hover:text-white px-2 py-1 rounded bg-grc-700"
+                    title="Reset to auto-generated"
+                  >Auto</button>
+                )}
+              </div>
+              <p className="text-xs text-grc-500 mt-0.5">Leave blank to use auto-generated number</p>
             </div>
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Type</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1 text-xs">Document Type</label>
               <select
                 value={form.document_type}
                 onChange={(e) => setForm({ ...form, document_type: e.target.value as any })}

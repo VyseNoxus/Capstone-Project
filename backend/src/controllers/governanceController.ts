@@ -5,6 +5,7 @@ import { AiService } from '../services/aiService';
 import { query } from '../db';
 import fs from 'fs';
 import path from 'path';
+import { streamFileDownload } from '../services/fileStorageService';
 
 export class GovernanceController {
   static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -338,11 +339,35 @@ export class GovernanceController {
     try {
       const { id } = req.params;
       const policy = await GovernanceService.getPolicyDraftById(id);
-      if (!policy.file_path || !fs.existsSync(policy.file_path)) {
-        res.status(404).json({ error: 'Not Found', message: 'Uploaded policy file not found on server' });
+      if (!policy.file_path) {
+        res.status(404).json({ error: 'Not Found', message: 'No file attached to this policy draft.' });
         return;
       }
-      res.download(policy.file_path, policy.file_name || path.basename(policy.file_path));
+      streamFileDownload(res, policy.file_path, policy.file_name || path.basename(policy.file_path), (policy as any).file_mime_type);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // Download an evidence file attached to an audit finding
+  // GET /governance/findings/:findingId/evidence/download
+  static async downloadFindingEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { findingId } = req.params;
+      const result = await query<{ evidence_file_path: string; evidence_file_name: string; evidence_mime_type: string }>(
+        'SELECT evidence_file_path, evidence_file_name, evidence_mime_type FROM audit_findings WHERE id = $1',
+        [findingId]
+      );
+      if (result.rows.length === 0) {
+        res.status(404).json({ error: 'Not Found', message: 'Finding not found.' });
+        return;
+      }
+      const { evidence_file_path, evidence_file_name, evidence_mime_type } = result.rows[0];
+      if (!evidence_file_path) {
+        res.status(404).json({ error: 'Not Found', message: 'No evidence file attached to this finding.' });
+        return;
+      }
+      streamFileDownload(res, evidence_file_path, evidence_file_name || path.basename(evidence_file_path), evidence_mime_type);
     } catch (err) {
       next(err);
     }

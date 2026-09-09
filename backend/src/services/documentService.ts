@@ -2,6 +2,16 @@ import { query, withTransaction } from '../db';
 import { GrcDocument, DocumentStatus, DocumentType } from '../types';
 import { calculateDocumentStatus } from '../utils/dateForecast';
 import { logAuditTrail } from '../middleware/audit';
+import { extractFileContent } from './fileStorageService';
+
+// Document type prefix mapping for auto-numbering
+const DOC_TYPE_PREFIXES: Record<string, string> = {
+  policy:    'POL',
+  standard:  'STD',
+  procedure: 'PROC',
+  playbook:  'PB',
+  guideline: 'GUI',
+};
 
 export class DocumentService {
   static async listDocuments(filters?: {
@@ -106,9 +116,41 @@ export class DocumentService {
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Generate the next auto document number: [TYPE_PREFIX]-[DEPT_ABBR]-[NNN]
+  // ---------------------------------------------------------------------------
+  static async generateNextDocumentNumber(
+    documentType: string,
+    department?: string
+  ): Promise<string> {
+    const prefix = DOC_TYPE_PREFIXES[documentType?.toLowerCase()] || 'DOC';
+    // Derive department abbreviation: take first word, upper-cased, max 8 chars
+    const deptRaw = (department || 'GEN').trim().toUpperCase().split(/[\s_\-]+/)[0].substring(0, 8);
+
+    // Find the highest existing running number for this type+dept prefix
+    const pattern = `${prefix}-${deptRaw}-%`;
+    const res = await query<{ document_number: string }>(
+      `SELECT document_number FROM documents
+       WHERE document_number LIKE $1
+       ORDER BY document_number DESC
+       LIMIT 1`,
+      [pattern]
+    );
+
+    let nextSeq = 1;
+    if (res.rows.length > 0) {
+      const lastNum = res.rows[0].document_number;
+      const parts = lastNum.split('-');
+      const lastSeq = parseInt(parts[parts.length - 1], 10);
+      if (!isNaN(lastSeq)) nextSeq = lastSeq + 1;
+    }
+
+    return `${prefix}-${deptRaw}-${String(nextSeq).padStart(3, '0')}`;
+  }
+
   static async createDocument(data: {
     title: string;
-    document_number: string;
+    document_number?: string;  // Optional: auto-generated if not provided
     document_type: DocumentType;
     department?: string;
     owner_id?: string;
@@ -126,17 +168,48 @@ export class DocumentService {
   }, user?: any, ip?: string): Promise<GrcDocument> {
     const status = calculateDocumentStatus(data.end_date);
 
+    // Auto-generate document number if not provided
+    const documentNumber = data.document_number?.trim()
+      || await this.generateNextDocumentNumber(data.document_type, data.department);
+
+    // Check uniqueness (defend against race conditions at DB level too via UNIQUE constraint)
+    const existing = await query('SELECT id FROM documents WHERE document_number = $1', [documentNumber]);
+    if (existing.rows.length > 0) {
+      const err: any = new Error(`Document number '${documentNumber}' already exists.`);
+      err.statusCode = 409;
+      throw err;
+    }
+
+    // Extract file content for preview if a file was uploaded
+    let fileContentText = data.file_content_text || null;
+    let previewHtml: string | null = (data as any).preview_html || null;
+    if (data.file_path && data.file_name) {
+      try {
+        const extracted = await extractFileContent(
+          data.file_path,
+          data.file_mime_type || '',
+          data.file_name
+        );
+        if (extracted.text && !fileContentText) {
+          fileContentText = extracted.text;
+        }
+        previewHtml = extracted.html || null;
+      } catch (extractErr) {
+        console.warn('[DocumentService] File content extraction failed (non-fatal):', extractErr);
+      }
+    }
+
     const res = await query<GrcDocument>(`
       INSERT INTO documents (
         title, document_number, document_type, department, owner_id, owner_name,
         version, status, renewal_duration_months, start_date, end_date,
-        file_path, file_name, file_size, file_mime_type, content_summary, file_content_text,
-        created_by, updated_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+        file_path, file_name, file_size, file_mime_type, content_summary,
+        file_content_text, preview_html, created_by, updated_by
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19)
       RETURNING *
     `, [
       data.title,
-      data.document_number,
+      documentNumber,
       data.document_type,
       data.department || null,
       data.owner_id || null,
@@ -151,7 +224,8 @@ export class DocumentService {
       data.file_size || null,
       data.file_mime_type || null,
       data.content_summary || null,
-      data.file_content_text || null,
+      fileContentText,
+      previewHtml,
       user?.userId || null
     ]);
 

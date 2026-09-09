@@ -768,7 +768,21 @@ export const GovernancePage: React.FC = () => {
           onClose={() => setSelectedAudit(null)}
           onEditAudit={(a) => handleOpenEditAudit(a)}
           onDeleteAudit={(a) => handleDeleteAudit(a)}
-          onAddFinding={() => setIsFindingModalOpen(true)}
+          onAddFinding={() => {
+            const nextNum = (selectedAudit.findings?.length || 0) + 1;
+            setFindingForm({
+              finding_code: `${selectedAudit.audit_code}-FND-${String(nextNum).padStart(3, '0')}`,
+              title: '',
+              description: '',
+              severity: 'medium',
+              recommendation: '',
+              remediation_plan: '',
+              responsible_owner: 'IT Operations',
+              due_date: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],
+              status: 'open'
+            });
+            setIsFindingModalOpen(true);
+          }}
           onEditFinding={(f) => handleOpenEditFinding(f)}
           onDeleteFinding={(f) => handleDeleteFinding(f)}
         />
@@ -909,7 +923,9 @@ export const GovernancePage: React.FC = () => {
         <form onSubmit={handleCreateFinding} className="space-y-4 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Finding ID</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">
+                Finding ID <span className="text-brand-400 font-normal normal-case">(Auto-generated)</span>
+              </label>
               <input
                 type="text"
                 required

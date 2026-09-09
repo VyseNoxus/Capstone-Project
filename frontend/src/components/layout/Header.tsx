@@ -49,10 +49,10 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
   }, []);
 
   return (
-    <header className="h-20 border-b border-grc-700/80 bg-grc-900/60 backdrop-blur-md px-8 flex items-center justify-between sticky top-0 z-20">
+    <header className="h-20 border-b theme-border theme-header backdrop-blur-md px-8 flex items-center justify-between sticky top-0 z-20">
       {/* Title & Context */}
       <div>
-        <div className="flex items-center gap-2 text-xs font-mono text-grc-400">
+        <div className="flex items-center gap-2 text-xs font-mono theme-text-muted">
           <span className="flex items-center gap-1">
             <span className={`w-2 h-2 rounded-full ${dbHealthy ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
             PostgreSQL Active
@@ -60,8 +60,8 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
           <span>/</span>
           <span className="text-brand-400 capitalize">{title}</span>
         </div>
-        <h2 className="text-xl font-bold text-white tracking-tight">{title}</h2>
-        {subtitle && <p className="text-xs text-grc-400 mt-0.5">{subtitle}</p>}
+        <h2 className="text-xl font-bold theme-text-primary tracking-tight">{title}</h2>
+        {subtitle && <p className="text-xs theme-text-secondary mt-0.5">{subtitle}</p>}
       </div>
 
       {/* Action Controls */}
@@ -73,7 +73,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
             className={`relative p-2.5 rounded-xl border transition-all ${
               showNotifPopover 
                 ? 'bg-brand-600 text-white border-brand-500 shadow-md shadow-brand-500/20' 
-                : 'bg-grc-800/80 border-grc-700 text-grc-300 hover:text-white hover:bg-grc-700/80'
+                : 'theme-bg-card theme-border theme-text-secondary hover:theme-text-primary hover:theme-bg-hover'
             }`}
             title="Notifications & Due Date Alerts"
           >
@@ -91,8 +91,8 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
 
           {/* Notifications Drawer / Popover */}
           {showNotifPopover && (
-            <div className="absolute right-0 mt-3 w-96 max-h-[520px] rounded-2xl bg-grc-900 border border-grc-700 shadow-2xl overflow-hidden flex flex-col z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-              <div className="p-4 border-b border-grc-700 flex items-center justify-between bg-grc-950/60">
+            <div className="absolute right-0 mt-3 w-96 max-h-[520px] rounded-2xl theme-bg-card border theme-border shadow-2xl overflow-hidden flex flex-col z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="p-4 border-b theme-border flex items-center justify-between theme-bg-secondary">
                 <div className="flex items-center gap-2">
                   <Bell className="w-4 h-4 text-brand-400" />
                   <h3 className="font-semibold text-sm text-white">Live Action Alerts</h3>
@@ -165,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
         {/* Dark/Light Mode Toggle */}
         <button
           onClick={toggleTheme}
-          className="p-2.5 rounded-xl bg-grc-800/80 border border-grc-700 text-grc-300 hover:text-white hover:bg-grc-700/80 transition-colors"
+          className="p-2.5 rounded-xl theme-bg-card border theme-border theme-text-secondary hover:theme-text-primary hover:theme-bg-hover transition-colors"
           title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
         >
           {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-indigo-400" />}

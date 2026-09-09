@@ -5,9 +5,13 @@ import { upload } from '../middleware/upload';
 
 const router = Router();
 
+// Static named routes BEFORE wildcards
+router.get('/next-number', authenticateJWT, DocumentController.getNextNumber);
+
 router.get('/', authenticateJWT, DocumentController.list);
 router.get('/:id', authenticateJWT, DocumentController.getById);
 router.get('/:id/download', authenticateJWT, DocumentController.downloadFile);
+router.get('/:id/preview', authenticateJWT, DocumentController.previewFile);
 
 router.post(
   '/',
