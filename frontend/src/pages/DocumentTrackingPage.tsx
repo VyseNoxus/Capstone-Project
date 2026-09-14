@@ -549,8 +549,7 @@ export const DocumentTrackingPage: React.FC = () => {
             previewHtml={(previewDoc as any).preview_html || undefined}
             contentText={previewDoc.file_content_text || undefined}
             isPdf={isPdf}
-            pdfInlineUrl={hasFile && isPdf ? `${apiBase}/${previewDoc.id}/preview` : undefined}
-            previewApiUrl={hasFile && !isPdf ? `${apiBase}/${previewDoc.id}/preview` : undefined}
+            previewApiUrl={hasFile ? `${apiBase}/${previewDoc.id}/preview` : undefined}
             downloadUrl={hasFile ? `${apiBase}/${previewDoc.id}/download` : undefined}
           />
         );

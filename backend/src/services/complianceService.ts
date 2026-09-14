@@ -13,6 +13,7 @@ import {
   ComplianceStatus
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
+import { selectFrameworkParser } from './frameworkParserService';
 
 export class ComplianceService {
   // =========================================================================
@@ -293,12 +294,45 @@ export class ComplianceService {
 
   static async createFramework(data: Partial<Framework>, clauses?: Partial<FrameworkRequirement>[], user?: any, ip?: string): Promise<Framework> {
     return await withTransaction(async (client) => {
+      if (!data.name?.trim()) {
+        const err: any = new Error('Framework name is required');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!Array.isArray(clauses) || clauses.length === 0) {
+        const err: any = new Error('At least one framework requirement is required');
+        err.statusCode = 422;
+        throw err;
+      }
+
+      const clauseNumbers = new Set<string>();
+      for (const clause of clauses) {
+        const clauseNumber = clause.clause_number?.trim().toLowerCase();
+        if (!clauseNumber) continue;
+        if (clauseNumbers.has(clauseNumber)) {
+          const err: any = new Error(`Duplicate clause number "${clause.clause_number}". Remove duplicates before saving.`);
+          err.statusCode = 422;
+          throw err;
+        }
+        clauseNumbers.add(clauseNumber);
+      }
+
+      const sequenceRes = await client.query<{ next_value: string }>(`
+        INSERT INTO grc_number_sequences (sequence_key, next_value)
+        VALUES ('framework', 2)
+        ON CONFLICT (sequence_key) DO UPDATE SET
+          next_value = grc_number_sequences.next_value + 1,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING next_value
+      `);
+      const frameworkCode = `FRM-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(4, '0')}`;
+
       const fwInsert = await client.query<Framework>(`
         INSERT INTO frameworks (code, name, version, description, category, authority_body, status)
         VALUES ($1, $2, $3, $4, $5, $6, $7)
         RETURNING *
       `, [
-        data.code,
+        frameworkCode,
         data.name,
         data.version || '1.0',
         data.description || null,
@@ -313,7 +347,11 @@ export class ComplianceService {
       if (Array.isArray(clauses) && clauses.length > 0) {
         let sortOrder = 1;
         for (const clause of clauses) {
-          if (!clause.clause_number || !clause.title) continue;
+          if (!clause.clause_number?.trim() || !clause.title?.trim() || !clause.description?.trim()) {
+            const err: any = new Error('Each framework requirement must include clause_number, title, and description');
+            err.statusCode = 422;
+            throw err;
+          }
 
           const reqInsert = await client.query<FrameworkRequirement>(`
             INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order)
@@ -830,7 +868,7 @@ export class ComplianceService {
   // =========================================================================
   // 7. MULTI-FORMAT FILE IMPORT PIPELINE (CSV, XLSX, PDF) & RAG SEARCH
   // =========================================================================
-  static async parseImportFile(filePath: string, originalName: string): Promise<{
+  static async parseImportFile(filePath: string, originalName: string, parserChoice = 'auto'): Promise<{
     framework_name: string;
     framework_code: string;
     clauses: Array<{
@@ -948,49 +986,11 @@ export class ComplianceService {
         throw err;
       }
 
-      warnings.push('PDF clause extraction uses pattern matching. Please review extracted clauses before saving.');
-      const lines = text.split(/\r?\n/).map((l: string) => l.trim()).filter((l: string) => l.length > 0);
+      warnings.push('PDF clause extraction is deterministic and requires human review before saving.');
+      clauses = selectFrameworkParser(parserChoice, text).parse(text);
 
-      const clauseRegex = /^(?:clause\s+|section\s+|article\s+|req\s+)?([A-Z0-9]+[.-][A-Z0-9.-]+|[0-9]+(?:\.[0-9]+)+)\s*[:.-]?\s*(.*)$/i;
-      let currentClause: any = null;
-
-      for (const line of lines) {
-        const match = line.match(clauseRegex);
-        if (match) {
-          if (currentClause && currentClause.clause_number) {
-            clauses.push(currentClause);
-          }
-          currentClause = {
-            clause_number: match[1],
-            title: match[2] || `Requirement ${match[1]}`,
-            description: match[2] || '',
-            category: 'Standard Controls'
-          };
-        } else if (currentClause) {
-          currentClause.description = (currentClause.description + ' ' + line).trim();
-          if (!currentClause.title || currentClause.title.length < 5) {
-            currentClause.title = line.substring(0, 100);
-          }
-        }
-      }
-      if (currentClause && currentClause.clause_number) {
-        clauses.push(currentClause);
-      }
-
-      // If regex matching found nothing, fall back to paragraph chunking
       if (clauses.length === 0) {
-        const paragraphs = text.split(/\n\s*\n/).filter((p: string) => p.trim().length > 20).slice(0, 20);
-        paragraphs.forEach((p: string, idx: number) => {
-          clauses.push({
-            clause_number: `REQ-${(idx + 1).toString().padStart(2, '0')}`,
-            title: p.trim().substring(0, 70),
-            description: p.trim(),
-            category: 'Extracted Clauses'
-          });
-        });
-        if (clauses.length > 0) {
-          warnings.push('No structured clause numbering found. Paragraphs extracted as requirements — manual review required.');
-        }
+        warnings.push('No structurally consistent clauses were found. Review the source or choose a different parser profile.');
       }
     } else {
       // Default CSV / TXT parser

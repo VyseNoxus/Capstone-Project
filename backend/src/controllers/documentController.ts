@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { DocumentService } from '../services/documentService';
-import { streamFileDownload, streamFileInline, detectMimeType } from '../services/fileStorageService';
+import { streamFileDownload, detectMimeType, extractFileContent } from '../services/fileStorageService';
 
 export class DocumentController {
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -152,18 +152,12 @@ export class DocumentController {
       const ext = path.extname(doc.file_name || doc.file_path).toLowerCase();
       const mime = doc.file_mime_type || detectMimeType(doc.file_path, doc.file_name);
 
-      if (ext === '.pdf' || mime === 'application/pdf') {
-        // Stream PDF inline for browser's built-in PDF viewer
-        streamFileInline(res, doc.file_path, doc.file_name || 'document.pdf', mime);
-        return;
-      }
-
-      // For DOCX/TXT/MD: return previewHtml if already extracted; otherwise re-extract
+      // Return extracted text for PDFs instead of relying on the browser PDF extension,
+      // which can render authenticated Blob URLs as a blank iframe.
       let html = (doc as any).preview_html || null;
       let warning: string | undefined;
 
-      if (!html) {
-        const { extractFileContent } = await import('../services/fileStorageService');
+      if (ext === '.pdf' || mime === 'application/pdf' || !html || html.includes('Uploaded policy document:')) {
         const result = await extractFileContent(doc.file_path, mime, doc.file_name || '');
         html = result.html;
         warning = result.warning;

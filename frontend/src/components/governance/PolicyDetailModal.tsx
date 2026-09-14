@@ -26,7 +26,7 @@ import {
   ExternalLink,
   MessageSquare
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, downloadAuthenticatedFile } from '../../services/api';
 import { Policy, PolicyVersion, PolicyMapping, PolicyActivity } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -120,6 +120,7 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
 
   useEffect(() => {
     if (selectedFrameworkId) {
+      setSelectedRequirementId('');
       api.getFramework(selectedFrameworkId)
         .then(res => setAvailableRequirements(res.requirements || []))
         .catch(err => console.error('Failed to load framework requirements:', err));
@@ -498,14 +499,12 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
 
               <div className="flex items-center gap-2">
                 {policy.file_path && (
-                  <a
-                    href={`/api/governance/policy-drafts/${policy.id}/download`}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    onClick={() => downloadAuthenticatedFile(`/api/governance/policy-drafts/${policy.id}/download`, policy.file_name || 'policy-document').catch((err: Error) => alert(err.message))}
                     className="px-3 py-1.5 rounded-xl bg-indigo-950/60 border border-indigo-800/60 hover:bg-indigo-900/60 text-indigo-300 font-semibold text-xs flex items-center gap-1.5 transition-all"
                   >
                     <Download className="w-3.5 h-3.5" /> Download Attached Document ({policy.file_name || 'File'})
-                  </a>
+                  </button>
                 )}
 
                 {canEdit && !isEditingContent && (
@@ -716,12 +715,12 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
               <div>
                 <h4 className="font-bold text-white text-sm">Policy Control & Framework Mapping</h4>
                 <p className="text-grc-400 text-xs">
-                  Map policy mandates to regulatory compliance frameworks and control clauses using RAG semantic analysis.
+                  Map policy mandates to stored framework requirements manually. AI/RAG suggestions are planned for a future phase.
                 </p>
               </div>
               <button
                 onClick={handleRequestAiMappingSuggestions}
-                disabled={isSuggestingMappings}
+                disabled
                 className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4 text-amber-300" />
@@ -731,7 +730,7 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
                     Analyzing Framework Controls...
                   </>
                 ) : (
-                  'Analyse & Suggest Mappings'
+                    'Analyse & Suggest Mappings (Coming in AI/RAG phase)'
                 )}
               </button>
             </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Modal } from './Modal';
 import { FileText, Download, AlertTriangle, Loader, FileImage, Eye, EyeOff } from 'lucide-react';
+import { downloadAuthenticatedFile } from '../../services/api';
 
 interface FilePreviewModalProps {
   isOpen: boolean;
@@ -27,6 +28,10 @@ function getExt(fileName?: string): string {
   return (fileName.split('.').pop() || '').toLowerCase();
 }
 
+function isPlaceholderContent(contentText?: string | null): boolean {
+  return Boolean(contentText && /^Uploaded policy document:\s*/i.test(contentText.trim()));
+}
+
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   isOpen,
   onClose,
@@ -44,9 +49,10 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   const [warning, setWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const ext = getExt(fileName);
+  const hasUsableContentText = Boolean(contentText && !isPlaceholderContent(contentText));
 
   const fetchPreview = useCallback(async () => {
-    if (!previewApiUrl || previewHtml || contentText) return;
+    if (!previewApiUrl || previewHtml || hasUsableContentText) return;
     setLoading(true);
     setWarning(null);
     try {
@@ -67,17 +73,17 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [previewApiUrl, previewHtml, contentText]);
+  }, [previewApiUrl, previewHtml, hasUsableContentText]);
 
   useEffect(() => {
     if (isOpen) {
       setFetchedHtml(null);
       setWarning(null);
-      if (!isPdf && !previewHtml && !contentText && previewApiUrl) {
+      if (!previewHtml && !hasUsableContentText && previewApiUrl) {
         fetchPreview();
       }
     }
-  }, [isOpen, isPdf, previewHtml, contentText, previewApiUrl, fetchPreview]);
+  }, [isOpen, previewHtml, hasUsableContentText, previewApiUrl, fetchPreview]);
 
   const htmlContent = previewHtml || fetchedHtml;
   const isPdfFile = isPdf || ext === 'pdf';
@@ -95,18 +101,8 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             onClick={(e) => {
               // Use fetch+blob so auth headers are sent
               e.preventDefault();
-              const token = localStorage.getItem('grc_token') || sessionStorage.getItem('grc_token') || '';
-              fetch(downloadUrl, { headers: { Authorization: `Bearer ${token}` } })
-                .then(r => r.blob())
-                .then(blob => {
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = fileName || 'document';
-                  a.click();
-                  URL.revokeObjectURL(url);
-                })
-                .catch(() => alert('Download failed. Please try again.'));
+              downloadAuthenticatedFile(downloadUrl, fileName || 'document')
+                .catch((err: Error) => alert(err.message));
             }}
           >
             <Download className="w-3.5 h-3.5" /> Download
@@ -148,9 +144,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           </div>
         )}
 
-        {/* ── PDF: embed via <iframe> ─────────────────────────────────── */}
-        {!loading && isPdfFile && pdfInlineUrl && (
-          <PdfViewer url={pdfInlineUrl} fileName={fileName} />
+        {/* ── PDF: render authenticated extracted text in-app ─────────── */}
+        {!loading && isPdfFile && htmlContent && (
+          <div
+            className="doc-preview-content max-h-[70vh] overflow-y-auto rounded-xl border theme-border p-5 theme-bg-primary"
+            dangerouslySetInnerHTML={{ __html: htmlContent }}
+          />
         )}
 
         {/* ── HTML rendered content (DOCX / TXT / MD) ─────────────────── */}
@@ -162,14 +161,14 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         )}
 
         {/* ── Plain text fallback ──────────────────────────────────────── */}
-        {!loading && !isPdfFile && !htmlContent && contentText && (
+        {!loading && !isPdfFile && !htmlContent && hasUsableContentText && (
           <div className="max-h-[70vh] overflow-y-auto rounded-xl theme-bg-primary border theme-border p-5 font-mono text-xs theme-text-primary whitespace-pre-wrap leading-relaxed">
             {contentText}
           </div>
         )}
 
         {/* ── No content available ─────────────────────────────────────── */}
-        {!loading && !isPdfFile && !htmlContent && !contentText && !pdfInlineUrl && (
+        {!loading && !htmlContent && !hasUsableContentText && !pdfInlineUrl && (
           <div className="py-14 text-center">
             <FileText className="w-14 h-14 text-grc-600 mx-auto mb-4 opacity-50" />
             <p className="text-sm font-medium theme-text-primary">
@@ -206,7 +205,10 @@ const PdfViewer: React.FC<PdfViewerProps> = ({ url, fileName }) => {
       })
       .then(blob => {
         if (!mounted) return;
-        const objUrl = URL.createObjectURL(blob);
+        const pdfBlob = blob.type === 'application/pdf'
+          ? blob
+          : new Blob([blob], { type: 'application/pdf' });
+        const objUrl = URL.createObjectURL(pdfBlob);
         setObjectUrl(objUrl);
         setLoading(false);
       })

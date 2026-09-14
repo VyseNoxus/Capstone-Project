@@ -36,13 +36,18 @@ export class ComplianceController {
 
   static async createFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { code, name, version, description, category, authority_body, status, clauses } = req.body;
-      if (!code || !name) {
-        res.status(400).json({ error: 'Validation Error', message: 'Framework code and name are required' });
+      const { name, version, description, category, authority_body, status } = req.body;
+      const clauses = req.body.requirements || req.body.clauses;
+      if (!name) {
+        res.status(400).json({ error: 'Validation Error', message: 'Framework name is required' });
+        return;
+      }
+      if (!Array.isArray(clauses) || clauses.length === 0) {
+        res.status(422).json({ error: 'Validation Error', message: 'At least one framework requirement is required' });
         return;
       }
       const framework = await ComplianceService.createFramework(
-        { code, name, version, description, category, authority_body, status },
+        { name, version, description, category, authority_body, status },
         clauses,
         req.user,
         req.ip
@@ -245,7 +250,7 @@ export class ComplianceController {
         res.status(400).json({ error: 'Validation Error', message: 'File is required for clause extraction' });
         return;
       }
-      const result = await ComplianceService.parseImportFile(req.file.path, req.file.originalname);
+      const result = await ComplianceService.parseImportFile(req.file.path, req.file.originalname, req.body.parser as string | undefined);
       res.json(result);
     } catch (err) {
       next(err);

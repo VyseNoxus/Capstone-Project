@@ -85,6 +85,15 @@
   box-shadow: var(--shadow-card);
 }
 
+/* Keep legacy utility-heavy views readable when the light theme is selected. */
+.light .bg-grc-950 { background-color: var(--bg-primary) !important; }
+.light .bg-grc-900, .light .bg-grc-900\/60, .light .bg-grc-900\/70, .light .bg-grc-900\/80 { background-color: var(--bg-secondary) !important; }
+.light .bg-grc-800, .light .bg-grc-800\/60 { background-color: var(--bg-card) !important; }
+.light .bg-grc-700 { background-color: var(--bg-hover) !important; }
+.light .text-white { color: var(--text-primary) !important; }
+.light .text-grc-200, .light .text-grc-300 { color: var(--text-secondary) !important; }
+.light .text-grc-400, .light .text-grc-500 { color: var(--text-muted) !important; }
+
 /* Sidebar and header theme-aware overrides */
 .theme-sidebar {
   background-color: var(--bg-secondary);

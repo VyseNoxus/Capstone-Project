@@ -71,7 +71,7 @@ export const GovernancePage: React.FC = () => {
   });
 
   const [findingForm, setFindingForm] = useState<any>({
-    finding_code: 'FND-001',
+    finding_code: '',
     title: '',
     description: '',
     severity: 'medium',

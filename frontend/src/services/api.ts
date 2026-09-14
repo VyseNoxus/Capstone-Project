@@ -280,3 +280,29 @@ export const api = {
 export const getAuthHeaders = () => ({
   Authorization: `Bearer ${localStorage.getItem('grc_token') || ''}`
 });
+
+export const downloadAuthenticatedFile = async (url: string, fallbackFilename = 'download') => {
+  const response = await fetch(url, { headers: getAuthHeaders() });
+  if (!response.ok) {
+    let message = `Download failed (${response.status})`;
+    try {
+      const data = await response.json();
+      message = data.message || data.error || message;
+    } catch {
+      // The response may be a non-JSON gateway error.
+    }
+    throw new Error(message);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = filenameMatch?.[1] || fallbackFilename;
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+};

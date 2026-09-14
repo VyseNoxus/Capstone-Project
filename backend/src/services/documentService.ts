@@ -168,9 +168,18 @@ export class DocumentService {
   }, user?: any, ip?: string): Promise<GrcDocument> {
     const status = calculateDocumentStatus(data.end_date);
 
-    // Auto-generate document number if not provided
-    const documentNumber = data.document_number?.trim()
-      || await this.generateNextDocumentNumber(data.document_type, data.department);
+    const prefix = DOC_TYPE_PREFIXES[data.document_type?.toLowerCase()] || 'DOC';
+    const deptRaw = (data.department || 'GEN').trim().toUpperCase().split(/[\s_\-]+/)[0].substring(0, 8);
+    const sequenceKey = `document:${prefix}:${deptRaw}`;
+    const sequenceRes = await query<{ next_value: string }>(`
+      INSERT INTO grc_number_sequences (sequence_key, next_value)
+      VALUES ($1, 2)
+      ON CONFLICT (sequence_key) DO UPDATE SET
+        next_value = grc_number_sequences.next_value + 1,
+        updated_at = CURRENT_TIMESTAMP
+      RETURNING next_value
+    `, [sequenceKey]);
+    const documentNumber = `${prefix}-${deptRaw}-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
 
     // Check uniqueness (defend against race conditions at DB level too via UNIQUE constraint)
     const existing = await query('SELECT id FROM documents WHERE document_number = $1', [documentNumber]);
@@ -257,6 +266,18 @@ export class DocumentService {
 
     const newEndDate = updates.end_date || current.end_date;
     const newStatus = calculateDocumentStatus(newEndDate);
+    let fileContentText = updates.file_content_text;
+    let previewHtml = (updates as any).preview_html;
+
+    if (updates.file_path && updates.file_name) {
+      const extracted = await extractFileContent(
+        updates.file_path,
+        updates.file_mime_type || '',
+        updates.file_name
+      );
+      fileContentText = extracted.text || fileContentText;
+      previewHtml = extracted.html || previewHtml || null;
+    }
 
     const res = await query<GrcDocument>(`
       UPDATE documents SET
@@ -277,9 +298,10 @@ export class DocumentService {
         file_mime_type = COALESCE($15, file_mime_type),
         content_summary = COALESCE($16, content_summary),
         file_content_text = COALESCE($17, file_content_text),
-        updated_by = $18,
+        preview_html = COALESCE($18, preview_html),
+        updated_by = $19,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $19
+      WHERE id = $20
       RETURNING *
     `, [
       updates.title,
@@ -298,7 +320,8 @@ export class DocumentService {
       updates.file_size,
       updates.file_mime_type,
       updates.content_summary,
-      updates.file_content_text,
+      fileContentText,
+      previewHtml,
       user?.userId || null,
       id
     ]);

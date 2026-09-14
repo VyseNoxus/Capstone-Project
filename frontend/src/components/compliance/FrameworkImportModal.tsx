@@ -14,7 +14,9 @@ import {
   Sparkles,
   Layers,
   Database,
-  Info
+  Info,
+  ChevronDown,
+  ChevronRight
 } from 'lucide-react';
 
 interface ExtractedClause {
@@ -25,6 +27,26 @@ interface ExtractedClause {
   subcategory?: string;
   sort_order?: number;
 }
+
+interface ClauseSection {
+  key: string;
+  number: string;
+  title: string;
+  parentIndex?: number;
+  clauses: Array<{ clause: ExtractedClause; index: number }>;
+}
+
+const getSectionNumber = (clauseNumber: string): string => {
+  const parts = clauseNumber.trim().split('.');
+  return parts.length >= 2 && parts.every(part => /^\d+$/.test(part))
+    ? parts.slice(0, 2).join('.')
+    : clauseNumber.trim();
+};
+
+const formatRequirementText = (text: string): string => text
+  .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[•●]))\s*/gi, '\n$1 ')
+  .replace(/\s{2,}/g, ' ')
+  .trim();
 
 interface FrameworkImportModalProps {
   isOpen: boolean;
@@ -42,6 +64,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
   const [isExtracting, setIsExtracting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [parser, setParser] = useState<'auto' | 'ccop' | 'iso' | 'generic'>('auto');
 
   // Framework metadata
   const [metadata, setMetadata] = useState({
@@ -56,6 +79,8 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
   // Extracted clauses
   const [clauses, setClauses] = useState<ExtractedClause[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+  const [editingDescriptions, setEditingDescriptions] = useState<Record<number, boolean>>({});
 
   // Handle file drop / select
   const handleFileChange = (selectedFile: File) => {
@@ -81,8 +106,8 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
       return;
     }
 
-    if (!metadata.code.trim() || !metadata.name.trim()) {
-      setError('Please provide Framework Code and Name.');
+    if (!metadata.name.trim()) {
+      setError('Please provide a Framework Name.');
       return;
     }
 
@@ -92,6 +117,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
     try {
       const formData = new FormData();
       formData.append('file', file);
+      formData.append('parser', parser);
 
       const res = await api.extractFrameworkFile(formData);
       if (!res.clauses || res.clauses.length === 0) {
@@ -99,6 +125,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
       }
 
       setClauses(res.clauses);
+      setEditingDescriptions({});
       setStep('review');
     } catch (err: any) {
       console.error('File extraction failed:', err);
@@ -167,7 +194,6 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
 
     try {
       await api.createFramework({
-        code: metadata.code.trim(),
         name: metadata.name.trim(),
         version: metadata.version.trim(),
         description: metadata.description.trim(),
@@ -184,7 +210,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
       });
 
       onFrameworkCreated();
-      onClose();
+      handleClose();
     } catch (err: any) {
       console.error('Failed to save framework:', err);
       setError(err.message || 'Failed to save framework to database.');
@@ -205,11 +231,53 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
     );
   }, [clauses, searchQuery]);
 
+  const clauseSections = useMemo<ClauseSection[]>(() => {
+    const sections = new Map<string, ClauseSection>();
+    const parentTitles = new Map<string, { title: string; index: number }>();
+
+    clauses.forEach((clause, index) => {
+      const sectionNumber = getSectionNumber(clause.clause_number);
+      if (clause.clause_number.trim() === sectionNumber && clause.title.trim()) {
+        parentTitles.set(sectionNumber, { title: clause.title.trim(), index });
+      }
+    });
+
+    filteredClauses.forEach((clause) => {
+      const index = clauses.indexOf(clause);
+      const sectionNumber = getSectionNumber(clause.clause_number);
+      const key = sectionNumber;
+      const existing = sections.get(key);
+      const parent = parentTitles.get(sectionNumber);
+
+      if (existing) {
+        existing.clauses.push({ clause, index });
+      } else {
+        sections.set(key, {
+          key,
+          number: sectionNumber,
+          title: parent?.title || clause.title,
+          parentIndex: parent?.index,
+          clauses: [{ clause, index }]
+        });
+      }
+    });
+
+    return Array.from(sections.values());
+  }, [clauses, filteredClauses]);
+
+  const toggleSection = (key: string) => {
+    setExpandedSections(prev => ({ ...prev, [key]: prev[key] === false }));
+  };
+
   const handleClose = () => {
     setStep('upload');
     setFile(null);
     setClauses([]);
+    setExpandedSections({});
+    setEditingDescriptions({});
     setError(null);
+    setParser('auto');
+    setMetadata({ code: '', name: '', version: '1.0', description: '', category: 'Cybersecurity', authority_body: 'Standard Body' });
     onClose();
   };
 
@@ -220,7 +288,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
       title={step === 'upload' ? 'Import Compliance Framework (CSV / XLSX / PDF)' : `Review & Finalize Framework: ${metadata.name}`}
       subtitle={
         step === 'upload' 
-          ? 'Upload compliance standards in CSV, XLSX spreadsheets, or PDF format with automatic clause parsing' 
+          ? 'Upload compliance standards in CSV, XLSX spreadsheets, or PDF format for deterministic clause parsing'
           : `Review ${clauses.length} parsed clauses, correct errors, and commit to PostgreSQL database`
       }
       maxWidth={step === 'upload' ? '2xl' : '6xl'}
@@ -258,7 +326,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <FileText className="w-3.5 h-3.5 text-amber-300" />
                     Extract & Review Clauses
                   </>
                 )}
@@ -272,7 +340,7 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
                 {isSaving ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Saving & Indexing in RAG...
+                    Saving Framework...
                   </>
                 ) : (
                   <>
@@ -343,16 +411,19 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block font-semibold text-grc-300 uppercase mb-1">Framework Code *</label>
-                  <input
-                    type="text"
-                    required
-                    value={metadata.code}
-                    onChange={(e) => setMetadata({ ...metadata, code: e.target.value })}
-                    placeholder="e.g. ISO-27001-2022"
-                    className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
-                  />
+                  <label className="block font-semibold text-grc-300 uppercase mb-1">Framework Code</label>
+                  <div className="w-full p-2.5 bg-grc-800/60 border border-grc-700 rounded-xl text-grc-400 font-mono">Auto-generated by server</div>
                 </div>
+
+              <div className="text-xs">
+                <label className="block font-semibold text-grc-300 uppercase mb-1">Parser Profile</label>
+                <select value={parser} onChange={(e) => setParser(e.target.value as typeof parser)} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white">
+                  <option value="auto">Auto Detect</option>
+                  <option value="ccop">CCoP</option>
+                  <option value="iso">ISO</option>
+                  <option value="generic">Generic</option>
+                </select>
+              </div>
                 <div>
                   <label className="block font-semibold text-grc-300 uppercase mb-1">Version</label>
                   <input
@@ -460,69 +531,101 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
                 <thead className="bg-grc-800/90 sticky top-0 z-10 border-b border-grc-700 text-grc-300 font-semibold uppercase text-[10px]">
                   <tr>
                     <th className="p-3 w-28">Clause #</th>
-                    <th className="p-3 w-56">Title</th>
                     <th className="p-3">Requirement Description</th>
                     <th className="p-3 w-36">Category</th>
                     <th className="p-3 w-16 text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-grc-800">
-                  {filteredClauses.map((clause, index) => {
-                    const isMissingNum = !clause.clause_number?.trim();
-                    const isMissingTitle = !clause.title?.trim();
+                  {clauseSections.map((section) => {
+                    const isExpanded = section.clauses.length === 1 || expandedSections[section.key] !== false;
 
                     return (
-                      <tr key={index} className="hover:bg-grc-800/40 transition-colors">
-                        <td className="p-2.5 align-top">
-                          <input
-                            type="text"
-                            value={clause.clause_number}
-                            onChange={(e) => handleUpdateClause(index, 'clause_number', e.target.value)}
-                            placeholder="Req #"
-                            className={`w-full p-1.5 rounded-lg font-mono text-xs text-white bg-grc-800 border ${
-                              isMissingNum ? 'border-rose-500/80 bg-rose-950/20' : 'border-grc-700'
-                            }`}
-                          />
-                        </td>
-                        <td className="p-2.5 align-top">
-                          <input
-                            type="text"
-                            value={clause.title}
-                            onChange={(e) => handleUpdateClause(index, 'title', e.target.value)}
-                            placeholder="Clause Title"
-                            className={`w-full p-1.5 rounded-lg text-xs text-white bg-grc-800 border ${
-                              isMissingTitle ? 'border-amber-500/80 bg-amber-950/20' : 'border-grc-700'
-                            }`}
-                          />
-                        </td>
-                        <td className="p-2.5 align-top">
-                          <textarea
-                            rows={2}
-                            value={clause.description}
-                            onChange={(e) => handleUpdateClause(index, 'description', e.target.value)}
-                            placeholder="Requirement specification text..."
-                            className="w-full p-1.5 rounded-lg text-xs text-grc-200 bg-grc-800 border border-grc-700 resize-y"
-                          />
-                        </td>
-                        <td className="p-2.5 align-top">
-                          <input
-                            type="text"
-                            value={clause.category || ''}
-                            onChange={(e) => handleUpdateClause(index, 'category', e.target.value)}
-                            placeholder="Category"
-                            className="w-full p-1.5 rounded-lg text-xs text-grc-300 bg-grc-800 border border-grc-700"
-                          />
-                        </td>
-                        <td className="p-2.5 align-top text-center">
-                          <button
-                            onClick={() => handleDeleteClause(index)}
-                            className="p-1.5 rounded-lg bg-grc-800 hover:bg-rose-600/30 text-rose-300 border border-grc-700 hover:border-rose-500/40 transition-colors"
-                            title="Discard clause"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
+                      <React.Fragment key={section.key}>
+                        <tr className="bg-brand-950/20 border-y border-brand-900/50">
+                          <td colSpan={4} className="p-2.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleSection(section.key)}
+                              className="flex w-full items-center gap-2 text-left"
+                            >
+                              {isExpanded ? <ChevronDown className="w-4 h-4 text-brand-400" /> : <ChevronRight className="w-4 h-4 text-brand-400" />}
+                              <span className="font-mono font-bold text-brand-300">{section.number}</span>
+                              <span className="font-semibold text-white">{section.title}</span>
+                              <span className="ml-auto text-[10px] text-grc-400">{section.clauses.length} clause{section.clauses.length === 1 ? '' : 's'}</span>
+                            </button>
+                          </td>
+                        </tr>
+                        {isExpanded && section.clauses.map(({ clause, index }) => {
+                          const isMissingNum = !clause.clause_number?.trim();
+                          return (
+                            <tr key={`${section.key}-${index}`} className="hover:bg-grc-800/40 transition-colors">
+                              <td className="p-2.5 align-top">
+                                <input
+                                  type="text"
+                                  value={clause.clause_number}
+                                  onChange={(e) => handleUpdateClause(index, 'clause_number', e.target.value)}
+                                  placeholder="Req #"
+                                  className={`w-full p-1.5 rounded-lg font-mono text-xs text-white bg-grc-800 border ${
+                                    isMissingNum ? 'border-rose-500/80 bg-rose-950/20' : 'border-grc-700'
+                                  }`}
+                                />
+                              </td>
+                              <td className="p-2.5 align-top">
+                                {editingDescriptions[index] ? (
+                                  <div className="space-y-1.5">
+                                    <textarea
+                                      rows={5}
+                                      value={clause.description}
+                                      onChange={(e) => handleUpdateClause(index, 'description', e.target.value)}
+                                      placeholder="Requirement specification text..."
+                                      className="w-full min-h-28 p-2 rounded-lg text-xs leading-relaxed text-grc-200 bg-grc-800 border border-grc-700 resize-y"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingDescriptions(prev => ({ ...prev, [index]: false }))}
+                                      className="text-[10px] text-brand-300 hover:text-brand-200 font-semibold"
+                                    >
+                                      Done editing
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    <div className="max-h-28 overflow-y-auto rounded-lg bg-grc-800 border border-grc-700 p-2 text-xs leading-relaxed text-grc-200 whitespace-pre-wrap">
+                                      {formatRequirementText(clause.description || 'No description provided')}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingDescriptions(prev => ({ ...prev, [index]: true }))}
+                                      className="text-[10px] text-brand-300 hover:text-brand-200 font-semibold flex items-center gap-1"
+                                    >
+                                      <Edit className="w-3 h-3" /> Edit description
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="p-2.5 align-top">
+                                <input
+                                  type="text"
+                                  value={clause.category || ''}
+                                  onChange={(e) => handleUpdateClause(index, 'category', e.target.value)}
+                                  placeholder="Category"
+                                  className="w-full p-1.5 rounded-lg text-xs text-grc-300 bg-grc-800 border border-grc-700"
+                                />
+                              </td>
+                              <td className="p-2.5 align-top text-center">
+                                <button
+                                  onClick={() => handleDeleteClause(index)}
+                                  className="p-1.5 rounded-lg bg-grc-800 hover:bg-rose-600/30 text-rose-300 border border-grc-700 hover:border-rose-500/40 transition-colors"
+                                  title="Discard clause"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

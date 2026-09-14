@@ -49,10 +49,9 @@ RS.MA-01: Incident management procedures are documented and tested annually.`);
     try {
       setIsSaving(true);
       await api.createFramework({
-        code: frameworkCode,
         name: frameworkName,
         version: version || '1.0',
-        description: `Imported via AI Framework Ingestion Assistant. Extracted ${extractedClauses.length} clauses.`,
+        description: `Imported via Framework Ingestion. Extracted ${extractedClauses.length} clauses.`,
         status: 'in_assessment',
         clauses: extractedClauses
       });
@@ -69,8 +68,8 @@ RS.MA-01: Incident management procedures are documented and tested annually.`);
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="AI Framework Ingestion Assistant"
-      subtitle="Extract and structure compliance requirements from standard text or PDF documents"
+      title="Framework Ingestion"
+      subtitle="Structure compliance requirements from standard text or PDF documents"
       maxWidth="4xl"
       footer={
         <div className="flex items-center justify-between w-full">

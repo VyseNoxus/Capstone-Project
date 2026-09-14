@@ -51,8 +51,8 @@ export class RiskService {
     let scoredRisksCount = 0;
 
     for (const row of risksWithAssessments.rows) {
-      const l = row.current_likelihood || 3;
-      const i = row.current_impact || 3;
+      const l = Math.max(1, Math.min(5, Math.round(Number(row.current_likelihood) || 3)));
+      const i = Math.max(1, Math.min(5, Math.round(Number(row.current_impact) || 3)));
       const key = `${l}-${i}`;
 
       const cell = gridMap.get(key);
@@ -231,7 +231,7 @@ export class RiskService {
   }
 
   static async createRisk(data: {
-    risk_code: string;
+    risk_code?: string;
     risk_name: string;
     system_name: string;
     gar_number: string;
@@ -265,6 +265,19 @@ export class RiskService {
       const matrixRes = await client.query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices WHERE is_active = true LIMIT 1');
       const matrix = matrixRes.rows[0] || null;
 
+      const year = new Date().getFullYear();
+      const sequenceKey = `risk:${year}`;
+      const sequenceRes = await client.query<{ next_value: string }>(`
+        INSERT INTO grc_number_sequences (sequence_key, next_value)
+        VALUES ($1, 2)
+        ON CONFLICT (sequence_key) DO UPDATE SET
+          next_value = grc_number_sequences.next_value + 1,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING next_value
+      `, [sequenceKey]);
+      const sequenceNumber = Number(sequenceRes.rows[0].next_value) - 1;
+      const riskCode = `RSK-${year}-${String(sequenceNumber).padStart(3, '0')}`;
+
       // 2. Create Risk
       const riskInsert = await client.query<Risk>(`
         INSERT INTO risks (
@@ -273,7 +286,7 @@ export class RiskService {
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING *
       `, [
-        data.risk_code,
+        riskCode,
         data.risk_name,
         data.system_name,
         data.gar_number,

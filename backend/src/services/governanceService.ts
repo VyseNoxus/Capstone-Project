@@ -211,7 +211,7 @@ export class GovernanceService {
       data.start_date,
       data.target_completion_date,
       data.status || 'planned',
-      data.progress || 0,
+      0,
       data.executive_summary || null,
       user?.userId || null
     ]);
@@ -254,7 +254,7 @@ export class GovernanceService {
         target_completion_date = COALESCE($8, target_completion_date),
         actual_completion_date = COALESCE($9, actual_completion_date),
         status = COALESCE($10, status),
-        progress = COALESCE($11, progress),
+        progress = progress,
         executive_summary = COALESCE($12, executive_summary),
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $13
@@ -270,7 +270,7 @@ export class GovernanceService {
       updates.target_completion_date,
       updates.actual_completion_date,
       updates.status,
-      updates.progress,
+      undefined,
       updates.executive_summary,
       id
     ]);
@@ -302,21 +302,22 @@ export class GovernanceService {
       throw err;
     }
 
-    // Auto-generate finding_code if not provided: [AUDIT_CODE]-FND-[NNN]
-    let findingCode = data.finding_code?.trim() || '';
-    if (!findingCode) {
-      // Get audit code for prefix
-      const auditRes = await query<{ audit_code: string }>('SELECT audit_code FROM audits WHERE id = $1', [auditId]);
-      const auditCode = auditRes.rows[0]?.audit_code || 'AUD';
-
-      // Count existing findings for this audit to determine next sequence number
-      const countRes = await query<{ count: string }>(
-        'SELECT COUNT(*) as count FROM audit_findings WHERE audit_id = $1',
-        [auditId]
-      );
-      const nextSeq = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
-      findingCode = `${auditCode}-FND-${String(nextSeq).padStart(3, '0')}`;
+    const auditRes = await query<{ audit_code: string }>('SELECT audit_code FROM audits WHERE id = $1', [auditId]);
+    if (auditRes.rows.length === 0) {
+      const err: any = new Error('Audit not found');
+      err.statusCode = 404;
+      throw err;
     }
+    const auditCode = auditRes.rows[0].audit_code || 'AUD';
+    const sequenceRes = await query<{ next_value: string }>(`
+      INSERT INTO grc_number_sequences (sequence_key, next_value)
+      VALUES ($1, 2)
+      ON CONFLICT (sequence_key) DO UPDATE SET
+        next_value = grc_number_sequences.next_value + 1,
+        updated_at = CURRENT_TIMESTAMP
+      RETURNING next_value
+    `, [`finding:${auditId}`]);
+    const findingCode = `${auditCode}-FND-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
 
     const res = await query<AuditFinding>(`
       INSERT INTO audit_findings (
@@ -643,9 +644,15 @@ export class GovernanceService {
       // Auto-assign document number if not supplied
       let docNumber = data.document_number?.trim();
       if (!docNumber) {
-        const countRes = await client.query('SELECT COUNT(*) FROM policy_drafts');
-        const count = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
-        docNumber = `POL-CYBER-${count.toString().padStart(3, '0')}`;
+        const sequenceRes = await client.query<{ next_value: string }>(`
+          INSERT INTO grc_number_sequences (sequence_key, next_value)
+          VALUES ('document:POL:CYBER', 2)
+          ON CONFLICT (sequence_key) DO UPDATE SET
+            next_value = grc_number_sequences.next_value + 1,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING next_value
+        `);
+        docNumber = `POL-CYBER-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
       }
 
       const effectiveDate = data.effective_date || new Date().toISOString().split('T')[0];

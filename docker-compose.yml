@@ -2,7 +2,7 @@ services:
   # PostgreSQL Database
   database:
     image: postgres:16-alpine
-    container_name: grc_postgres
+    container_name: grc_postgres_vsc
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-grc_platform}
@@ -24,7 +24,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: grc_backend
+    container_name: grc_backend_vsc
     restart: unless-stopped
     depends_on:
       database:
@@ -57,7 +57,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: grc_frontend
+    container_name: grc_frontend_vsc
     restart: unless-stopped
     depends_on:
       - backend

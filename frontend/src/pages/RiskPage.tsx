@@ -37,6 +37,8 @@ export const RiskPage: React.FC = () => {
   const [deviations, setDeviations] = useState<RiskDeviation[]>([]);
   const [activeMatrix, setActiveMatrix] = useState<RiskScoringMatrix | null>(null);
   const [factors, setFactors] = useState<RiskScoringFactor[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedCell, setSelectedCell] = useState<{ likelihood: number; impact: number } | null>(null);
   const [selectedRisk, setSelectedRisk] = useState<Risk | null>(null);
@@ -48,7 +50,7 @@ export const RiskPage: React.FC = () => {
 
   // New Risk Form
   const [riskForm, setRiskForm] = useState<any>({
-    risk_code: 'RSK-2026-004',
+    risk_code: '',
     risk_name: '',
     system_name: '',
     gar_number: 'GAR-2026-0910',
@@ -110,6 +112,8 @@ export const RiskPage: React.FC = () => {
 
   const loadRiskData = async () => {
     try {
+      setIsLoading(true);
+      setLoadError(null);
       const [dashRes, risksRes, matrixRes, devRes, factorsRes] = await Promise.all([
         api.getRiskDashboard(),
         api.getRisks(),
@@ -124,6 +128,9 @@ export const RiskPage: React.FC = () => {
       setFactors(factorsRes.factors || []);
     } catch (err) {
       console.error('Failed to load risk data:', err);
+      setLoadError('Risk data could not be loaded. Check the API connection and retry.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -370,7 +377,7 @@ export const RiskPage: React.FC = () => {
 
   // Filter risks if cell selected on heatmap
   const filteredRisks = selectedCell
-    ? risks.filter(r => r.assessment?.current_likelihood === selectedCell.likelihood && r.assessment?.current_impact === selectedCell.impact)
+    ? risks.filter(r => Math.round(Number(r.assessment?.current_likelihood)) === selectedCell.likelihood && Math.round(Number(r.assessment?.current_impact)) === selectedCell.impact)
     : risks;
 
   const riskColumns: Column<Risk>[] = [
@@ -532,7 +539,17 @@ export const RiskPage: React.FC = () => {
       </div>
 
       {/* 1. Risk Dashboard */}
-      {activeTab === 'dashboard' && dashboardData && (
+      {isLoading && (
+        <div className="p-8 rounded-2xl theme-bg-card theme-border border text-sm theme-text-secondary">Loading risk management data...</div>
+      )}
+      {loadError && !isLoading && (
+        <div className="p-5 rounded-2xl bg-rose-950/40 border border-rose-800/60 text-rose-300 text-sm flex items-center justify-between gap-4">
+          <span>{loadError}</span>
+          <button onClick={loadRiskData} className="px-3 py-1.5 rounded-lg bg-rose-900/50 border border-rose-700 text-xs font-semibold">Retry</button>
+        </div>
+      )}
+
+      {activeTab === 'dashboard' && dashboardData && !loadError && (
         <div className="space-y-8">
           {/* Top KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -692,13 +709,7 @@ export const RiskPage: React.FC = () => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Risk ID</label>
-              <input
-                type="text"
-                required
-                value={riskForm.risk_code}
-                onChange={(e) => setRiskForm({ ...riskForm, risk_code: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
-              />
+              <div className="w-full p-2.5 bg-grc-800/60 border border-grc-700 rounded-xl text-grc-400 font-mono">Auto-generated</div>
             </div>
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">GAR Ref #</label>
