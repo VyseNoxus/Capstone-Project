@@ -16,6 +16,16 @@ abstract class StructuredFrameworkParser implements FrameworkParser {
   protected abstract readonly clausePattern: RegExp;
   protected abstract readonly category: string;
 
+  protected normalizeDescription(description: string): string {
+    return description
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[a-z]\)|[•●]))\s*/gi, '\n$1 ')
+      .replace(/\s+(\d+\))\s*/g, '\n    $1 ')
+      .replace(/((?:^|\n)\s*(?:[a-z]|\d+)\)\s*)([a-z])\s+(?=[a-z]{2,}\b)/gim, '$1$2')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
   protected isPlausibleClause(clauseNumber: string, title: string): boolean {
     return title.length >= 5 && !/^\d+(?:\.\d+)*$/.test(title) && !/^page\b/i.test(title);
   }
@@ -27,7 +37,7 @@ abstract class StructuredFrameworkParser implements FrameworkParser {
 
     const flush = () => {
       if (!current) return;
-      const description = current.description.trim();
+      const description = this.normalizeDescription(current.description);
       if (this.isPlausibleClause(current.clause_number, current.title) && description.length >= 20) {
         const existing = clauses.find(clause => clause.clause_number.toLowerCase() === current!.clause_number.toLowerCase());
         if (!existing) {

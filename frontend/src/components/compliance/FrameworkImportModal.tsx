@@ -44,8 +44,11 @@ const getSectionNumber = (clauseNumber: string): string => {
 };
 
 const formatRequirementText = (text: string): string => text
-  .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[•●]))\s*/gi, '\n$1 ')
-  .replace(/\s{2,}/g, ' ')
+  .replace(/[ \t]{2,}/g, ' ')
+  .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[a-z]\)|[•●]))\s*/gi, '\n$1 ')
+  .replace(/\s+(\d+\))\s*/g, '\n    $1 ')
+  .replace(/((?:^|\n)\s*(?:[a-z]|\d+)\)\s*)([a-z])\s+(?=[a-z]{2,}\b)/gim, '$1$2')
+  .replace(/\n{3,}/g, '\n\n')
   .trim();
 
 interface FrameworkImportModalProps {

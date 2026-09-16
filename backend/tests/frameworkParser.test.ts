@@ -46,6 +46,23 @@ describe('Framework parser profiles', () => {
     expect(clauses[0].description).toContain('5.32');
   });
 
+  test('ISO parser preserves cross-references and joins split letters after list markers', () => {
+    const clauses = new ISOParser().parse(`5.2 Information security roles and responsibilities\nResponsibilities should be allocated in accordance with the information security policy (see 5.1).\na) p rotection of information and other associated assets;\nb) c arrying out specific information security processes;`);
+    expect(clauses).toHaveLength(1);
+    expect(clauses[0].description).toContain('(see 5.1).');
+    expect(clauses[0].description).toContain('a) protection');
+    expect(clauses[0].description).toContain('b) carrying');
+  });
+
+  test('ISO parser indents second-level numbered list items', () => {
+    const clauses = new ISOParser().parse(`7.12 Cabling security\nThe following guidelines should be considered:\nc) for sensitive systems, further controls include: 1) installation of armoured conduit; 2) use of electromagnetic shielding; 3) periodic technical sweeps;`);
+    expect(clauses).toHaveLength(1);
+    expect(clauses[0].description).toContain('c) for sensitive systems');
+    expect(clauses[0].description).toContain('\n    1) installation');
+    expect(clauses[0].description).toContain('\n    2) use');
+    expect(clauses[0].description).toContain('\n    3) periodic');
+  });
+
   test('auto detection can be overridden', () => {
     expect(selectFrameworkParser('iso', 'CCoP text')).toBeInstanceOf(ISOParser);
     expect(selectFrameworkParser('ccop', 'ISO text')).toBeInstanceOf(CCOPParser);

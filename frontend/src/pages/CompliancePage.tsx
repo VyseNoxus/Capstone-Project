@@ -32,6 +32,14 @@ import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
+const formatRequirementText = (text: string): string => text
+  .replace(/[ \t]{2,}/g, ' ')
+  .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[a-z]\)|[•●]))\s*/gi, '\n$1 ')
+  .replace(/\s+(\d+\))\s*/g, '\n    $1 ')
+  .replace(/((?:^|\n)\s*(?:[a-z]|\d+)\)\s*)([a-z])\s+(?=[a-z]{2,}\b)/gim, '$1$2')
+  .replace(/\n{3,}/g, '\n\n')
+  .trim();
+
 export const CompliancePage: React.FC = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'library'>('dashboard');
@@ -842,7 +850,7 @@ export const CompliancePage: React.FC = () => {
               </div>
               <h4 className="font-bold text-sm text-white">{selectedRequirement.title}</h4>
               <div className="max-h-72 overflow-y-auto rounded-lg bg-grc-900/70 border border-grc-800 p-3 text-xs text-grc-300 leading-relaxed whitespace-pre-wrap">
-                {selectedRequirement.description}
+                {formatRequirementText(selectedRequirement.description || 'No requirement description available.')}
               </div>
             </div>
 
