@@ -10,12 +10,17 @@ import {
   RequirementDocumentLink,
   Evidence,
   ComplianceGap,
-  ComplianceStatus
+  ComplianceStatus,
+  FrameworkLifecycleStatus,
+  FrameworkSourceType
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
 import { selectFrameworkParser } from './frameworkParserService';
 
 export class ComplianceService {
+  private static readonly frameworkSourceTypes: FrameworkSourceType[] = ['builtin', 'organisation', 'imported'];
+  private static readonly lifecycleStatuses: FrameworkLifecycleStatus[] = ['draft', 'active', 'superseded', 'archived'];
+
   // =========================================================================
   // 1. COMPLIANCE DASHBOARD
   // =========================================================================
@@ -234,6 +239,18 @@ export class ComplianceService {
         category: row.category,
         authority_body: row.authority_body,
         status: row.status,
+        source_type: row.source_type,
+        is_verified: row.is_verified,
+        lifecycle_status: row.lifecycle_status,
+        applicability_status: row.applicability_status,
+        publication_date: row.publication_date,
+        effective_date: row.effective_date,
+        source_url: row.source_url,
+        jurisdiction: row.jurisdiction,
+        framework_type: row.framework_type,
+        supersedes_framework_id: row.supersedes_framework_id,
+        verified_by: row.verified_by,
+        verified_at: row.verified_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
         stats: {
@@ -292,6 +309,45 @@ export class ComplianceService {
     };
   }
 
+  static async getFrameworkHierarchy(id: string): Promise<{ framework_id: string; sections: Array<{ section_reference: string; section_title: string | null; requirement_count: number; requirements: FrameworkRequirement[] }> }> {
+    const framework = await query<Framework>('SELECT id FROM frameworks WHERE id = $1', [id]);
+    if (framework.rows.length === 0) {
+      const err: any = new Error('Framework not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const result = await query<FrameworkRequirement>(`
+      SELECT id, framework_id, clause_number, title, section_reference, section_title,
+             requirement_level, parent_requirement_id, sort_order
+      FROM framework_requirements
+      WHERE framework_id = $1
+      ORDER BY section_reference NULLS LAST, sort_order, clause_number
+    `, [id]);
+    const sections = new Map<string, { section_reference: string; section_title: string | null; requirement_count: number; requirements: FrameworkRequirement[] }>();
+    result.rows.forEach((requirement) => {
+      const reference = requirement.section_reference || requirement.clause_number.split(/[.-]/).slice(0, 2).join('.') || 'Other';
+      const section = sections.get(reference) || { section_reference: reference, section_title: requirement.section_title || null, requirement_count: 0, requirements: [] };
+      section.requirement_count += 1;
+      section.requirements.push(requirement);
+      sections.set(reference, section);
+    });
+    return { framework_id: id, sections: [...sections.values()] };
+  }
+
+  static async searchFrameworks(search: string): Promise<Array<{ framework_id: string; framework_code: string; framework_name: string; requirement_id?: string; clause_number?: string; title?: string; section_reference?: string; section_title?: string }>> {
+    const term = `%${search}%`;
+    const result = await query(`
+      SELECT f.id AS framework_id, f.code AS framework_code, f.name AS framework_name,
+             fr.id AS requirement_id, fr.clause_number, fr.title, fr.section_reference, fr.section_title
+      FROM frameworks f
+      LEFT JOIN framework_requirements fr ON fr.framework_id = f.id
+      WHERE f.name ILIKE $1 OR f.code ILIKE $1 OR fr.clause_number ILIKE $1 OR fr.title ILIKE $1 OR fr.description ILIKE $1
+      ORDER BY f.name, fr.sort_order, fr.clause_number
+      LIMIT 100
+    `, [term]);
+    return result.rows;
+  }
+
   static async createFramework(data: Partial<Framework>, clauses?: Partial<FrameworkRequirement>[], user?: any, ip?: string): Promise<Framework> {
     return await withTransaction(async (client) => {
       if (!data.name?.trim()) {
@@ -328,8 +384,8 @@ export class ComplianceService {
       const frameworkCode = `FRM-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(4, '0')}`;
 
       const fwInsert = await client.query<Framework>(`
-        INSERT INTO frameworks (code, name, version, description, category, authority_body, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO frameworks (code, name, version, description, category, authority_body, status, source_type, is_verified, lifecycle_status, applicability_status, publication_date, effective_date, source_url, jurisdiction, framework_type, supersedes_framework_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
         RETURNING *
       `, [
         frameworkCode,
@@ -338,7 +394,17 @@ export class ComplianceService {
         data.description || null,
         data.category || 'Cybersecurity Standard',
         data.authority_body || null,
-        data.status || 'not_started'
+        data.status || 'not_started',
+        'imported',
+        false,
+        'draft',
+        data.applicability_status || 'applicable',
+        data.publication_date || null,
+        data.effective_date || null,
+        data.source_url || null,
+        data.jurisdiction || null,
+        data.framework_type || null,
+        data.supersedes_framework_id || null
       ]);
 
       const framework = fwInsert.rows[0];
@@ -354,8 +420,8 @@ export class ComplianceService {
           }
 
           const reqInsert = await client.query<FrameworkRequirement>(`
-            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
             RETURNING id
           `, [
             framework.id,
@@ -364,7 +430,16 @@ export class ComplianceService {
             clause.description || clause.title,
             clause.category || null,
             clause.subcategory || null,
-            sortOrder++
+            sortOrder++,
+            clause.parent_requirement_id || null,
+            clause.section_reference || null,
+            clause.section_title || null,
+            clause.requirement_level || null,
+            clause.requirement_type || null,
+            clause.source_page || null,
+            clause.source_section || null,
+            clause.source_file_name || null,
+            clause.parser_used || null
           ]);
 
           const reqId = reqInsert.rows[0].id;
@@ -840,6 +915,84 @@ export class ComplianceService {
     return updated;
   }
 
+  static async verifyFramework(id: string, user?: any, ip?: string): Promise<Framework> {
+    const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Framework not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+    if (current.source_type === 'builtin') {
+      const err: any = new Error('Built-in frameworks are already platform-maintained and cannot be promoted.');
+      err.statusCode = 422;
+      throw err;
+    }
+    if (current.lifecycle_status === 'archived' || current.lifecycle_status === 'superseded') {
+      const err: any = new Error('Archived or superseded frameworks cannot be promoted.');
+      err.statusCode = 422;
+      throw err;
+    }
+    const result = await query<Framework>(`
+      UPDATE frameworks
+      SET source_type = 'organisation', is_verified = TRUE, lifecycle_status = 'active',
+          verified_by = $1, verified_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+      RETURNING *
+    `, [user?.userId || null, id]);
+    const verified = result.rows[0];
+    await logAuditTrail({
+      userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system',
+      action: 'VERIFY_AND_PROMOTE_FRAMEWORK', module: 'compliance', recordId: id,
+      recordName: `${verified.code} - ${verified.name}`, previousValue: current, newValue: verified, ipAddress: ip
+    });
+    return verified;
+  }
+
+  static async updateFrameworkLifecycle(id: string, lifecycleStatus: FrameworkLifecycleStatus, supersedesFrameworkId?: string, user?: any, ip?: string): Promise<Framework> {
+    if (!this.lifecycleStatuses.includes(lifecycleStatus)) {
+      const err: any = new Error('Invalid framework lifecycle status.');
+      err.statusCode = 422;
+      throw err;
+    }
+    const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
+    if (currentRes.rows.length === 0) {
+      const err: any = new Error('Framework not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    const current = currentRes.rows[0];
+    if (lifecycleStatus === 'superseded' && !supersedesFrameworkId) {
+      const err: any = new Error('A superseding framework is required when marking a framework as superseded.');
+      err.statusCode = 422;
+      throw err;
+    }
+    if (supersedesFrameworkId) {
+      if (supersedesFrameworkId === id) {
+        const err: any = new Error('A framework cannot supersede itself.');
+        err.statusCode = 422;
+        throw err;
+      }
+      const successor = await query('SELECT id FROM frameworks WHERE id = $1', [supersedesFrameworkId]);
+      if (successor.rows.length === 0) {
+        const err: any = new Error('Superseding framework not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+    }
+    const result = await query<Framework>(`
+      UPDATE frameworks SET lifecycle_status = $1, supersedes_framework_id = $2, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $3 RETURNING *
+    `, [lifecycleStatus, supersedesFrameworkId || null, id]);
+    const updated = result.rows[0];
+    await logAuditTrail({
+      userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system',
+      action: `FRAMEWORK_${lifecycleStatus.toUpperCase()}`, module: 'compliance', recordId: id,
+      recordName: `${updated.code} - ${updated.name}`, previousValue: current, newValue: updated, ipAddress: ip
+    });
+    return updated;
+  }
+
   static async deleteFramework(id: string, user?: any, ip?: string): Promise<void> {
     const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
@@ -848,6 +1001,28 @@ export class ComplianceService {
       throw err;
     }
     const current = currentRes.rows[0];
+
+    if (current.source_type !== 'imported' || current.lifecycle_status !== 'draft' || current.is_verified) {
+      const err: any = new Error('Only unverified imported draft frameworks can be permanently deleted. Archive or supersede maintained frameworks instead.');
+      err.statusCode = 422;
+      throw err;
+    }
+    const dependentRes = await query(`
+      SELECT COUNT(*)::int AS count
+      FROM framework_requirements fr
+      LEFT JOIN compliance_assessments ca ON ca.requirement_id = fr.id AND ca.compliance_status <> 'not_assessed'
+      LEFT JOIN requirement_document_links rdl ON rdl.requirement_id = fr.id
+      LEFT JOIN evidence e ON e.requirement_id = fr.id
+      LEFT JOIN compliance_gaps cg ON cg.requirement_id = fr.id
+      LEFT JOIN compliance_assessment_history cah ON cah.requirement_id = fr.id
+      WHERE fr.framework_id = $1
+        AND (ca.id IS NOT NULL OR rdl.id IS NOT NULL OR e.id IS NOT NULL OR cg.id IS NOT NULL OR cah.id IS NOT NULL)
+    `, [id]);
+    if (Number(dependentRes.rows[0].count) > 0) {
+      const err: any = new Error('This draft framework has assessments, mappings, evidence, gaps, or history and cannot be permanently deleted.');
+      err.statusCode = 422;
+      throw err;
+    }
 
     await query('DELETE FROM frameworks WHERE id = $1', [id]);
 
@@ -877,6 +1052,14 @@ export class ComplianceService {
       description: string;
       category?: string;
       subcategory?: string;
+      section_reference?: string;
+      section_title?: string;
+      requirement_level?: number;
+      requirement_type?: string;
+      source_page?: number;
+      source_section?: string;
+      source_file_name?: string;
+      parser_used?: string;
     }>;
     warnings: string[];
   }> {
@@ -888,6 +1071,14 @@ export class ComplianceService {
       description: string;
       category?: string;
       subcategory?: string;
+      section_reference?: string;
+      section_title?: string;
+      requirement_level?: number;
+      requirement_type?: string;
+      source_page?: number;
+      source_section?: string;
+      source_file_name?: string;
+      parser_used?: string;
     }> = [];
     const warnings: string[] = [];
 
@@ -987,7 +1178,12 @@ export class ComplianceService {
       }
 
       warnings.push('PDF clause extraction is deterministic and requires human review before saving.');
-      clauses = selectFrameworkParser(parserChoice, text).parse(text);
+      const parser = selectFrameworkParser(parserChoice, text);
+      clauses = parser.parse(text).map(clause => ({
+        ...clause,
+        source_file_name: originalName,
+        parser_used: parser.name
+      }));
 
       if (clauses.length === 0) {
         warnings.push('No structurally consistent clauses were found. Review the source or choose a different parser profile.');
@@ -1018,6 +1214,12 @@ export class ComplianceService {
         }
       }
     }
+
+    clauses = clauses.map(clause => ({
+      ...clause,
+      source_file_name: clause.source_file_name || originalName,
+      parser_used: clause.parser_used || (parserChoice === 'auto' ? 'generic' : parserChoice)
+    }));
 
     // Validation & Warnings
     const seenClauses = new Set<string>();

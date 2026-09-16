@@ -391,6 +391,10 @@ export type ComplianceStatus =
   | 'not_applicable'
   | 'not_assessed';
 
+export type FrameworkSourceType = 'builtin' | 'organisation' | 'imported';
+export type FrameworkLifecycleStatus = 'draft' | 'active' | 'superseded' | 'archived';
+export type FrameworkApplicabilityStatus = 'applicable' | 'partially_applicable' | 'reference_only' | 'not_applicable';
+
 export interface Framework {
   id: string;
   code: string;
@@ -400,6 +404,18 @@ export interface Framework {
   category?: string;
   authority_body?: string;
   status: 'not_started' | 'in_assessment' | 'completed';
+  source_type: FrameworkSourceType;
+  is_verified: boolean;
+  lifecycle_status: FrameworkLifecycleStatus;
+  applicability_status: FrameworkApplicabilityStatus;
+  publication_date?: string;
+  effective_date?: string;
+  source_url?: string;
+  jurisdiction?: string;
+  framework_type?: 'regulatory' | 'standard' | 'guidance' | 'control_framework' | 'internal' | 'contractual' | 'other';
+  supersedes_framework_id?: string;
+  verified_by?: string;
+  verified_at?: string;
   created_at: string;
   updated_at: string;
   stats?: {
@@ -423,6 +439,15 @@ export interface FrameworkRequirement {
   description: string;
   category?: string;
   subcategory?: string;
+  parent_requirement_id?: string;
+  section_reference?: string;
+  section_title?: string;
+  requirement_level?: number;
+  requirement_type?: string;
+  source_page?: number;
+  source_section?: string;
+  source_file_name?: string;
+  parser_used?: string;
   sort_order: number;
   created_at: string;
   updated_at: string;

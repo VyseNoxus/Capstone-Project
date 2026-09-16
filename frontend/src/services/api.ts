@@ -223,8 +223,12 @@ export const api = {
   getComplianceDashboard: () => request<any>('/compliance/dashboard-metrics'),
   getFrameworks: () => request<{ frameworks: any[] }>('/compliance/frameworks'),
   getFramework: (id: string) => request<any>(`/compliance/frameworks/${id}`),
+  getFrameworkHierarchy: (id: string) => request<any>(`/compliance/frameworks/${id}/hierarchy`),
+  searchFrameworks: (query: string) => request<{ results: any[] }>(`/compliance/frameworks/search?q=${encodeURIComponent(query)}`),
   createFramework: (data: any) => request<any>('/compliance/frameworks', { method: 'POST', body: JSON.stringify(data) }),
   updateFramework: (id: string, data: any) => request<any>(`/compliance/frameworks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  verifyFramework: (id: string) => request<any>(`/compliance/frameworks/${id}/verify`, { method: 'POST' }),
+  updateFrameworkLifecycle: (id: string, data: { lifecycle_status: string; supersedes_framework_id?: string }) => request<any>(`/compliance/frameworks/${id}/lifecycle`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteFramework: (id: string) => request<any>(`/compliance/frameworks/${id}`, { method: 'DELETE' }),
   importFrameworkCsv: (data: { code: string; name: string; version?: string; csv_content: string }) => request<any>('/compliance/frameworks/import-csv', {
     method: 'POST',

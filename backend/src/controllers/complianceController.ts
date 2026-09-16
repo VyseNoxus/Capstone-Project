@@ -34,6 +34,27 @@ export class ComplianceController {
     }
   }
 
+  static async getFrameworkHierarchy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(await ComplianceService.getFrameworkHierarchy(req.params.id));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async searchFrameworks(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const search = String(req.query.q || '').trim();
+      if (search.length < 2) {
+        res.status(400).json({ error: 'Validation Error', message: 'Search query must contain at least two characters.' });
+        return;
+      }
+      res.json({ results: await ComplianceService.searchFrameworks(search) });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async createFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { name, version, description, category, authority_body, status } = req.body;
@@ -229,6 +250,23 @@ export class ComplianceController {
       const { id } = req.params;
       await ComplianceService.deleteFramework(id, req.user, req.ip);
       res.json({ message: 'Framework deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async verifyFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(await ComplianceService.verifyFramework(req.params.id, req.user, req.ip));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateFrameworkLifecycle(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const framework = await ComplianceService.updateFrameworkLifecycle(req.params.id, req.body.lifecycle_status, req.body.supersedes_framework_id, req.user, req.ip);
+      res.json(framework);
     } catch (err) {
       next(err);
     }

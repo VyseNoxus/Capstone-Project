@@ -314,6 +314,8 @@ export interface RiskDeviation {
 }
 
 export type ComplianceStatus = 'compliant' | 'partially_compliant' | 'non_compliant' | 'not_applicable' | 'not_assessed';
+export type FrameworkSourceType = 'builtin' | 'organisation' | 'imported';
+export type FrameworkLifecycleStatus = 'draft' | 'active' | 'superseded' | 'archived';
 
 export interface Framework {
   id: string;
@@ -324,6 +326,18 @@ export interface Framework {
   category?: string;
   authority_body?: string;
   status: 'not_started' | 'in_assessment' | 'completed';
+  source_type: FrameworkSourceType;
+  is_verified: boolean;
+  lifecycle_status: FrameworkLifecycleStatus;
+  applicability_status: 'applicable' | 'partially_applicable' | 'reference_only' | 'not_applicable';
+  publication_date?: string;
+  effective_date?: string;
+  source_url?: string;
+  jurisdiction?: string;
+  framework_type?: string;
+  supersedes_framework_id?: string;
+  verified_by?: string;
+  verified_at?: string;
   requirements?: FrameworkRequirement[];
   stats?: {
     total_clauses: number;
@@ -348,6 +362,15 @@ export interface FrameworkRequirement {
   description: string;
   category?: string;
   subcategory?: string;
+  parent_requirement_id?: string;
+  section_reference?: string;
+  section_title?: string;
+  requirement_level?: number;
+  requirement_type?: string;
+  source_page?: number;
+  source_section?: string;
+  source_file_name?: string;
+  parser_used?: string;
   sort_order: number;
   assessment?: {
     id?: string;

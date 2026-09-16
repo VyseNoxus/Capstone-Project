@@ -28,6 +28,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
 import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
 import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
+import { FrameworkLibraryBrowser } from '../components/compliance/FrameworkLibraryBrowser';
 import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -148,6 +149,18 @@ export const CompliancePage: React.FC = () => {
       setReqDetailTab('assessment');
     } catch (err) {
       console.error('Failed to load requirement details:', err);
+    }
+  };
+
+  const handleVerifyFramework = async (framework: Framework) => {
+    if (!window.confirm(`Verify and add ${framework.name} to the Organisation Library?`)) return;
+    try {
+      await api.verifyFramework(framework.id);
+      await loadComplianceData();
+      await handleOpenFramework(framework);
+    } catch (err) {
+      console.error('Failed to verify framework:', err);
+      window.alert(err instanceof Error ? err.message : 'Unable to verify framework.');
     }
   };
 
@@ -512,6 +525,8 @@ export const CompliancePage: React.FC = () => {
     return Array.from(sections.values());
   }, [selectedFramework]);
 
+  const legacyFramework = selectedFramework as Framework;
+
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* Header Tabs & Actions */}
@@ -552,13 +567,7 @@ export const CompliancePage: React.FC = () => {
             onClick={() => setIsCsvImportOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700 transition-colors"
           >
-            <Upload className="w-4 h-4 text-emerald-400" /> Import Framework (CSV/XLSX/PDF)
-          </button>
-          <button
-            onClick={() => setIsAiIngestionOpen(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
-          >
-            <FileText className="w-4 h-4 text-amber-300" /> Framework Ingestion
+            <Upload className="w-4 h-4 text-emerald-400" /> Import Custom Framework
           </button>
         </div>
       </div>
@@ -680,7 +689,16 @@ export const CompliancePage: React.FC = () => {
 
       {/* 2. Framework Library & Clause Register */}
       {activeTab === 'library' && (
-        <div className="space-y-6">
+        <>
+        <FrameworkLibraryBrowser
+          frameworks={frameworks}
+          selectedFramework={selectedFramework}
+          onSelectFramework={handleOpenFramework}
+          onSelectRequirement={handleOpenRequirement}
+          onImport={() => setIsCsvImportOpen(true)}
+          onVerify={handleVerifyFramework}
+        />
+        {selectedFramework && false && <div className="space-y-6">
           {!selectedFramework ? (
             <DataTable
               columns={frameworkColumns}
@@ -702,22 +720,22 @@ export const CompliancePage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-grc-500">/</span>
-                    <span className="text-xs font-mono text-grc-300">{selectedFramework.code}</span>
+                    <span className="text-xs font-mono text-grc-300">{legacyFramework.code}</span>
                   </div>
-                  <h3 className="text-xl font-bold text-white">{selectedFramework.name} (v{selectedFramework.version})</h3>
-                  <p className="text-xs text-grc-300 mt-1 max-w-3xl leading-relaxed">{selectedFramework.description}</p>
+                  <h3 className="text-xl font-bold text-white">{legacyFramework.name} (v{legacyFramework.version})</h3>
+                  <p className="text-xs text-grc-300 mt-1 max-w-3xl leading-relaxed">{legacyFramework.description}</p>
                 </div>
 
                 <div className="flex items-center gap-4 bg-grc-950 p-4 rounded-xl border border-grc-800 shrink-0">
                   <div className="text-center">
                     <span className="text-[10px] uppercase font-bold text-grc-400 block">Clauses</span>
-                    <span className="text-lg font-bold text-white font-mono">{selectedFramework.requirements?.length || 0}</span>
+                    <span className="text-lg font-bold text-white font-mono">{legacyFramework.requirements?.length || 0}</span>
                   </div>
                   <div className="h-8 w-px bg-grc-800" />
                   <div className="text-center">
                     <span className="text-[10px] uppercase font-bold text-emerald-400 block">Compliance</span>
                     <span className="text-lg font-bold text-emerald-400 font-mono">
-                      {selectedFramework.stats?.compliance_percentage || 0}%
+                      {legacyFramework.stats?.compliance_percentage || 0}%
                     </span>
                   </div>
                 </div>
@@ -821,7 +839,8 @@ export const CompliancePage: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
+        </div>}
+        </>
       )}
 
       {/* Requirement / Clause Detail Modal (5 Tabs) */}
