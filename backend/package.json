@@ -9,6 +9,8 @@
     "start": "node dist/server.js",
     "db:migrate": "ts-node src/db/migrate.ts",
     "db:seed": "ts-node src/db/seed.ts",
+    "frameworks:build-builtin": "ts-node src/db/buildBuiltinFrameworkManifest.ts",
+    "frameworks:seed-builtin": "ts-node src/db/seedBuiltinFrameworks.ts",
     "db:clean": "ts-node src/db/clean.ts",
     "test": "jest --detectOpenHandles --forceExit"
   },
