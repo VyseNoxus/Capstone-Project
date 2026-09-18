@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ClipboardCheck, 
   Plus, 
@@ -10,7 +10,6 @@ import {
   Clock, 
   History, 
   ChevronRight, 
-  ChevronDown,
   ExternalLink,
   Layers,
   Paperclip,
@@ -28,28 +27,24 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
 import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
 import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
-import { FrameworkLibraryBrowser } from '../components/compliance/FrameworkLibraryBrowser';
 import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
-const formatRequirementText = (text: string): string => text
-  .replace(/[ \t]{2,}/g, ' ')
-  .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[a-z]\)|[•●]))\s*/gi, '\n$1 ')
-  .replace(/\s+(\d+\))\s*/g, '\n    $1 ')
-  .replace(/((?:^|\n)\s*(?:[a-z]|\d+)\)\s*)([a-z])\s+(?=[a-z]{2,}\b)/gim, '$1$2')
-  .replace(/\n{3,}/g, '\n\n')
-  .trim();
+type ComplianceTab = 'dashboard' | 'library';
 
-export const CompliancePage: React.FC = () => {
+interface CompliancePageProps {
+  activeTab: ComplianceTab;
+  onSelectTab: (tab: ComplianceTab) => void;
+}
+
+export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'library'>('dashboard');
 
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [frameworks, setFrameworks] = useState<Framework[]>([]);
   const [selectedFramework, setSelectedFramework] = useState<Framework | null>(null);
   const [selectedRequirement, setSelectedRequirement] = useState<any>(null);
-  const [expandedFrameworkSections, setExpandedFrameworkSections] = useState<Record<string, boolean | string>>({});
   const [reqDetailTab, setReqDetailTab] = useState<'assessment' | 'documents' | 'evidence' | 'gaps' | 'history'>('assessment');
 
   // Documents list for linking
@@ -130,7 +125,7 @@ export const CompliancePage: React.FC = () => {
     try {
       const full = await api.getFramework(fw.id);
       setSelectedFramework(full);
-      setActiveTab('library');
+      onSelectTab('library');
     } catch (err) {
       console.error('Failed to load full framework:', err);
     }
@@ -149,18 +144,6 @@ export const CompliancePage: React.FC = () => {
       setReqDetailTab('assessment');
     } catch (err) {
       console.error('Failed to load requirement details:', err);
-    }
-  };
-
-  const handleVerifyFramework = async (framework: Framework) => {
-    if (!window.confirm(`Verify and add ${framework.name} to the Organisation Library?`)) return;
-    try {
-      await api.verifyFramework(framework.id);
-      await loadComplianceData();
-      await handleOpenFramework(framework);
-    } catch (err) {
-      console.error('Failed to verify framework:', err);
-      window.alert(err instanceof Error ? err.message : 'Unable to verify framework.');
     }
   };
 
@@ -490,72 +473,12 @@ export const CompliancePage: React.FC = () => {
     }
   ];
 
-  const frameworkClauseSections = useMemo(() => {
-    const requirements = selectedFramework?.requirements || [];
-    const sections = new Map<string, { number: string; title: string; requirements: FrameworkRequirement[] }>();
-    const parentTitles = new Map<string, string>();
-    const getSectionNumber = (clauseNumber: string) => {
-      const parts = clauseNumber.trim().split('.');
-      return parts.length >= 2 && parts.every(part => /^\d+$/.test(part))
-        ? parts.slice(0, 2).join('.')
-        : clauseNumber.trim();
-    };
-
-    requirements.forEach(requirement => {
-      const sectionNumber = getSectionNumber(requirement.clause_number);
-      if (requirement.clause_number.trim() === sectionNumber) {
-        parentTitles.set(sectionNumber, requirement.title);
-      }
-    });
-
-    requirements.forEach(requirement => {
-      const sectionNumber = getSectionNumber(requirement.clause_number);
-      const existing = sections.get(sectionNumber);
-      if (existing) {
-        existing.requirements.push(requirement);
-      } else {
-        sections.set(sectionNumber, {
-          number: sectionNumber,
-          title: parentTitles.get(sectionNumber) || requirement.title,
-          requirements: [requirement]
-        });
-      }
-    });
-
-    return Array.from(sections.values());
-  }, [selectedFramework]);
-
-  const legacyFramework = selectedFramework as Framework;
-
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
-      {/* Header Tabs & Actions */}
+      {/* Page actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              setActiveTab('dashboard');
-              setSelectedFramework(null);
-            }}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'dashboard'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Compliance Posture Dashboard
-          </button>
-          <button
-            onClick={() => setActiveTab('library')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'library'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Framework Library ({frameworks.length})
-          </button>
-          {selectedFramework && (
+          {activeTab === 'library' && selectedFramework && (
             <span className="text-xs font-mono text-brand-400 px-2 py-1 rounded bg-brand-500/10 border border-brand-500/20">
               Active: {selectedFramework.code}
             </span>
@@ -567,7 +490,13 @@ export const CompliancePage: React.FC = () => {
             onClick={() => setIsCsvImportOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700 transition-colors"
           >
-            <Upload className="w-4 h-4 text-emerald-400" /> Import Custom Framework
+            <Upload className="w-4 h-4 text-emerald-400" /> Import Framework (CSV/XLSX/PDF)
+          </button>
+          <button
+            onClick={() => setIsAiIngestionOpen(true)}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
+          >
+            <FileText className="w-4 h-4 text-amber-300" /> Framework Ingestion
           </button>
         </div>
       </div>
@@ -617,7 +546,7 @@ export const CompliancePage: React.FC = () => {
                   <p className="text-xs text-grc-400">Calculated deterministically from clause assessment records</p>
                 </div>
                 <button
-                  onClick={() => setActiveTab('library')}
+                  onClick={() => onSelectTab('library')}
                   className="text-xs text-brand-400 hover:text-brand-300 font-semibold flex items-center gap-1"
                 >
                   View Frameworks <ChevronRight className="w-3 h-3" />
@@ -689,16 +618,7 @@ export const CompliancePage: React.FC = () => {
 
       {/* 2. Framework Library & Clause Register */}
       {activeTab === 'library' && (
-        <>
-        <FrameworkLibraryBrowser
-          frameworks={frameworks}
-          selectedFramework={selectedFramework}
-          onSelectFramework={handleOpenFramework}
-          onSelectRequirement={handleOpenRequirement}
-          onImport={() => setIsCsvImportOpen(true)}
-          onVerify={handleVerifyFramework}
-        />
-        {selectedFramework && false && <div className="space-y-6">
+        <div className="space-y-6">
           {!selectedFramework ? (
             <DataTable
               columns={frameworkColumns}
@@ -720,127 +640,38 @@ export const CompliancePage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-grc-500">/</span>
-                    <span className="text-xs font-mono text-grc-300">{legacyFramework.code}</span>
+                    <span className="text-xs font-mono text-grc-300">{selectedFramework.code}</span>
                   </div>
-                  <h3 className="text-xl font-bold text-white">{legacyFramework.name} (v{legacyFramework.version})</h3>
-                  <p className="text-xs text-grc-300 mt-1 max-w-3xl leading-relaxed">{legacyFramework.description}</p>
+                  <h3 className="text-xl font-bold text-white">{selectedFramework.name} (v{selectedFramework.version})</h3>
+                  <p className="text-xs text-grc-300 mt-1 max-w-3xl leading-relaxed">{selectedFramework.description}</p>
                 </div>
 
                 <div className="flex items-center gap-4 bg-grc-950 p-4 rounded-xl border border-grc-800 shrink-0">
                   <div className="text-center">
                     <span className="text-[10px] uppercase font-bold text-grc-400 block">Clauses</span>
-                    <span className="text-lg font-bold text-white font-mono">{legacyFramework.requirements?.length || 0}</span>
+                    <span className="text-lg font-bold text-white font-mono">{selectedFramework.requirements?.length || 0}</span>
                   </div>
                   <div className="h-8 w-px bg-grc-800" />
                   <div className="text-center">
                     <span className="text-[10px] uppercase font-bold text-emerald-400 block">Compliance</span>
                     <span className="text-lg font-bold text-emerald-400 font-mono">
-                      {legacyFramework.stats?.compliance_percentage || 0}%
+                      {selectedFramework.stats?.compliance_percentage || 0}%
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Grouped Clause Register */}
-              <div className="rounded-2xl border border-grc-700/80 bg-grc-900/50 overflow-hidden">
-                <div className="p-4 border-b border-grc-700/80">
-                  <div className="relative max-w-xl">
-                    <input
-                      type="search"
-                      placeholder="Search clauses by number, title, description, category..."
-                      className="w-full p-2.5 pl-4 bg-grc-800 border border-grc-700 rounded-xl text-xs text-white placeholder-grc-400"
-                      onChange={(event) => {
-                        const query = event.target.value.toLowerCase().trim();
-                        setExpandedFrameworkSections(prev => ({ ...prev, __query: query }));
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="max-h-[650px] overflow-y-auto">
-                  {frameworkClauseSections.map(section => {
-                    const query = typeof expandedFrameworkSections.__query === 'string'
-                      ? expandedFrameworkSections.__query
-                      : '';
-                    const visibleRequirements = section.requirements.filter(requirement => !query || [
-                      requirement.clause_number,
-                      requirement.title,
-                      requirement.description,
-                      requirement.category || ''
-                    ].join(' ').toLowerCase().includes(query));
-                    if (visibleRequirements.length === 0) return null;
-
-                    const isExpanded = expandedFrameworkSections[section.number] !== false || Boolean(query);
-                    return (
-                      <div key={section.number} className="border-b border-grc-800 last:border-b-0">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedFrameworkSections(prev => ({
-                            ...prev,
-                            [section.number]: !isExpanded
-                          }))}
-                          className="w-full flex items-center gap-3 p-4 text-left bg-brand-950/20 hover:bg-brand-950/35 transition-colors"
-                        >
-                          {isExpanded ? <ChevronDown className="w-4 h-4 text-brand-400" /> : <ChevronRight className="w-4 h-4 text-brand-400" />}
-                          <span className="font-mono font-bold text-brand-300">{section.number}</span>
-                          <span className="font-semibold text-white">{section.title}</span>
-                          <span className="ml-auto text-xs text-grc-400">{visibleRequirements.length} clause{visibleRequirements.length === 1 ? '' : 's'}</span>
-                        </button>
-
-                        {isExpanded && (
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                              <thead className="bg-grc-950/50 text-grc-400 uppercase text-[10px]">
-                                <tr>
-                                  <th className="p-3 w-28">Clause #</th>
-                                  <th className="p-3 w-40">Domain / Category</th>
-                                  <th className="p-3 w-36">Compliance Status</th>
-                                  <th className="p-3">Artifacts</th>
-                                  <th className="p-3 w-36">Actions</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-grc-800">
-                                {visibleRequirements.map(requirement => (
-                                  <tr
-                                    key={requirement.id}
-                                    onClick={() => handleOpenRequirement(requirement)}
-                                    className="hover:bg-grc-800/40 cursor-pointer transition-colors"
-                                  >
-                                    <td className="p-3 align-top font-mono font-bold text-brand-400">{requirement.clause_number}</td>
-                                    <td className="p-3 align-top text-grc-300">{requirement.category || 'General'}</td>
-                                    <td className="p-3 align-top"><StatusBadge status={requirement.assessment?.compliance_status || 'not_assessed'} size="sm" /></td>
-                                    <td className="p-3 align-top">
-                                      <div className="flex items-center gap-3 text-xs text-grc-400 font-mono">
-                                        <span className="text-purple-300"><FileText className="w-3.5 h-3.5 inline mr-1" />{requirement.linked_docs_count || 0}</span>
-                                        <span className="text-emerald-300"><Paperclip className="w-3.5 h-3.5 inline mr-1" />{requirement.evidence_count || 0}</span>
-                                        <span className="text-rose-300"><AlertCircle className="w-3.5 h-3.5 inline mr-1" />{requirement.gaps_count || 0}</span>
-                                      </div>
-                                    </td>
-                                    <td className="p-3 align-top">
-                                      <button
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          handleOpenRequirement(requirement);
-                                        }}
-                                        className="px-2.5 py-1 rounded-lg bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700"
-                                      >
-                                        Assess & Evidence <ChevronRight className="w-3 h-3" />
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Clauses Table */}
+              <DataTable
+                columns={clauseColumns}
+                data={selectedFramework.requirements || []}
+                searchPlaceholder="Search clauses by number, title, description, category..."
+                searchKeys={['clause_number', 'title', 'description', 'category']}
+                onRowClick={handleOpenRequirement}
+              />
             </div>
           )}
-        </div>}
-        </>
+        </div>
       )}
 
       {/* Requirement / Clause Detail Modal (5 Tabs) */}
@@ -869,7 +700,7 @@ export const CompliancePage: React.FC = () => {
               </div>
               <h4 className="font-bold text-sm text-white">{selectedRequirement.title}</h4>
               <div className="max-h-72 overflow-y-auto rounded-lg bg-grc-900/70 border border-grc-800 p-3 text-xs text-grc-300 leading-relaxed whitespace-pre-wrap">
-                {formatRequirementText(selectedRequirement.description || 'No requirement description available.')}
+                {selectedRequirement.description}
               </div>
             </div>
 

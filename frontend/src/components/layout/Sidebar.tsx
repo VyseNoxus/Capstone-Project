@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Home, 
   ShieldCheck, 
@@ -9,25 +9,103 @@ import {
   User as UserIcon,
   Layers,
   ChevronRight,
+  ChevronDown,
   Sparkles
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { UserRole } from '../../types';
+import { api } from '../../services/api';
 
 interface SidebarProps {
-  currentTab: string;
-  onSelectTab: (tab: string) => void;
+  currentTab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
+  governanceView: 'dashboard' | 'audits' | 'activities' | 'drafting';
+  riskView: 'dashboard' | 'register' | 'deviations' | 'scoring';
+  complianceView: 'dashboard' | 'library';
+  onSelectTab: (tab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
+  onSelectGovernanceView: (view: 'dashboard' | 'audits' | 'activities' | 'drafting') => void;
+  onSelectRiskView: (view: 'dashboard' | 'register' | 'deviations' | 'scoring') => void;
+  onSelectComplianceView: (view: 'dashboard' | 'library') => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  currentTab,
+  governanceView,
+  riskView,
+  complianceView,
+  onSelectTab,
+  onSelectGovernanceView,
+  onSelectRiskView,
+  onSelectComplianceView
+}) => {
   const { user, logout, switchRoleForDemo } = useAuth();
+  const [expandedModule, setExpandedModule] = useState<'governance' | 'risk' | 'compliance' | null>(null);
+  const [counts, setCounts] = useState({ audits: 0, activities: 0, policies: 0, risks: 0, deviations: 0, frameworks: 0 });
 
-  const navItems = [
-    { id: 'home', label: 'Home', icon: Home, badge: 'Overview' },
-    { id: 'governance', label: 'Governance', icon: ShieldCheck, sub: 'Audits & Policies' },
-    { id: 'risk', label: 'Risk Management', icon: AlertTriangle, sub: '5x5 Matrix & Scenarios' },
-    { id: 'compliance', label: 'Compliance', icon: ClipboardCheck, sub: 'CCoP & ISO 27001' },
-    { id: 'documents', label: 'Document Tracking', icon: FileText, sub: '3-Month Forecast' },
+  useEffect(() => {
+    const loadCounts = async () => {
+      try {
+        const [auditsRes, activitiesRes, policiesRes, risksRes, deviationsRes, frameworksRes] = await Promise.all([
+          api.getAudits(),
+          api.getActivities(),
+          api.getPolicyDrafts(),
+          api.getRisks(),
+          api.getDeviations(),
+          api.getFrameworks()
+        ]);
+        setCounts({
+          audits: auditsRes.audits?.length || 0,
+          activities: activitiesRes.activities?.length || 0,
+          policies: policiesRes.drafts?.length || 0,
+          risks: risksRes.risks?.length || 0,
+          deviations: deviationsRes.deviations?.length || 0,
+          frameworks: frameworksRes.frameworks?.length || 0
+        });
+      } catch (error) {
+        console.error('Failed to load sidebar navigation counts:', error);
+      }
+    };
+
+    loadCounts();
+  }, []);
+
+  const modules = [
+    {
+      id: 'governance' as const,
+      label: 'Governance',
+      icon: ShieldCheck,
+      children: [
+        { id: 'dashboard' as const, label: 'Dashboard' },
+        { id: 'audits' as const, label: 'Audit Register', count: counts.audits },
+        { id: 'activities' as const, label: 'Governance Activities', count: counts.activities },
+        { id: 'drafting' as const, label: 'Policy Governance', count: counts.policies }
+      ],
+      activeView: governanceView,
+      onSelectView: (view: string) => onSelectGovernanceView(view as 'dashboard' | 'audits' | 'activities' | 'drafting')
+    },
+    {
+      id: 'risk' as const,
+      label: 'Risk Management',
+      icon: AlertTriangle,
+      children: [
+        { id: 'dashboard' as const, label: 'Dashboard' },
+        { id: 'register' as const, label: 'Risk Register', count: counts.risks },
+        { id: 'deviations' as const, label: 'Risk Deviations', count: counts.deviations },
+        { id: 'scoring' as const, label: 'Scoring Matrix' }
+      ],
+      activeView: riskView,
+      onSelectView: (view: string) => onSelectRiskView(view as 'dashboard' | 'register' | 'deviations' | 'scoring')
+    },
+    {
+      id: 'compliance' as const,
+      label: 'Compliance',
+      icon: ClipboardCheck,
+      children: [
+        { id: 'dashboard' as const, label: 'Dashboard' },
+        { id: 'library' as const, label: 'Framework Library', count: counts.frameworks }
+      ],
+      activeView: complianceView,
+      onSelectView: (view: string) => onSelectComplianceView(view as 'dashboard' | 'library')
+    }
   ];
 
   const roleLabels: Record<UserRole, { label: string; color: string }> = {
@@ -43,7 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
   return (
     <aside className="w-72 theme-sidebar flex flex-col justify-between shrink-0 h-screen sticky top-0 select-none z-30">
       {/* Brand Header */}
-      <div>
+      <div className="flex min-h-0 flex-1 flex-col">
         <div className="px-6 py-5 border-b theme-border flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-brand-500/20 ring-1 ring-white/20">
             <ShieldCheck className="w-6 h-6 text-white" />
@@ -57,34 +135,90 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
         </div>
 
         {/* Navigation Menu */}
-        <nav className="p-4 space-y-1.5">
+        <nav className="min-h-0 flex-1 overflow-y-auto p-4 space-y-1.5">
           <div className="px-3 py-1.5 text-[11px] font-semibold text-grc-400 uppercase tracking-wider">
             GRC Modules
           </div>
-          {navItems.map((item) => {
+          <button
+            onClick={() => {
+              setExpandedModule(null);
+              onSelectTab('home');
+            }}
+            aria-current={currentTab === 'home' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              currentTab === 'home' ? 'bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+            }`}
+          >
+            <Home className={`w-5 h-5 ${currentTab === 'home' ? 'text-white' : 'text-grc-400'}`} />
+            Home
+          </button>
+          {modules.map((item) => {
             const Icon = item.icon;
             const isActive = currentTab === item.id;
+            const isExpanded = expandedModule === item.id;
             return (
+              <div key={item.id}>
               <button
                 key={item.id}
-                onClick={() => onSelectTab(item.id)}
+                onClick={() => {
+                  const willExpand = !isExpanded;
+                  setExpandedModule(willExpand ? item.id : null);
+                  if (willExpand) item.onSelectView('dashboard');
+                }}
+                aria-expanded={isExpanded}
+                aria-controls={`${item.id}-submenu`}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all group ${
                   isActive
-                    ? 'bg-brand-600 text-white shadow-md shadow-brand-600/30'
+                    ? 'bg-brand-600/20 text-brand-300 border border-brand-500/30'
                     : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
                 }`}
               >
                 <div className="flex items-center gap-3">
                   <Icon className={`w-5 h-5 transition-transform group-hover:scale-110 ${isActive ? 'text-white' : 'text-grc-400 group-hover:text-brand-400'}`} />
-                  <div className="text-left">
-                    <div>{item.label}</div>
-                    {item.sub && <div className={`text-[11px] font-normal leading-none mt-0.5 ${isActive ? 'text-white/80' : 'text-grc-500'}`}>{item.sub}</div>}
-                  </div>
+                  <span className="text-left">{item.label}</span>
                 </div>
-                {isActive && <ChevronRight className="w-4 h-4 text-white/80" />}
+                {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </button>
+              {isExpanded && (
+                <div id={`${item.id}-submenu`} className="ml-6 mt-1 space-y-0.5 border-l border-grc-700/80 pl-2">
+                  {item.children.map((child) => {
+                    const isChildActive = isActive && item.activeView === child.id;
+                    return (
+                      <button
+                        key={child.id}
+                        onClick={() => item.onSelectView(child.id)}
+                        aria-current={isChildActive ? 'page' : undefined}
+                        className={`w-full border-l-2 px-3 py-2 text-left text-xs font-medium transition-colors ${
+                          isChildActive
+                            ? 'border-brand-400 bg-brand-500/20 text-white'
+                            : 'border-transparent text-grc-400 hover:bg-grc-800/70 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          {child.label}
+                          {child.count ? <span className="min-w-5 rounded-full bg-grc-700/80 px-1.5 py-0.5 text-center text-[10px] font-mono text-grc-200">{child.count}</span> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              </div>
             );
           })}
+          <button
+            onClick={() => {
+              setExpandedModule(null);
+              onSelectTab('documents');
+            }}
+            aria-current={currentTab === 'documents' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              currentTab === 'documents' ? 'bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+            }`}
+          >
+            <FileText className={`w-5 h-5 ${currentTab === 'documents' ? 'text-white' : 'text-grc-400'}`} />
+            Document Tracking
+          </button>
         </nav>
       </div>
 

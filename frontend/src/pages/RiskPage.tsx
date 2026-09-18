@@ -28,9 +28,15 @@ import { api } from '../services/api';
 import { Risk, RiskDeviation, RiskScoringMatrix, RiskScoringFactor } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
-export const RiskPage: React.FC = () => {
+type RiskTab = 'dashboard' | 'register' | 'deviations' | 'scoring';
+
+interface RiskPageProps {
+  activeTab: RiskTab;
+  onSelectTab: (tab: RiskTab) => void;
+}
+
+export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'register' | 'deviations'>('dashboard');
 
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [risks, setRisks] = useState<Risk[]>([]);
@@ -137,6 +143,12 @@ export const RiskPage: React.FC = () => {
   useEffect(() => {
     loadRiskData();
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'scoring') {
+      setIsMatrixEditorOpen(true);
+    }
+  }, [activeTab]);
 
   // Separate likelihood and impact factors for sub-factor scoring
   const likelihoodFactors = useMemo(() => {
@@ -477,49 +489,9 @@ export const RiskPage: React.FC = () => {
 
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
-      {/* Header Actions & Sub-Navigation */}
+      {/* Page actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'dashboard'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Risk Dashboard & 5x5 Heatmap
-          </button>
-          <button
-            onClick={() => setActiveTab('register')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'register'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Risk Register ({risks.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('deviations')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'deviations'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Risk Deviations ({deviations.length})
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsMatrixEditorOpen(true)}
-            className="px-3.5 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700 transition-colors"
-          >
-            <Settings className="w-4 h-4 text-brand-400" /> Scoring Matrix
-          </button>
-
           {activeTab === 'deviations' ? (
             <button
               onClick={() => setIsNewDeviationModalOpen(true)}

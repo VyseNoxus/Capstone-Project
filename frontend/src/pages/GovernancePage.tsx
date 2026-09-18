@@ -28,9 +28,15 @@ import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
-export const GovernancePage: React.FC = () => {
+type GovernanceTab = 'dashboard' | 'audits' | 'activities' | 'drafting';
+
+interface GovernancePageProps {
+  activeTab: GovernanceTab;
+  onSelectTab: (tab: GovernanceTab) => void;
+}
+
+export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'audits' | 'activities' | 'drafting'>('dashboard');
   
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [audits, setAudits] = useState<Audit[]>([]);
@@ -469,51 +475,8 @@ export const GovernancePage: React.FC = () => {
 
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
-      {/* Header Actions & Sub-Navigation */}
+      {/* Page actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'dashboard'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Governance Dashboard
-          </button>
-          <button
-            onClick={() => setActiveTab('audits')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'audits'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Audit Register ({audits.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('activities')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'activities'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Governance Activities ({activities.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('drafting')}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-              activeTab === 'drafting'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            Policy Governance ({policyDrafts.length})
-          </button>
-        </div>
-
         <div className="flex items-center gap-2">
           {activeTab === 'audits' && (
             <button
@@ -561,7 +524,7 @@ export const GovernancePage: React.FC = () => {
               subtitle="Prioritized by completion deadline"
               icon={ShieldCheck}
               variant="brand"
-              onClick={() => setActiveTab('audits')}
+              onClick={() => onSelectTab('audits')}
             />
             <MetricCard
               title="Total Audit Findings"
@@ -576,7 +539,7 @@ export const GovernancePage: React.FC = () => {
               subtitle="UAR & Steering Committee Reviews"
               icon={Calendar}
               variant="purple"
-              onClick={() => setActiveTab('activities')}
+              onClick={() => onSelectTab('activities')}
             />
             <MetricCard
               title="Policies Due for Review"
@@ -596,7 +559,7 @@ export const GovernancePage: React.FC = () => {
                   <p className="text-xs text-grc-400">Audits nearer to target completion date are shown first</p>
                 </div>
                 <button
-                  onClick={() => setActiveTab('audits')}
+                  onClick={() => onSelectTab('audits')}
                   className="text-xs text-brand-400 hover:text-brand-300 font-semibold flex items-center gap-1"
                 >
                   View All <ChevronRight className="w-3 h-3" />
@@ -626,6 +589,43 @@ export const GovernancePage: React.FC = () => {
                       </div>
                       <div className="w-full bg-grc-900 rounded-full h-1.5 overflow-hidden">
                         <div className="bg-brand-500 h-full rounded-full" style={{ width: `${a.progress}%` }} />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Upcoming Governance Activities */}
+            <div className="p-6 rounded-2xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-bold text-base text-white">Upcoming Governance Activities</h3>
+                  <p className="text-xs text-grc-400">Scheduled governance actions ordered by due date</p>
+                </div>
+                <button
+                  onClick={() => onSelectTab('activities')}
+                  className="text-xs text-brand-400 hover:text-brand-300 font-semibold flex items-center gap-1"
+                >
+                  View All <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {dashboardData.upcoming_activities?.length === 0 ? (
+                  <div className="py-8 text-center text-grc-400 text-xs">No upcoming governance activities.</div>
+                ) : (
+                  dashboardData.upcoming_activities?.slice(0, 4).map((activity: GovernanceActivity) => (
+                    <div key={activity.id} className="p-4 rounded-xl bg-grc-800/60 border border-grc-700/60 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-semibold text-sm text-white truncate">{activity.name}</span>
+                        <StatusBadge status={activity.status} size="sm" />
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-grc-400">
+                        <span className="truncate">Owner: {activity.owner}</span>
+                        <span className="flex shrink-0 items-center gap-1 font-mono">
+                          <Calendar className="w-3.5 h-3.5 text-purple-400" /> Due: {new Date(activity.due_date).toLocaleDateString()}
+                        </span>
                       </div>
                     </div>
                   ))

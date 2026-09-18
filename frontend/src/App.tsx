@@ -11,10 +11,18 @@ import { CompliancePage } from './pages/CompliancePage';
 import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
 import { ShieldCheck } from 'lucide-react';
 
+type ModuleTab = 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
+type GovernanceView = 'dashboard' | 'audits' | 'activities' | 'drafting';
+type RiskView = 'dashboard' | 'register' | 'deviations' | 'scoring';
+type ComplianceView = 'dashboard' | 'library';
+
 const MainApp: React.FC = () => {
   const { user, token, isLoading } = useAuth();
   const { theme } = useTheme();
-  const [currentTab, setCurrentTab] = useState<string>('home');
+  const [currentTab, setCurrentTab] = useState<ModuleTab>('home');
+  const [governanceView, setGovernanceView] = useState<GovernanceView>('dashboard');
+  const [riskView, setRiskView] = useState<RiskView>('dashboard');
+  const [complianceView, setComplianceView] = useState<ComplianceView>('dashboard');
 
   if (isLoading) {
     return (
@@ -61,7 +69,22 @@ const MainApp: React.FC = () => {
       {/* Persistent Left Navigation Sidebar */}
       <Sidebar
         currentTab={currentTab}
-        onSelectTab={(tab) => setCurrentTab(tab)}
+        governanceView={governanceView}
+        riskView={riskView}
+        complianceView={complianceView}
+        onSelectTab={setCurrentTab}
+        onSelectGovernanceView={(view) => {
+          setCurrentTab('governance');
+          setGovernanceView(view);
+        }}
+        onSelectRiskView={(view) => {
+          setCurrentTab('risk');
+          setRiskView(view);
+        }}
+        onSelectComplianceView={(view) => {
+          setCurrentTab('compliance');
+          setComplianceView(view);
+        }}
       />
 
       {/* Main Content Area */}
@@ -78,10 +101,10 @@ const MainApp: React.FC = () => {
         />
 
         <main className="flex-1 overflow-y-auto">
-          {currentTab === 'home' && <HomePage onNavigateTab={(tab) => setCurrentTab(tab)} />}
-          {currentTab === 'governance' && <GovernancePage />}
-          {currentTab === 'risk' && <RiskPage />}
-          {currentTab === 'compliance' && <CompliancePage />}
+          {currentTab === 'home' && <HomePage onNavigateTab={(tab) => setCurrentTab(tab as ModuleTab)} />}
+          {currentTab === 'governance' && <GovernancePage activeTab={governanceView} onSelectTab={setGovernanceView} />}
+          {currentTab === 'risk' && <RiskPage activeTab={riskView} onSelectTab={setRiskView} />}
+          {currentTab === 'compliance' && <CompliancePage activeTab={complianceView} onSelectTab={setComplianceView} />}
           {currentTab === 'documents' && <DocumentTrackingPage />}
         </main>
       </div>
