@@ -28,7 +28,7 @@ import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
-type GovernanceTab = 'dashboard' | 'audits' | 'activities' | 'drafting';
+type GovernanceTab = 'dashboard' | 'activities' | 'audits' | 'drafting';
 
 interface GovernancePageProps {
   activeTab: GovernanceTab;
@@ -63,7 +63,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
 
   // Form states
   const [auditForm, setAuditForm] = useState<any>({
-    audit_code: 'AUD-2026-003',
     name: '',
     audit_type: 'internal',
     scope: '',
@@ -800,13 +799,9 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Audit Code</label>
-              <input
-                type="text"
-                required
-                value={auditForm.audit_code}
-                onChange={(e) => setAuditForm({ ...auditForm, audit_code: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
-              />
+              <div className="w-full p-2.5 bg-grc-800/60 border border-grc-700 rounded-xl text-grc-400 font-mono">
+                Generated when the audit is created
+              </div>
             </div>
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Audit Type</label>

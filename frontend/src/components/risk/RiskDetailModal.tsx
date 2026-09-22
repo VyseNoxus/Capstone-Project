@@ -89,6 +89,15 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
     ];
   }, [factors]);
 
+  const displayedLikelihoodFactors = useMemo(() => {
+    const preferredOrder = ['discoverability', 'reproducibility', 'exploitability'];
+    return [...likelihoodFactors].sort((left, right) => {
+      const leftIndex = preferredOrder.indexOf(left.code);
+      const rightIndex = preferredOrder.indexOf(right.code);
+      return (leftIndex === -1 ? preferredOrder.length : leftIndex) - (rightIndex === -1 ? preferredOrder.length : rightIndex);
+    });
+  }, [likelihoodFactors]);
+
   // Sync state with active risk on load
   useEffect(() => {
     if (risk) {
@@ -123,7 +132,7 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
     }
   }, [risk, likelihoodFactors, impactFactors]);
 
-  // Dynamic Live Calculation of Averages
+  // Dynamic live calculation of rounded assessment values.
   const calcAverage = (factorMap: Record<string, number>, defs: RiskScoringFactor[]) => {
     if (defs.length === 0) return 3;
     let sum = 0;
@@ -138,7 +147,7 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
     });
 
     const avg = totalWeight > 0 ? sum / totalWeight : 3;
-    return parseFloat(avg.toFixed(2));
+    return Math.round(avg);
   };
 
   const inherentLikelihoodAvg = useMemo(() => calcAverage(inherentFactors, likelihoodFactors), [inherentFactors, likelihoodFactors]);
@@ -152,6 +161,37 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
   const currentScoreCalc = useMemo(() => {
     return parseFloat((currentLikelihoodAvg * currentImpactAvg).toFixed(2));
   }, [currentLikelihoodAvg, currentImpactAvg]);
+
+  const renderRatingButtons = (
+    factor: RiskScoringFactor,
+    value: number,
+    onChange: (rating: number) => void,
+    activeClass: string
+  ) => (
+    <div key={factor.code} className="p-2.5 rounded-xl bg-grc-800/80 border border-grc-700 space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-semibold text-grc-200">{factor.name}</span>
+        <span className={`font-mono font-bold ${activeClass}`}>{value}</span>
+      </div>
+      <div className="grid grid-cols-5 gap-1.5" role="group" aria-label={`${factor.name} rating`}>
+        {[1, 2, 3, 4, 5].map((rating) => (
+          <button
+            key={rating}
+            type="button"
+            onClick={() => onChange(rating)}
+            aria-pressed={value === rating}
+            className={`h-8 rounded-lg font-bold transition-colors ${
+              value === rating
+                ? `${activeClass === 'text-emerald-400' ? 'bg-emerald-500 text-grc-950' : 'bg-brand-500 text-white'}`
+                : 'bg-grc-700/80 text-grc-400 hover:bg-grc-700 hover:text-white'
+            }`}
+          >
+            {rating}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   // Handler: Save Assessment
   const handleSaveAssessment = async (e: React.FormEvent) => {
@@ -338,22 +378,26 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
                   <div className="space-y-2 pt-1">
                     <span className="text-[11px] font-semibold text-grc-300 block">Sub-Factor Breakdown (1-5):</span>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      {likelihoodFactors.map(f => (
-                        <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
-                          <span className="text-grc-300">{f.name}:</span>
-                          <span className="font-mono font-bold text-white">
-                            {(risk.assessment?.inherent_factors && risk.assessment.inherent_factors[f.code]) || inherentFactors[f.code] || 3} / 5
-                          </span>
-                        </div>
-                      ))}
-                      {impactFactors.map(f => (
-                        <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
-                          <span className="text-grc-300">{f.name}:</span>
-                          <span className="font-mono font-bold text-white">
-                            {(risk.assessment?.inherent_factors && risk.assessment.inherent_factors[f.code]) || inherentFactors[f.code] || 4} / 5
-                          </span>
-                        </div>
-                      ))}
+                      <div className="space-y-2">
+                        {displayedLikelihoodFactors.map(f => (
+                          <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
+                            <span className="text-grc-300">{f.name}:</span>
+                            <span className="font-mono font-bold text-white">
+                              {(risk.assessment?.inherent_factors && risk.assessment.inherent_factors[f.code]) || inherentFactors[f.code] || 3} / 5
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="space-y-2">
+                        {impactFactors.map(f => (
+                          <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
+                            <span className="text-grc-300">{f.name}:</span>
+                            <span className="font-mono font-bold text-white">
+                              {(risk.assessment?.inherent_factors && risk.assessment.inherent_factors[f.code]) || inherentFactors[f.code] || 4} / 5
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -394,22 +438,26 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
                   <div className="space-y-2 pt-1">
                     <span className="text-[11px] font-semibold text-grc-300 block">Sub-Factor Breakdown (1-5):</span>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      {likelihoodFactors.map(f => (
-                        <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
-                          <span className="text-grc-300">{f.name}:</span>
-                          <span className="font-mono font-bold text-white">
-                            {(risk.assessment?.current_factors && risk.assessment.current_factors[f.code]) || currentFactors[f.code] || 2} / 5
-                          </span>
-                        </div>
-                      ))}
-                      {impactFactors.map(f => (
-                        <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
-                          <span className="text-grc-300">{f.name}:</span>
-                          <span className="font-mono font-bold text-white">
-                            {(risk.assessment?.current_factors && risk.assessment.current_factors[f.code]) || currentFactors[f.code] || 3} / 5
-                          </span>
-                        </div>
-                      ))}
+                      <div className="space-y-2">
+                        {displayedLikelihoodFactors.map(f => (
+                          <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
+                            <span className="text-grc-300">{f.name}:</span>
+                            <span className="font-mono font-bold text-white">
+                              {(risk.assessment?.current_factors && risk.assessment.current_factors[f.code]) || currentFactors[f.code] || 2} / 5
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="space-y-2">
+                        {impactFactors.map(f => (
+                          <div key={f.code} className="p-2 rounded-lg bg-grc-800/60 border border-grc-700/60 flex items-center justify-between">
+                            <span className="text-grc-300">{f.name}:</span>
+                            <span className="font-mono font-bold text-white">
+                              {(risk.assessment?.current_factors && risk.assessment.current_factors[f.code]) || currentFactors[f.code] || 3} / 5
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -435,7 +483,7 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="font-bold text-white text-sm">Risk Treatment Strategy & Remediation Execution</h4>
-                  <p className="text-xs text-grc-400">Action plan, target milestones, and completion progress</p>
+                  <p className="text-xs text-grc-400">Action plan and target remediation date</p>
                 </div>
                 <button
                   onClick={() => setIsEditTreatmentOpen(true)}
@@ -463,7 +511,7 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <div className="pt-2">
                   <div className="p-3.5 rounded-xl bg-grc-950 border border-grc-800 flex items-center justify-between">
                     <div>
                       <span className="text-[11px] text-grc-400 block mb-0.5">Target Remediation Date</span>
@@ -471,19 +519,6 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
                         <Clock className="w-3.5 h-3.5 text-amber-400" />
                         {risk.treatment?.remediation_date ? new Date(risk.treatment.remediation_date).toLocaleDateString() : 'Unscheduled'}
                       </span>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-grc-950 border border-grc-800 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-grc-400">Execution Progress</span>
-                      <span className="font-mono font-bold text-brand-400">{risk.treatment?.progress_percent || 0}%</span>
-                    </div>
-                    <div className="w-full bg-grc-800 rounded-full h-2 overflow-hidden">
-                      <div
-                        className="bg-brand-500 h-full rounded-full transition-all duration-300"
-                        style={{ width: `${risk.treatment?.progress_percent || 0}%` }}
-                      />
                     </div>
                   </div>
                 </div>
@@ -604,40 +639,22 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
                 Inherent Risk Sub-Factors (1 = Low, 5 = Critical)
               </h5>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {likelihoodFactors.map(f => (
-                  <div key={f.code} className="p-2.5 rounded-xl bg-grc-800/80 border border-grc-700 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-grc-200">{f.name}</span>
-                      <span className="font-mono font-bold text-brand-400">{inherentFactors[f.code] || 3}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={5}
-                      step={1}
-                      value={inherentFactors[f.code] || 3}
-                      onChange={(e) => setInherentFactors({ ...inherentFactors, [f.code]: parseInt(e.target.value, 10) })}
-                      className="w-full accent-brand-500"
-                    />
-                  </div>
-                ))}
-                {impactFactors.map(f => (
-                  <div key={f.code} className="p-2.5 rounded-xl bg-grc-800/80 border border-grc-700 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-grc-200">{f.name}</span>
-                      <span className="font-mono font-bold text-brand-400">{inherentFactors[f.code] || 4}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={5}
-                      step={1}
-                      value={inherentFactors[f.code] || 4}
-                      onChange={(e) => setInherentFactors({ ...inherentFactors, [f.code]: parseInt(e.target.value, 10) })}
-                      className="w-full accent-brand-500"
-                    />
-                  </div>
-                ))}
+                <div className="space-y-3">
+                  {displayedLikelihoodFactors.map(f => renderRatingButtons(
+                    f,
+                    inherentFactors[f.code] || 3,
+                    (rating) => setInherentFactors({ ...inherentFactors, [f.code]: rating }),
+                    'text-brand-400'
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {impactFactors.map(f => renderRatingButtons(
+                    f,
+                    inherentFactors[f.code] || 4,
+                    (rating) => setInherentFactors({ ...inherentFactors, [f.code]: rating }),
+                    'text-brand-400'
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -647,40 +664,22 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
                 Current Risk Sub-Factors (With Existing Controls)
               </h5>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {likelihoodFactors.map(f => (
-                  <div key={f.code} className="p-2.5 rounded-xl bg-grc-800/80 border border-grc-700 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-grc-200">{f.name}</span>
-                      <span className="font-mono font-bold text-emerald-400">{currentFactors[f.code] || 2}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={5}
-                      step={1}
-                      value={currentFactors[f.code] || 2}
-                      onChange={(e) => setCurrentFactors({ ...currentFactors, [f.code]: parseInt(e.target.value, 10) })}
-                      className="w-full accent-emerald-500"
-                    />
-                  </div>
-                ))}
-                {impactFactors.map(f => (
-                  <div key={f.code} className="p-2.5 rounded-xl bg-grc-800/80 border border-grc-700 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-grc-200">{f.name}</span>
-                      <span className="font-mono font-bold text-emerald-400">{currentFactors[f.code] || 3}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={5}
-                      step={1}
-                      value={currentFactors[f.code] || 3}
-                      onChange={(e) => setCurrentFactors({ ...currentFactors, [f.code]: parseInt(e.target.value, 10) })}
-                      className="w-full accent-emerald-500"
-                    />
-                  </div>
-                ))}
+                <div className="space-y-3">
+                  {displayedLikelihoodFactors.map(f => renderRatingButtons(
+                    f,
+                    currentFactors[f.code] || 2,
+                    (rating) => setCurrentFactors({ ...currentFactors, [f.code]: rating }),
+                    'text-emerald-400'
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {impactFactors.map(f => renderRatingButtons(
+                    f,
+                    currentFactors[f.code] || 3,
+                    (rating) => setCurrentFactors({ ...currentFactors, [f.code]: rating }),
+                    'text-emerald-400'
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -724,7 +723,7 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
           isOpen={isEditTreatmentOpen}
           onClose={() => setIsEditTreatmentOpen(false)}
           title={`Edit Treatment: ${risk.risk_code}`}
-          subtitle="Update mitigation strategy, action plan, remediation target date, and progress"
+          subtitle="Update mitigation strategy, action plan, and remediation target date"
           maxWidth="2xl"
         >
           <form onSubmit={handleSaveTreatment} className="space-y-4 text-xs">
@@ -769,30 +768,15 @@ export const RiskDetailModal: React.FC<RiskDetailModalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-grc-300 uppercase mb-1">Target Remediation Date</label>
-                <input
-                  type="date"
-                  required
-                  value={treatmentForm.remediation_date}
-                  onChange={(e) => setTreatmentForm({ ...treatmentForm, remediation_date: e.target.value })}
-                  className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-grc-300 uppercase mb-1">
-                  Progress Percentage ({treatmentForm.progress_percent}%)
-                </label>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={treatmentForm.progress_percent}
-                  onChange={(e) => setTreatmentForm({ ...treatmentForm, progress_percent: parseInt(e.target.value, 10) || 0 })}
-                  className="w-full accent-brand-500 mt-2"
-                />
-              </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Target Remediation Date</label>
+              <input
+                type="date"
+                required
+                value={treatmentForm.remediation_date}
+                onChange={(e) => setTreatmentForm({ ...treatmentForm, remediation_date: e.target.value })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

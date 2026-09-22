@@ -18,11 +18,11 @@ import { api } from '../../services/api';
 
 interface SidebarProps {
   currentTab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
-  governanceView: 'dashboard' | 'audits' | 'activities' | 'drafting';
+  governanceView: 'dashboard' | 'activities' | 'audits' | 'drafting';
   riskView: 'dashboard' | 'register' | 'deviations' | 'scoring';
   complianceView: 'dashboard' | 'library';
   onSelectTab: (tab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
-  onSelectGovernanceView: (view: 'dashboard' | 'audits' | 'activities' | 'drafting') => void;
+  onSelectGovernanceView: (view: 'dashboard' | 'activities' | 'audits' | 'drafting') => void;
   onSelectRiskView: (view: 'dashboard' | 'register' | 'deviations' | 'scoring') => void;
   onSelectComplianceView: (view: 'dashboard' | 'library') => void;
 }
@@ -80,7 +80,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'drafting' as const, label: 'Policy Governance', count: counts.policies }
       ],
       activeView: governanceView,
-      onSelectView: (view: string) => onSelectGovernanceView(view as 'dashboard' | 'audits' | 'activities' | 'drafting')
+      onSelectView: (view: string) => onSelectGovernanceView(view as 'dashboard' | 'activities' | 'audits' | 'drafting')
     },
     {
       id: 'risk' as const,

@@ -527,6 +527,11 @@ export class RiskService {
       currentI = calculateSubFactorAverage(currentFactors, impactFactors, matrix?.factor_calculation_method);
     }
 
+    inherentL = Math.round(inherentL);
+    inherentI = Math.round(inherentI);
+    currentL = Math.round(currentL);
+    currentI = Math.round(currentI);
+
     const inherentCalc = calculateRiskScoreAndRating(inherentL, inherentI, matrix);
     const currentCalc = calculateRiskScoreAndRating(currentL, currentI, matrix);
 

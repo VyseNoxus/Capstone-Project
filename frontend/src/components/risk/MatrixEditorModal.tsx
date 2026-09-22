@@ -104,6 +104,22 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
     setFactorsList(prev => prev.filter(f => f.id !== id));
   };
 
+  const orderedFactorEntries = (type: 'likelihood' | 'impact') => {
+    const preferredOrder = type === 'likelihood'
+      ? ['discoverability', 'reproducibility', 'exploitability']
+      : ['confidentiality', 'integrity', 'availability'];
+
+    return factorsList
+      .map((factor, index) => ({ factor, index }))
+      .filter(({ factor }) => factor.factor_type === type)
+      .sort((left, right) => {
+        const leftIndex = preferredOrder.indexOf(left.factor.code);
+        const rightIndex = preferredOrder.indexOf(right.factor.code);
+        return (leftIndex === -1 ? preferredOrder.length + left.factor.sort_order : leftIndex)
+          - (rightIndex === -1 ? preferredOrder.length + right.factor.sort_order : rightIndex);
+      });
+  };
+
   const handleSave = async () => {
     try {
       setIsSaving(true);
@@ -413,7 +429,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-                    Likelihood Sub-Factors (Discoverability, Exploitability, Reproducibility)
+                    Likelihood Sub-Factors (Discoverability, Reproducibility, Exploitability)
                   </h4>
                   <p className="text-[11px] text-grc-400">Determines the probability component of inherent & current risk</p>
                 </div>
@@ -427,8 +443,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
               </div>
 
               <div className="space-y-2">
-                {factorsList.map((f, idx) => {
-                  if (f.factor_type !== 'likelihood') return null;
+                {orderedFactorEntries('likelihood').map(({ factor: f, index: idx }) => {
                   return (
                     <div key={f.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex flex-wrap items-center gap-3">
                       <div className="flex-1 min-w-[160px]">
@@ -498,8 +513,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
               </div>
 
               <div className="space-y-2">
-                {factorsList.map((f, idx) => {
-                  if (f.factor_type !== 'impact') return null;
+                {orderedFactorEntries('impact').map(({ factor: f, index: idx }) => {
                   return (
                     <div key={f.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex flex-wrap items-center gap-3">
                       <div className="flex-1 min-w-[160px]">

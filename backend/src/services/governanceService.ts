@@ -194,14 +194,28 @@ export class GovernanceService {
   }
 
   static async createAudit(data: Partial<Audit>, user?: any, ip?: string): Promise<Audit> {
-    const res = await query<Audit>(`
+    return await withTransaction(async (client) => {
+      const year = new Date().getFullYear();
+      const sequenceKey = `audit:${year}`;
+      const sequenceRes = await client.query<{ next_value: string }>(`
+        INSERT INTO grc_number_sequences (sequence_key, next_value)
+        VALUES ($1, 2)
+        ON CONFLICT (sequence_key) DO UPDATE SET
+          next_value = grc_number_sequences.next_value + 1,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING next_value
+      `, [sequenceKey]);
+      const sequenceNumber = Number(sequenceRes.rows[0].next_value) - 1;
+      const auditCode = `AUD-${year}-${String(sequenceNumber).padStart(3, '0')}`;
+
+      const res = await client.query<Audit>(`
       INSERT INTO audits (
         audit_code, name, audit_type, scope, auditor, owner_id, audit_owner,
         start_date, target_completion_date, status, progress, executive_summary, created_by
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       RETURNING *
     `, [
-      data.audit_code,
+      auditCode,
       data.name,
       data.audit_type || 'internal',
       data.scope || '',
@@ -214,23 +228,24 @@ export class GovernanceService {
       0,
       data.executive_summary || null,
       user?.userId || null
-    ]);
+      ]);
 
-    const created = res.rows[0];
+      const created = res.rows[0];
 
-    await logAuditTrail({
-      userId: user?.userId,
-      userName: user?.fullName || 'System',
-      userRole: user?.role || 'system',
-      action: 'CREATE',
-      module: 'governance',
-      recordId: created.id,
-      recordName: created.audit_code,
-      newValue: created,
-      ipAddress: ip
+      await logAuditTrail({
+        userId: user?.userId,
+        userName: user?.fullName || 'System',
+        userRole: user?.role || 'system',
+        action: 'CREATE',
+        module: 'governance',
+        recordId: created.id,
+        recordName: created.audit_code,
+        newValue: created,
+        ipAddress: ip
+      });
+
+      return created;
     });
-
-    return created;
   }
 
   static async updateAudit(id: string, updates: Partial<Audit>, user?: any, ip?: string): Promise<Audit> {

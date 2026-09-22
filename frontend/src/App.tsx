@@ -12,7 +12,7 @@ import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
 import { ShieldCheck } from 'lucide-react';
 
 type ModuleTab = 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
-type GovernanceView = 'dashboard' | 'audits' | 'activities' | 'drafting';
+type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
 type RiskView = 'dashboard' | 'register' | 'deviations' | 'scoring';
 type ComplianceView = 'dashboard' | 'library';
 

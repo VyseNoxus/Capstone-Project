@@ -161,6 +161,15 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     ];
   }, [factors]);
 
+  const displayedLikelihoodFactors = useMemo(() => {
+    const preferredOrder = ['discoverability', 'reproducibility', 'exploitability'];
+    return [...likelihoodFactors].sort((left, right) => {
+      const leftIndex = preferredOrder.indexOf(left.code);
+      const rightIndex = preferredOrder.indexOf(right.code);
+      return (leftIndex === -1 ? preferredOrder.length : leftIndex) - (rightIndex === -1 ? preferredOrder.length : rightIndex);
+    });
+  }, [likelihoodFactors]);
+
   const impactFactors = useMemo(() => {
     const imp = factors.filter(f => f.factor_type === 'impact');
     if (imp.length > 0) return imp;
@@ -776,7 +785,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
                 <span className="block text-[11px] font-bold text-sky-400 uppercase tracking-wide">
                   Likelihood Factors (1 - 5)
                 </span>
-                {likelihoodFactors.map(f => {
+                {displayedLikelihoodFactors.map(f => {
                   const currentVal = riskForm.assessment?.inherent_factors?.[f.code] ?? 3;
                   return (
                     <div key={f.code} className="flex items-center justify-between p-2 rounded-lg bg-grc-900 border border-grc-800">
