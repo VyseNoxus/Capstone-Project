@@ -2,6 +2,7 @@ import { query, withTransaction } from '../db';
 import { Audit, AuditFinding, GovernanceActivity, PolicyDraft, GrcDocument } from '../types';
 import { logAuditTrail } from '../middleware/audit';
 import { calculateDocumentStatus } from '../utils/dateForecast';
+import { calculateNextOccurrenceDate } from '../utils/governanceRecurrence';
 
 export class GovernanceService {
   // =========================================================================
@@ -449,7 +450,12 @@ export class GovernanceService {
     const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
 
     let sql = `
-      SELECT ga.*, d.title as related_document_title, d.document_number as related_document_number
+      SELECT ga.*, d.title as related_document_title, d.document_number as related_document_number,
+        CASE
+          WHEN ga.status = 'completed' THEN 'completed'
+          WHEN ga.due_date < CURRENT_DATE THEN 'overdue'
+          ELSE ga.status
+        END AS display_status
       FROM governance_activities ga
       LEFT JOIN documents d ON ga.related_document_id = d.id
       WHERE 1=1
@@ -493,8 +499,9 @@ export class GovernanceService {
     const res = await query<GovernanceActivity>(`
       INSERT INTO governance_activities (
         name, activity_type, description, owner_id, owner,
-        start_date, due_date, frequency, status, related_document_id, outcome, follow_up_information
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        start_date, due_date, frequency, status, related_document_id, outcome, follow_up_information,
+        recurrence_series_id, occurrence_number, is_recurring
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, gen_random_uuid(), 1, $13)
       RETURNING *
     `, [
       data.name,
@@ -508,7 +515,8 @@ export class GovernanceService {
       data.status || 'upcoming',
       data.related_document_id || null,
       data.outcome || null,
-      data.follow_up_information || null
+      data.follow_up_information || null,
+      (data.frequency || 'annual') !== 'ad_hoc'
     ]);
 
     const created = res.rows[0];
@@ -529,15 +537,16 @@ export class GovernanceService {
   }
 
   static async updateActivity(id: string, updates: Partial<GovernanceActivity>, user?: any, ip?: string): Promise<GovernanceActivity> {
-    const currentRes = await query<GovernanceActivity>('SELECT * FROM governance_activities WHERE id = $1', [id]);
-    if (currentRes.rows.length === 0) {
-      const err: any = new Error('Activity not found');
-      err.statusCode = 404;
-      throw err;
-    }
-    const current = currentRes.rows[0];
+    const { current, updated, createdOccurrence } = await withTransaction(async (client) => {
+      const currentRes = await client.query<GovernanceActivity>('SELECT * FROM governance_activities WHERE id = $1 FOR UPDATE', [id]);
+      if (currentRes.rows.length === 0) {
+        const err: any = new Error('Activity not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const current = currentRes.rows[0];
 
-    const res = await query<GovernanceActivity>(`
+      const res = await client.query<GovernanceActivity>(`
       UPDATE governance_activities SET
         name = COALESCE($1, name),
         activity_type = CASE WHEN $2::text IS NOT NULL THEN $2 ELSE activity_type END,
@@ -551,10 +560,14 @@ export class GovernanceService {
         related_document_id = COALESCE($10, related_document_id),
         outcome = COALESCE($11, outcome),
         follow_up_information = COALESCE($12, follow_up_information),
+        completion_date = CASE
+          WHEN $9 = 'completed' AND status <> 'completed' THEN CURRENT_DATE
+          ELSE completion_date
+        END,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $13
       RETURNING *
-    `, [
+      `, [
       updates.name,
       updates.activity_type !== undefined ? updates.activity_type : null,
       updates.description,
@@ -568,15 +581,36 @@ export class GovernanceService {
       updates.outcome,
       updates.follow_up_information,
       id
-    ]);
+      ]);
+      const updated = res.rows[0];
+      let createdOccurrence: GovernanceActivity | undefined;
 
-    const updated = res.rows[0];
+      if (current.status !== 'completed' && updated.status === 'completed' && updated.is_recurring) {
+        const nextDueDate = calculateNextOccurrenceDate(updated.due_date, updated.frequency);
+        const nextRes = await client.query<GovernanceActivity>(`
+          INSERT INTO governance_activities (
+            name, activity_type, description, owner_id, owner, start_date, due_date,
+            frequency, status, related_document_id, recurrence_series_id,
+            previous_occurrence_id, occurrence_number, is_recurring
+          )
+          SELECT name, activity_type, description, owner_id, owner, $2::date,
+            $3::date, frequency, 'upcoming', related_document_id,
+            recurrence_series_id, id, occurrence_number + 1, TRUE
+          FROM governance_activities
+          WHERE id = $1
+          RETURNING *
+        `, [id, updated.due_date, nextDueDate]);
+        createdOccurrence = nextRes.rows[0];
+      }
+
+      return { current, updated, createdOccurrence };
+    });
 
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
       userRole: user?.role || 'system',
-      action: 'UPDATE_ACTIVITY',
+      action: updated.status === 'completed' && current.status !== 'completed' ? 'COMPLETE_GOVERNANCE_ACTIVITY' : 'UPDATE_ACTIVITY',
       module: 'governance',
       recordId: id,
       recordName: updated.name,
@@ -584,6 +618,20 @@ export class GovernanceService {
       newValue: updated,
       ipAddress: ip
     });
+
+    if (createdOccurrence) {
+      await logAuditTrail({
+        userId: user?.userId,
+        userName: user?.fullName || 'System',
+        userRole: user?.role || 'system',
+        action: 'CREATE_RECURRING_ACTIVITY_OCCURRENCE',
+        module: 'governance',
+        recordId: createdOccurrence.id,
+        recordName: createdOccurrence.name,
+        newValue: createdOccurrence,
+        ipAddress: ip
+      });
+    }
 
     return updated;
   }

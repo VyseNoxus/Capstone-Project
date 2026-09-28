@@ -45,7 +45,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
   const [frameworks, setFrameworks] = useState<Framework[]>([]);
   const [selectedFramework, setSelectedFramework] = useState<Framework | null>(null);
   const [selectedRequirement, setSelectedRequirement] = useState<any>(null);
-  const [reqDetailTab, setReqDetailTab] = useState<'assessment' | 'documents' | 'evidence' | 'gaps' | 'history'>('assessment');
+  const [reqDetailTab, setReqDetailTab] = useState<'assessment' | 'documents' | 'evidence' | 'gaps' | 'guidance' | 'history'>('assessment');
 
   // Documents list for linking
   const [availableDocs, setAvailableDocs] = useState<GrcDocument[]>([]);
@@ -746,6 +746,14 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
               >
                 <History className="w-3.5 h-3.5" /> 5. Assessment History ({selectedRequirement.history?.length || 0})
               </button>
+              <button
+                onClick={() => setReqDetailTab('guidance')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  reqDetailTab === 'guidance' ? 'bg-brand-600 text-white' : 'text-grc-400 hover:text-white'
+                }`}
+              >
+                6. Implementation Guidance ({selectedRequirement.guidance?.length || 0})
+              </button>
             </div>
 
             {/* Tab 1: Assessment Form */}
@@ -861,6 +869,22 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                     ))
                   )}
                 </div>
+              </div>
+            )}
+
+            {reqDetailTab === 'guidance' && (
+              <div className="space-y-3 text-xs">
+                {(!selectedRequirement.guidance || selectedRequirement.guidance.length === 0) ? (
+                  <div className="p-8 text-center text-grc-400 border border-dashed border-grc-700 rounded-xl">No verified implementation guidance is available for this control.</div>
+                ) : selectedRequirement.guidance.map((guidance: any) => (
+                  <details key={guidance.id} className="rounded-xl bg-grc-800/70 border border-grc-700 group">
+                    <summary className="cursor-pointer list-none p-3.5 flex items-center justify-between gap-3">
+                      <span className="font-semibold text-white">{guidance.source_standard} <span className="font-mono text-brand-300">{guidance.guidance_reference}</span></span>
+                      <span className="text-grc-400 group-open:hidden">Expand</span>
+                    </summary>
+                    <div className="border-t border-grc-700 p-3.5 text-grc-300 leading-relaxed whitespace-pre-wrap">{guidance.guidance_text}</div>
+                  </details>
+                ))}
               </div>
             )}
 

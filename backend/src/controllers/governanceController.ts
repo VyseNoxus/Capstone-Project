@@ -5,7 +5,7 @@ import { AiService } from '../services/aiService';
 import { query } from '../db';
 import fs from 'fs';
 import path from 'path';
-import { streamFileDownload } from '../services/fileStorageService';
+import { extractFileContent, streamFileDownload } from '../services/fileStorageService';
 
 export class GovernanceController {
   static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -344,6 +344,20 @@ export class GovernanceController {
         return;
       }
       streamFileDownload(res, policy.file_path, policy.file_name || path.basename(policy.file_path), (policy as any).file_mime_type);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async previewPolicyFile(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const policy = await GovernanceService.getPolicyDraftById(req.params.id);
+      if (!policy.file_path) {
+        res.status(404).json({ error: 'Not Found', message: 'No file attached to this policy draft.' });
+        return;
+      }
+      const preview = await extractFileContent(policy.file_path, policy.file_mime_type || '', policy.file_name || path.basename(policy.file_path));
+      res.json(preview);
     } catch (err) {
       next(err);
     }

@@ -68,6 +68,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     loadCounts();
   }, []);
 
+  useEffect(() => {
+    setExpandedModule(currentTab === 'governance' || currentTab === 'risk' || currentTab === 'compliance' ? currentTab : null);
+  }, [currentTab]);
+
   const modules = [
     {
       id: 'governance' as const,

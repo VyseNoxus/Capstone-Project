@@ -77,6 +77,7 @@ export class ComplianceService {
       FROM frameworks f
       LEFT JOIN framework_requirements fr ON f.id = fr.framework_id
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
+      WHERE f.lifecycle_status <> 'archived'
       GROUP BY f.id
       ORDER BY f.code ASC
     `);
@@ -220,6 +221,7 @@ export class ComplianceService {
       LEFT JOIN framework_requirements fr ON f.id = fr.framework_id
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
       LEFT JOIN compliance_gaps cg ON fr.id = cg.requirement_id AND cg.status IN ('open', 'in_progress')
+      WHERE f.lifecycle_status <> 'archived'
       GROUP BY f.id
       ORDER BY f.code ASC
     `);
@@ -549,6 +551,12 @@ export class ComplianceService {
       [id]
     );
     req.history = histRes.rows;
+
+    const guidanceRes = await query(
+      'SELECT id, source_standard, guidance_reference, guidance_text, source_page FROM framework_requirement_guidance WHERE requirement_id = $1 ORDER BY source_standard, guidance_reference',
+      [id]
+    );
+    req.guidance = guidanceRes.rows;
 
     return req;
   }

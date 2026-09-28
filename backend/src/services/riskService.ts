@@ -954,9 +954,26 @@ export class RiskService {
     const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
 
     let sql = `
-      SELECT rd.*, r.risk_code as related_risk_code, r.risk_name as related_risk_name
+      SELECT rd.*,
+        CASE WHEN rd.status = 'active' AND rd.expiry_date < CURRENT_DATE THEN 'expired' ELSE rd.status END AS status,
+        COUNT(rdr.risk_id)::int AS linked_risk_count,
+        COALESCE(json_agg(json_build_object(
+          'id', r.id,
+          'risk_code', r.risk_code,
+          'risk_name', r.risk_name,
+          'inherent_rating', ra.inherent_rating,
+          'current_rating', ra.current_rating,
+          'treatment_strategy', rt.treatment_strategy,
+          'status', r.status
+        ) ORDER BY r.risk_code) FILTER (WHERE r.id IS NOT NULL), '[]'::json) AS related_risks,
+        (array_agg(ra.current_rating ORDER BY CASE ra.current_rating
+          WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC)
+          FILTER (WHERE ra.current_rating IS NOT NULL))[1] AS highest_current_risk_rating
       FROM risk_deviations rd
-      LEFT JOIN risks r ON rd.related_risk_id = r.id
+      LEFT JOIN risk_deviation_risks rdr ON rdr.deviation_id = rd.id
+      LEFT JOIN risks r ON r.id = rdr.risk_id
+      LEFT JOIN risk_assessments ra ON ra.risk_id = r.id
+      LEFT JOIN risk_treatments rt ON rt.risk_id = r.id
       WHERE 1=1
     `;
     const params: any[] = [];
@@ -978,39 +995,70 @@ export class RiskService {
       idx++;
     }
 
-    sql += ' ORDER BY rd.expiry_date ASC';
+    sql += ' GROUP BY rd.id ORDER BY rd.expiry_date ASC';
 
     const res = await query<RiskDeviation>(sql, params);
     return res.rows;
   }
 
   static async createDeviation(data: Partial<RiskDeviation>, user?: any, ip?: string): Promise<RiskDeviation> {
-    const res = await query<RiskDeviation>(`
+    const created = await withTransaction(async (client) => {
+      const year = new Date().getFullYear();
+      const sequenceKey = `deviation:${year}`;
+      const sequenceRes = await client.query<{ next_value: string }>(`
+        INSERT INTO grc_number_sequences (sequence_key, next_value)
+        VALUES ($1, 2)
+        ON CONFLICT (sequence_key) DO UPDATE SET
+          next_value = grc_number_sequences.next_value + 1,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING next_value
+      `, [sequenceKey]);
+      const deviationCode = `DEV-${year}-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
+      const riskIds = [...new Set((data.risk_ids || (data.related_risk_id ? [data.related_risk_id] : [])).filter(Boolean))];
+      if (riskIds.length > 0) {
+        const risks = await client.query('SELECT id FROM risks WHERE id = ANY($1::uuid[])', [riskIds]);
+        if (risks.rows.length !== riskIds.length) {
+          const err: any = new Error('One or more related risk scenarios do not exist');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      if (data.approval_status === 'approved' && riskIds.length === 0) {
+        const err: any = new Error('At least one related risk scenario is required before approval.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const res = await client.query<RiskDeviation>(`
       INSERT INTO risk_deviations (
         deviation_code, system_name, business_unit, requestor_id, requestor_name,
         description, justification, related_risk_id, risk_rating, compensating_measures,
-        requested_start_date, expiry_date, review_status, approval_status, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        requested_start_date, expiry_date, review_status, approval_status, status, deviated_requirement, review_date, approval_comments
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'low', $9, $10, $11, $12, $13, $14, $15, $16, $17)
       RETURNING *
-    `, [
-      data.deviation_code,
+      `, [
+      deviationCode,
       data.system_name,
       data.business_unit || 'Enterprise BU',
       user?.userId || null,
       data.requestor_name || user?.fullName || 'BU Requestor',
       data.description,
       data.justification,
-      data.related_risk_id || null,
-      data.risk_rating || 'medium',
+      riskIds[0] || null,
       data.compensating_measures,
       data.requested_start_date || new Date().toISOString().split('T')[0],
       data.expiry_date,
       data.review_status || 'pending_review',
       data.approval_status || 'pending',
-      data.status || 'pending'
-    ]);
-
-    const created = res.rows[0];
+      data.approval_status === 'approved' ? 'active' : (data.status || 'pending'),
+      data.deviated_requirement || null,
+      data.review_date || null,
+      data.approval_comments || null
+      ]);
+      for (const riskId of riskIds) {
+        await client.query('INSERT INTO risk_deviation_risks (deviation_id, risk_id) VALUES ($1, $2)', [res.rows[0].id, riskId]);
+      }
+      return res.rows[0];
+    });
 
     await logAuditTrail({
       userId: user?.userId,
@@ -1028,56 +1076,83 @@ export class RiskService {
   }
 
   static async updateDeviation(id: string, updates: Partial<RiskDeviation>, user?: any, ip?: string): Promise<RiskDeviation> {
-    const currentRes = await query<RiskDeviation>('SELECT * FROM risk_deviations WHERE id = $1', [id]);
-    if (currentRes.rows.length === 0) {
-      const err: any = new Error('Deviation not found');
-      err.statusCode = 404;
-      throw err;
-    }
-    const current = currentRes.rows[0];
-
-    const approverId = updates.approval_status === 'approved' ? (user?.userId || current.approver_id) : current.approver_id;
-    const approverName = updates.approval_status === 'approved' ? (user?.fullName || current.approver_name) : current.approver_name;
-    const status = updates.approval_status === 'approved' ? 'active' : (updates.approval_status === 'rejected' ? 'revoked' : (updates.status || current.status));
-
-    const res = await query<RiskDeviation>(`
+    const { current, updated } = await withTransaction(async (client) => {
+      const currentRes = await client.query<RiskDeviation>('SELECT * FROM risk_deviations WHERE id = $1 FOR UPDATE', [id]);
+      if (currentRes.rows.length === 0) {
+        const err: any = new Error('Deviation not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const current = currentRes.rows[0];
+      const existingLinks = await client.query<{ risk_id: string }>('SELECT risk_id FROM risk_deviation_risks WHERE deviation_id = $1', [id]);
+      const riskIds = updates.risk_ids === undefined
+        ? existingLinks.rows.map((row) => row.risk_id)
+        : [...new Set(updates.risk_ids.filter(Boolean))];
+      if (riskIds.length > 0) {
+        const risks = await client.query('SELECT id FROM risks WHERE id = ANY($1::uuid[])', [riskIds]);
+        if (risks.rows.length !== riskIds.length) {
+          const err: any = new Error('One or more related risk scenarios do not exist');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      const approvalStatus = updates.approval_status || current.approval_status;
+      if (approvalStatus === 'approved' && riskIds.length === 0) {
+        const err: any = new Error('At least one related risk scenario is required before approval.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const approverId = approvalStatus === 'approved' ? (user?.userId || current.approver_id) : current.approver_id;
+      const approverName = approvalStatus === 'approved' ? (user?.fullName || current.approver_name) : current.approver_name;
+      const status = approvalStatus === 'approved' ? 'active' : (approvalStatus === 'rejected' ? 'revoked' : (updates.status || current.status));
+      const res = await client.query<RiskDeviation>(`
       UPDATE risk_deviations SET
         system_name = COALESCE($1, system_name),
         business_unit = COALESCE($2, business_unit),
         description = COALESCE($3, description),
         justification = COALESCE($4, justification),
-        related_risk_id = COALESCE($5, related_risk_id),
-        risk_rating = COALESCE($6, risk_rating),
-        compensating_measures = COALESCE($7, compensating_measures),
-        requested_start_date = COALESCE($8, requested_start_date),
-        expiry_date = COALESCE($9, expiry_date),
-        review_status = COALESCE($10, review_status),
-        approval_status = COALESCE($11, approval_status),
-        approver_id = $12,
-        approver_name = $13,
-        status = $14,
+        related_risk_id = $5,
+        compensating_measures = COALESCE($6, compensating_measures),
+        requested_start_date = COALESCE($7, requested_start_date),
+        expiry_date = COALESCE($8, expiry_date),
+        review_status = COALESCE($9, review_status),
+        approval_status = $10,
+        approver_id = $11,
+        approver_name = $12,
+        status = $13,
+        deviated_requirement = COALESCE($14, deviated_requirement),
+        review_date = COALESCE($15, review_date),
+        approval_comments = COALESCE($16, approval_comments),
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $15
+      WHERE id = $17
       RETURNING *
-    `, [
+      `, [
       updates.system_name,
       updates.business_unit,
       updates.description,
       updates.justification,
-      updates.related_risk_id,
-      updates.risk_rating,
+      riskIds[0] || null,
       updates.compensating_measures,
       updates.requested_start_date,
       updates.expiry_date,
       updates.review_status,
-      updates.approval_status,
+      approvalStatus,
       approverId,
       approverName,
       status,
+      updates.deviated_requirement,
+      updates.review_date,
+      updates.approval_comments,
       id
-    ]);
-
-    const updated = res.rows[0];
+      ]);
+      if (updates.risk_ids !== undefined) {
+        await client.query('DELETE FROM risk_deviation_risks WHERE deviation_id = $1', [id]);
+        for (const riskId of riskIds) {
+          await client.query('INSERT INTO risk_deviation_risks (deviation_id, risk_id) VALUES ($1, $2)', [id, riskId]);
+        }
+      }
+      return { current, updated: res.rows[0] };
+    });
 
     await logAuditTrail({
       userId: user?.userId,

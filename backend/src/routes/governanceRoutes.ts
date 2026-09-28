@@ -37,6 +37,7 @@ router.post('/policy-drafts/ai/summarize-diff', authenticateJWT, GovernanceContr
 // Policy Governance Endpoints
 router.get('/policy-drafts', authenticateJWT, GovernanceController.listPolicyDrafts);
 router.get('/policy-drafts/:id', authenticateJWT, GovernanceController.getPolicyDraftById);
+router.get('/policy-drafts/:id/preview', authenticateJWT, GovernanceController.previewPolicyFile);
 router.get('/policy-drafts/:id/download', authenticateJWT, GovernanceController.downloadFile);
 router.post('/policy-drafts', authenticateJWT, requireRoles(['admin', 'grc_user']), upload.single('file'), GovernanceController.createPolicyDraft);
 router.put('/policy-drafts/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.updatePolicyDraft);

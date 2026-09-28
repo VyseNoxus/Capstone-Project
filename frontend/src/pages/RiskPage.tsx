@@ -105,12 +105,12 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
 
   // New Deviation Form
   const [deviationForm, setDeviationForm] = useState<any>({
-    deviation_code: 'DEV-2026-003',
     system_name: '',
     business_unit: 'Financial Technology',
     description: '',
     justification: '',
-    risk_rating: 'medium',
+    deviated_requirement: '',
+    risk_ids: [],
     compensating_measures: '',
     requested_start_date: new Date().toISOString().split('T')[0],
     expiry_date: new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString().split('T')[0]
@@ -273,6 +273,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
       loadRiskData();
     } catch (err) {
       console.error('Failed to create deviation:', err);
+      alert(err instanceof Error ? err.message : 'Failed to create deviation');
     }
   };
 
@@ -300,7 +301,8 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     business_unit: '',
     description: '',
     justification: '',
-    risk_rating: 'medium',
+    deviated_requirement: '',
+    risk_ids: [],
     compensating_measures: '',
     requested_start_date: '',
     expiry_date: '',
@@ -362,7 +364,8 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
       business_unit: dev.business_unit,
       description: dev.description,
       justification: dev.justification,
-      risk_rating: dev.risk_rating,
+      deviated_requirement: dev.deviated_requirement || '',
+      risk_ids: dev.related_risks?.map((risk) => risk.id) || (dev.related_risk_id ? [dev.related_risk_id] : []),
       compensating_measures: dev.compensating_measures || '',
       requested_start_date: dev.requested_start_date ? new Date(dev.requested_start_date).toISOString().split('T')[0] : '',
       expiry_date: dev.expiry_date ? new Date(dev.expiry_date).toISOString().split('T')[0] : '',
@@ -463,7 +466,8 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     { header: 'System', accessor: 'system_name', sortable: true },
     { header: 'Business Unit', accessor: 'business_unit', sortable: true },
     { header: 'Requestor', accessor: 'requestor_name', sortable: true },
-    { header: 'Risk Rating', accessor: (r) => <StatusBadge status={r.risk_rating} size="sm" />, sortable: true },
+    { header: 'Related Risks', accessor: (r) => <span className="text-xs text-grc-300">{r.related_risks?.length || 0} Risk{(r.related_risks?.length || 0) === 1 ? '' : 's'}</span>, sortable: true },
+    { header: 'Highest Current Rating', accessor: (r) => r.highest_current_risk_rating ? <StatusBadge status={r.highest_current_risk_rating} size="sm" /> : <span className="text-xs text-grc-400">Not linked</span>, sortable: true },
     { header: 'Expiry Date', accessor: (r) => new Date(r.expiry_date).toLocaleDateString(), sortable: true },
     { header: 'Approval', accessor: (r) => <StatusBadge status={r.approval_status} size="sm" />, sortable: true },
     { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
@@ -945,10 +949,9 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Deviation Code</label>
               <input
                 type="text"
-                required
-                value={deviationForm.deviation_code}
-                onChange={(e) => setDeviationForm({ ...deviationForm, deviation_code: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+                readOnly
+                value="Generated when the deviation is submitted"
+                className="w-full p-2.5 bg-grc-900/70 border border-grc-700 rounded-xl text-grc-400 font-mono cursor-not-allowed"
               />
             </div>
             <div>
@@ -999,6 +1002,18 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
           </div>
 
           <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Deviated Requirement / Control</label>
+            <textarea
+              rows={2}
+              required
+              value={deviationForm.deviated_requirement}
+              onChange={(e) => setDeviationForm({ ...deviationForm, deviated_requirement: e.target.value })}
+              placeholder="e.g. Privileged administrative access must use MFA."
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
+          <div>
             <label className="block font-semibold text-grc-300 uppercase mb-1">Compensating Controls & Measures</label>
             <textarea
               rows={2}
@@ -1010,30 +1025,21 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Risk Rating</label>
-              <select
-                value={deviationForm.risk_rating}
-                onChange={(e) => setDeviationForm({ ...deviationForm, risk_rating: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
-              </select>
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Related Risk Scenarios</label>
+            <div className="max-h-36 overflow-y-auto space-y-1.5 p-2.5 bg-grc-800 border border-grc-700 rounded-xl">
+              {risks.map((risk) => (
+                <label key={risk.id} className="flex items-center justify-between gap-3 text-xs text-grc-200 cursor-pointer">
+                  <span><span className="font-mono text-brand-300">{risk.risk_code}</span> {risk.risk_name}</span>
+                  <input type="checkbox" checked={deviationForm.risk_ids.includes(risk.id)} onChange={() => setDeviationForm({ ...deviationForm, risk_ids: deviationForm.risk_ids.includes(risk.id) ? deviationForm.risk_ids.filter((id: string) => id !== risk.id) : [...deviationForm.risk_ids, risk.id] })} />
+                </label>
+              ))}
             </div>
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Expiration Date</label>
-              <input
-                type="date"
-                required
-                value={deviationForm.expiry_date}
-                onChange={(e) => setDeviationForm({ ...deviationForm, expiry_date: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              />
-            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Expiration Date</label>
+            <input type="date" required value={deviationForm.expiry_date} onChange={(e) => setDeviationForm({ ...deviationForm, expiry_date: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -1254,6 +1260,11 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
           </div>
 
           <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Deviated Requirement / Control</label>
+            <textarea rows={2} required value={editDeviationForm.deviated_requirement} onChange={(e) => setEditDeviationForm({ ...editDeviationForm, deviated_requirement: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+          </div>
+
+          <div>
             <label className="block font-semibold text-grc-300 uppercase mb-1">Compensating Security Controls</label>
             <textarea
               rows={2}
@@ -1264,20 +1275,19 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Risk Rating</label>
-              <select
-                value={editDeviationForm.risk_rating}
-                onChange={(e) => setEditDeviationForm({ ...editDeviationForm, risk_rating: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
-              </select>
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Related Risk Scenarios</label>
+            <div className="max-h-36 overflow-y-auto space-y-1.5 p-2.5 bg-grc-800 border border-grc-700 rounded-xl">
+              {risks.map((risk) => (
+                <label key={risk.id} className="flex items-center justify-between gap-3 text-xs text-grc-200 cursor-pointer">
+                  <span><span className="font-mono text-brand-300">{risk.risk_code}</span> {risk.risk_name}</span>
+                  <input type="checkbox" checked={editDeviationForm.risk_ids.includes(risk.id)} onChange={() => setEditDeviationForm({ ...editDeviationForm, risk_ids: editDeviationForm.risk_ids.includes(risk.id) ? editDeviationForm.risk_ids.filter((id: string) => id !== risk.id) : [...editDeviationForm.risk_ids, risk.id] })} />
+                </label>
+              ))}
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Approval Status</label>
               <select
@@ -1288,7 +1298,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
                 <option value="pending">Pending</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
-                <option value="expired">Expired</option>
               </select>
             </div>
             <div>

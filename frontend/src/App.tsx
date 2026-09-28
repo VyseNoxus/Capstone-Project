@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { Sidebar } from './components/layout/Sidebar';
@@ -16,13 +16,21 @@ type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
 type RiskView = 'dashboard' | 'register' | 'deviations' | 'scoring';
 type ComplianceView = 'dashboard' | 'library';
 
+const isOneOf = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T =>
+  value && allowed.includes(value as T) ? value as T : fallback;
+
 const MainApp: React.FC = () => {
   const { user, token, isLoading } = useAuth();
   const { theme } = useTheme();
-  const [currentTab, setCurrentTab] = useState<ModuleTab>('home');
-  const [governanceView, setGovernanceView] = useState<GovernanceView>('dashboard');
-  const [riskView, setRiskView] = useState<RiskView>('dashboard');
-  const [complianceView, setComplianceView] = useState<ComplianceView>('dashboard');
+  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'governance', 'risk', 'compliance', 'documents'], 'home'));
+  const [governanceView, setGovernanceView] = useState<GovernanceView>(() => isOneOf(sessionStorage.getItem('grc_governance_view'), ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
+  const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), ['dashboard', 'register', 'deviations', 'scoring'], 'dashboard'));
+  const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library'], 'dashboard'));
+
+  useEffect(() => { sessionStorage.setItem('grc_current_tab', currentTab); }, [currentTab]);
+  useEffect(() => { sessionStorage.setItem('grc_governance_view', governanceView); }, [governanceView]);
+  useEffect(() => { sessionStorage.setItem('grc_risk_view', riskView); }, [riskView]);
+  useEffect(() => { sessionStorage.setItem('grc_compliance_view', complianceView); }, [complianceView]);
 
   if (isLoading) {
     return (

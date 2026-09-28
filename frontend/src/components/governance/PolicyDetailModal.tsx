@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
+import { FilePreviewModal } from '../common/FilePreviewModal';
 import { StatusBadge } from '../common/StatusBadge';
 import { 
   FileText, 
@@ -50,6 +51,7 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [activeTab, setActiveTab] = useState<'content' | 'review' | 'mapping' | 'versions' | 'activity'>('content');
   const [isLoading, setIsLoading] = useState(false);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
   // Content edit state
   const [isEditingContent, setIsEditingContent] = useState(false);
@@ -498,6 +500,14 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                {policy.file_path && (
+                  <button
+                    onClick={() => setIsPreviewOpen(true)}
+                    className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-all"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> Read / Preview
+                  </button>
+                )}
                 {policy.file_path && (
                   <button
                     onClick={() => downloadAuthenticatedFile(`/api/governance/policy-drafts/${policy.id}/download`, policy.file_name || 'policy-document').catch((err: Error) => alert(err.message))}
@@ -1121,6 +1131,17 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
           </div>
         </Modal>
       )}
+
+        <FilePreviewModal
+          isOpen={isPreviewOpen}
+          onClose={() => setIsPreviewOpen(false)}
+          title={policy.title}
+          documentNumber={policy.document_number}
+          fileName={policy.file_name}
+          contentText={!policy.file_path ? (policy.reviewed_content || policy.generated_content) : undefined}
+          previewApiUrl={policy.file_path ? `/api/governance/policy-drafts/${policy.id}/preview` : undefined}
+          downloadUrl={policy.file_path ? `/api/governance/policy-drafts/${policy.id}/download` : undefined}
+        />
     </Modal>
   );
 };

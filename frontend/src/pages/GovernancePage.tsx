@@ -366,8 +366,10 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     { header: 'Type', accessor: (r) => <span className="text-xs text-grc-300 capitalize">{r.activity_type ? r.activity_type.replace(/_/g, ' ') : 'General'}</span>, sortable: true },
     { header: 'Owner', accessor: 'owner', sortable: true },
     { header: 'Frequency', accessor: (r) => <span className="uppercase text-[11px] font-mono font-semibold text-grc-400">{r.frequency}</span>, sortable: true },
-    { header: 'Due Date', accessor: (r) => new Date(r.due_date).toLocaleDateString(), sortable: true },
-    { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
+    { header: 'Current Due Date', accessor: (r) => new Date(r.due_date).toLocaleDateString(), sortable: true },
+    { header: 'Last Completed', accessor: (r) => r.completion_date ? new Date(r.completion_date).toLocaleDateString() : <span className="text-grc-500">-</span> },
+    { header: 'Status', accessor: (r) => <StatusBadge status={r.display_status || r.status} size="sm" />, sortable: true },
+    { header: 'Occurrence', accessor: (r) => r.is_recurring ? <span className="font-mono text-xs text-grc-300">#{r.occurrence_number || 1}</span> : <span className="text-grc-500 text-xs">One-off</span> },
     {
       header: 'Related Document',
       accessor: (r) => r.related_document_title ? (

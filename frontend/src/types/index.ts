@@ -109,6 +109,12 @@ export interface GovernanceActivity {
   related_document_title?: string;
   outcome?: string;
   follow_up_information?: string;
+  recurrence_series_id?: string;
+  previous_occurrence_id?: string;
+  completion_date?: string;
+  occurrence_number?: number;
+  is_recurring?: boolean;
+  display_status?: 'upcoming' | 'in_progress' | 'completed' | 'overdue';
   created_at: string;
   updated_at: string;
 }
@@ -301,7 +307,18 @@ export interface RiskDeviation {
   justification: string;
   related_risk_id?: string;
   related_risk_code?: string;
-  risk_rating: RiskRating;
+  risk_rating?: RiskRating;
+  risk_ids?: string[];
+  related_risks?: Array<{
+    id: string;
+    risk_code: string;
+    risk_name: string;
+    inherent_rating?: RiskRating;
+    current_rating?: RiskRating;
+    treatment_strategy?: string;
+    status: string;
+  }>;
+  highest_current_risk_rating?: RiskRating;
   compensating_measures: string;
   requested_start_date: string;
   expiry_date: string;
@@ -309,6 +326,10 @@ export interface RiskDeviation {
   approval_status: 'pending' | 'approved' | 'rejected';
   approver_name?: string;
   status: 'active' | 'expired' | 'revoked' | 'pending';
+  deviated_requirement?: string;
+  review_date?: string;
+  closure_reason?: string;
+  approval_comments?: string;
   created_at: string;
   updated_at: string;
 }
@@ -371,6 +392,13 @@ export interface FrameworkRequirement {
   source_section?: string;
   source_file_name?: string;
   parser_used?: string;
+  guidance?: Array<{
+    id: string;
+    source_standard: string;
+    guidance_reference: string;
+    guidance_text: string;
+    source_page?: number;
+  }>;
   sort_order: number;
   assessment?: {
     id?: string;
