@@ -10,7 +10,7 @@ export interface User {
   avatar_url?: string;
 }
 
-export type DocumentType = 'policy' | 'procedure' | 'standard' | 'playbook' | 'guideline';
+export type DocumentType = 'policy' | 'procedure' | 'standard' | 'playbook' | 'guideline' | 'unclassified';
 export type DocumentStatus = 'active' | 'due_soon' | 'overdue' | 'archived' | 'draft';
 
 export interface GrcDocument {
@@ -24,12 +24,24 @@ export interface GrcDocument {
   version: string;
   status: DocumentStatus;
   renewal_duration_months: number;
-  start_date: string;
-  end_date: string;
+  review_cycle_value?: number;
+  review_cycle_unit?: 'month' | 'year';
+  review_cycle_text?: string;
+  metadata_status?: 'auto_detected' | 'review_required' | 'manual';
+  start_date?: string;
+  end_date?: string;
   file_path?: string;
   file_name?: string;
   file_size?: number;
   file_mime_type?: string;
+  storage_provider?: 'local' | 'onedrive' | 'sharepoint';
+  repository_site_id?: string;
+  repository_drive_id?: string;
+  repository_item_id?: string;
+  repository_web_url?: string;
+  repository_path?: string;
+  repository_etag?: string;
+  repository_last_synced_at?: string;
   content_summary?: string;
   file_content_text?: string;
   linked_requirements?: any[];

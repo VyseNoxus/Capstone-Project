@@ -3,8 +3,30 @@ import path from 'path';
 import fs from 'fs';
 import { DocumentService } from '../services/documentService';
 import { streamFileDownload, detectMimeType, extractFileContent } from '../services/fileStorageService';
+import { extractPolicyReviewMetadata } from '../utils/policyReviewExtraction';
 
 export class DocumentController {
+  static async analyzePolicyPdf(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const file = req.file;
+      if (!file || file.mimetype !== 'application/pdf') {
+        res.status(400).json({ error: 'Validation Error', message: 'A PDF file is required for policy analysis.' });
+        return;
+      }
+      let pdfParse: any = require('pdf-parse');
+      if (pdfParse.default) pdfParse = pdfParse.default;
+      const parsed = await pdfParse(file.buffer);
+      const text = (parsed.text || '').trim();
+      if (!text) {
+        res.json({ ...extractPolicyReviewMetadata(''), warning: 'No extractable text was found in this PDF.' });
+        return;
+      }
+      res.json(extractPolicyReviewMetadata(text));
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { search, type, status, department } = req.query;
@@ -53,8 +75,8 @@ export class DocumentController {
       const file = req.file;
       const data = req.body;
 
-      if (!data.title || !data.document_type || !data.start_date || !data.end_date) {
-        res.status(400).json({ error: 'Validation Error', message: 'title, document_type, start_date, and end_date are required' });
+      if (!data.title || !data.document_type) {
+        res.status(400).json({ error: 'Validation Error', message: 'title and document_type are required' });
         return;
       }
 
@@ -71,8 +93,23 @@ export class DocumentController {
         end_date: data.end_date,
         content_summary: data.content_summary,
         file_content_text: data.file_content_text,
-        preview_html: data.preview_html || null
+        preview_html: data.preview_html || null,
+        storage_provider: data.storage_provider,
+        repository_site_id: data.repository_site_id,
+        repository_drive_id: data.repository_drive_id,
+        repository_item_id: data.repository_item_id,
+        repository_web_url: data.repository_web_url,
+        repository_path: data.repository_path,
+        repository_etag: data.repository_etag,
+        review_cycle_value: data.review_cycle_value ? parseInt(data.review_cycle_value, 10) : undefined,
+        review_cycle_unit: data.review_cycle_unit,
+        review_cycle_text: data.review_cycle_text,
+        metadata_status: data.metadata_status
       };
+
+      if (data.file_name) docData.file_name = data.file_name;
+      if (data.file_size) docData.file_size = parseInt(data.file_size, 10);
+      if (data.file_mime_type) docData.file_mime_type = data.file_mime_type;
 
       if (file) {
         docData.file_path = file.path;
@@ -95,6 +132,8 @@ export class DocumentController {
       const data = req.body;
 
       const updates: any = { ...data };
+      if (data.renewal_duration_months) updates.renewal_duration_months = parseInt(data.renewal_duration_months, 10);
+      if (data.review_cycle_value) updates.review_cycle_value = parseInt(data.review_cycle_value, 10);
       if (file) {
         updates.file_path = file.path;
         updates.file_name = file.originalname;

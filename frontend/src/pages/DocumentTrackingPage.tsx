@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { 
   FileText, 
   Plus, 
@@ -14,7 +14,8 @@ import {
   ExternalLink,
   ShieldCheck,
   ClipboardCheck,
-  Filter
+  Filter,
+  RefreshCw
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
@@ -24,9 +25,35 @@ import { FilePreviewModal } from '../components/common/FilePreviewModal';
 import { api } from '../services/api';
 import { GrcDocument, DocumentType, DocumentStatus } from '../types';
 import { useAuth } from '../contexts/AuthContext';
+import { isMicrosoftAuthConfigured, microsoftAuthInstance } from '../services/microsoftAuth';
+import { MicrosoftGraphDocumentProvider, RepositoryConflictError } from '../services/repository/MicrosoftGraphDocumentProvider';
+
+type ReviewCycleUnit = 'month' | 'year';
+
+function calculateNextReviewDate(effectiveDate: string, value: number | null, unit: ReviewCycleUnit): string {
+  if (!effectiveDate || !value || value < 1) return '';
+  const [year, month, day] = effectiveDate.split('-').map(Number);
+  const offset = unit === 'year' ? value * 12 : value;
+  const targetMonthIndex = month - 1 + offset;
+  const targetYear = year + Math.floor(targetMonthIndex / 12);
+  const targetMonth = targetMonthIndex % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
+}
+
+function classifyDocumentType(fileName: string): DocumentType {
+  const prefix = fileName.trim().toUpperCase().match(/^(POL|SOP|PROC|STD|PB|PLAYBOOK|GUI|GUIDELINE)[_-]/)?.[1];
+  if (prefix === 'POL') return 'policy';
+  if (prefix === 'SOP' || prefix === 'PROC') return 'procedure';
+  if (prefix === 'STD') return 'standard';
+  if (prefix === 'PB' || prefix === 'PLAYBOOK') return 'playbook';
+  if (prefix === 'GUI' || prefix === 'GUIDELINE') return 'guideline';
+  return 'unclassified';
+}
 
 export const DocumentTrackingPage: React.FC = () => {
   const { user } = useAuth();
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<GrcDocument[]>([]);
   const [stats, setStats] = useState({ total: 0, active: 0, due_soon: 0, overdue: 0 });
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -35,11 +62,15 @@ export const DocumentTrackingPage: React.FC = () => {
   const [selectedDoc, setSelectedDoc] = useState<any>(null);
   const [previewDoc, setPreviewDoc] = useState<GrcDocument | null>(null);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [isRepositoryUploading, setIsRepositoryUploading] = useState(false);
+  const [isRepositorySyncing, setIsRepositorySyncing] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingDoc, setEditingDoc] = useState<GrcDocument | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [editFormError, setEditFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [lifecycleNotice, setLifecycleNotice] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     title: '',
@@ -49,6 +80,9 @@ export const DocumentTrackingPage: React.FC = () => {
     owner_name: user?.full_name || 'Policy Owner',
     version: '1.0',
     renewal_duration_months: 12,
+    review_cycle_value: 1 as number | null,
+    review_cycle_unit: 'year' as ReviewCycleUnit,
+    review_cycle_text: '',
     start_date: new Date().toISOString().split('T')[0],
     end_date: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
     content_summary: '',
@@ -67,12 +101,31 @@ export const DocumentTrackingPage: React.FC = () => {
     owner_name: '',
     version: '1.0',
     renewal_duration_months: 12,
+    review_cycle_value: 1 as number | null,
+    review_cycle_unit: 'year' as ReviewCycleUnit,
+    review_cycle_text: '',
     start_date: '',
     end_date: '',
     content_summary: '',
     file_content_text: '',
     file: null as File | null
   });
+
+  const updateFormLifecycle = (updates: Partial<Pick<typeof form, 'start_date' | 'review_cycle_value' | 'review_cycle_unit'>>) => {
+    setForm((current) => {
+      const next = { ...current, ...updates };
+      const months = next.review_cycle_value ? next.review_cycle_value * (next.review_cycle_unit === 'year' ? 12 : 1) : 0;
+      return { ...next, renewal_duration_months: months, end_date: calculateNextReviewDate(next.start_date, next.review_cycle_value, next.review_cycle_unit) };
+    });
+  };
+
+  const updateEditFormLifecycle = (updates: Partial<Pick<typeof editForm, 'start_date' | 'review_cycle_value' | 'review_cycle_unit'>>) => {
+    setEditForm((current) => {
+      const next = { ...current, ...updates };
+      const months = next.review_cycle_value ? next.review_cycle_value * (next.review_cycle_unit === 'year' ? 12 : 1) : 0;
+      return { ...next, renewal_duration_months: months, end_date: calculateNextReviewDate(next.start_date, next.review_cycle_value, next.review_cycle_unit) };
+    });
+  };
 
   const loadDocuments = async () => {
     try {
@@ -125,6 +178,9 @@ export const DocumentTrackingPage: React.FC = () => {
       owner_name: doc.owner_name || '',
       version: doc.version || '1.0',
       renewal_duration_months: doc.renewal_duration_months || 12,
+      review_cycle_value: doc.review_cycle_value || (doc.renewal_duration_months % 12 === 0 ? doc.renewal_duration_months / 12 : doc.renewal_duration_months),
+      review_cycle_unit: doc.review_cycle_unit || (doc.renewal_duration_months % 12 === 0 ? 'year' : 'month'),
+      review_cycle_text: doc.review_cycle_text || '',
       start_date: doc.start_date ? new Date(doc.start_date).toISOString().split('T')[0] : '',
       end_date: doc.end_date ? new Date(doc.end_date).toISOString().split('T')[0] : '',
       content_summary: doc.content_summary || '',
@@ -147,7 +203,11 @@ export const DocumentTrackingPage: React.FC = () => {
       formData.append('department', editForm.department);
       formData.append('owner_name', editForm.owner_name);
       formData.append('version', editForm.version);
+      formData.append('metadata_status', 'manual');
       formData.append('renewal_duration_months', String(editForm.renewal_duration_months));
+      if (editForm.review_cycle_value) formData.append('review_cycle_value', String(editForm.review_cycle_value));
+      formData.append('review_cycle_unit', editForm.review_cycle_unit);
+      if (editForm.review_cycle_text) formData.append('review_cycle_text', editForm.review_cycle_text);
       formData.append('start_date', editForm.start_date);
       formData.append('end_date', editForm.end_date);
       if (editForm.content_summary) formData.append('content_summary', editForm.content_summary);
@@ -186,6 +246,153 @@ export const DocumentTrackingPage: React.FC = () => {
     }
   };
 
+  const handleRepositoryUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!isMicrosoftAuthConfigured) {
+      setUploadStatus('OneDrive is not configured for this environment.');
+      return;
+    }
+    setIsRepositoryUploading(true);
+    setUploadStatus('Connecting to OneDrive...');
+    try {
+      const provider = new MicrosoftGraphDocumentProvider(microsoftAuthInstance);
+      if (!provider.isConnected()) await provider.connect();
+      const [drive, root] = await Promise.all([provider.getDrive(), provider.getDocumentTrackingRoot()]);
+      setUploadStatus('Uploading file to OneDrive...');
+      const item = await provider.uploadFile(root.id, file);
+      const documentType = classifyDocumentType(item.name);
+      let analysis: Awaited<ReturnType<typeof api.analyzePolicyPdf>> | null = null;
+      if (item.name.toLowerCase().endsWith('.pdf')) {
+        try {
+          const content = await provider.getFileContent(item.id);
+          const analysisData = new FormData();
+          analysisData.append('file', content, item.name);
+          analysis = await api.analyzePolicyPdf(analysisData);
+        } catch {
+          // The OneDrive file remains valid; its lifecycle record is marked for review below.
+        }
+      }
+      const metadataDetected = Boolean(analysis?.effectiveDate && analysis?.reviewCycleValue && analysis?.reviewCycleUnit && analysis?.nextReviewDate && documentType !== 'unclassified');
+      const formData = new FormData();
+      formData.append('title', item.name.replace(/\.[^.]+$/, ''));
+      formData.append('document_type', documentType);
+      formData.append('department', user?.department || 'Cybersecurity Governance');
+      formData.append('owner_name', user?.full_name || 'Policy Owner');
+      formData.append('version', '1.0');
+      formData.append('storage_provider', 'onedrive');
+      formData.append('repository_drive_id', drive.id);
+      formData.append('repository_item_id', item.id);
+      formData.append('repository_web_url', item.webUrl || '');
+      formData.append('repository_path', `GRC Repository/Document Tracker/${item.name}`);
+      formData.append('repository_etag', item.etag || '');
+      formData.append('file_name', item.name);
+      formData.append('file_size', String(item.size || file.size));
+      formData.append('file_mime_type', item.mimeType || file.type || 'application/octet-stream');
+      formData.append('metadata_status', metadataDetected ? 'auto_detected' : 'review_required');
+      if (analysis?.effectiveDate) formData.append('start_date', analysis.effectiveDate);
+      if (analysis?.nextReviewDate) formData.append('end_date', analysis.nextReviewDate);
+      if (analysis?.reviewCycleValue && analysis.reviewCycleUnit) {
+        formData.append('review_cycle_value', String(analysis.reviewCycleValue));
+        formData.append('review_cycle_unit', analysis.reviewCycleUnit);
+        formData.append('renewal_duration_months', String(analysis.reviewCycleValue * (analysis.reviewCycleUnit === 'year' ? 12 : 1)));
+      }
+      if (analysis?.reviewCycleText) formData.append('review_cycle_text', analysis.reviewCycleText);
+      setUploadStatus('Creating the document lifecycle record...');
+      await api.createDocument(formData);
+      await loadDocuments();
+      setUploadStatus(metadataDetected ? 'Uploaded to OneDrive and registered with auto-detected metadata.' : 'Uploaded to OneDrive. Metadata requires review.');
+    } catch (error) {
+      if (error instanceof RepositoryConflictError) {
+        setUploadStatus('A file with this name already exists in Document Tracker. Rename the file or start a controlled revision.');
+      } else {
+        setUploadStatus(error instanceof Error ? error.message : 'The file could not be uploaded to OneDrive.');
+      }
+    } finally {
+      setIsRepositoryUploading(false);
+    }
+  };
+
+  const syncOneDriveFiles = async () => {
+    if (!isMicrosoftAuthConfigured) {
+      setUploadStatus('OneDrive is not configured for this environment.');
+      return;
+    }
+    setIsRepositorySyncing(true);
+    setUploadStatus('Reading files from OneDrive Document Tracker...');
+    try {
+      const provider = new MicrosoftGraphDocumentProvider(microsoftAuthInstance);
+      if (!provider.isConnected()) await provider.connect();
+      const [drive, root] = await Promise.all([provider.getDrive(), provider.getDocumentTrackingRoot()]);
+      const repositoryFiles = await provider.listDescendants(root.id);
+      const existingItemIds = new Set(documents.filter((document) => document.storage_provider === 'onedrive').map((document) => document.repository_item_id).filter(Boolean));
+      const missingFiles = repositoryFiles.filter((item) => !existingItemIds.has(item.id));
+      let imported = 0;
+      let failed = 0;
+      const importFile = async (item: typeof missingFiles[number]) => {
+        const documentType = classifyDocumentType(item.name);
+        let analysis: Awaited<ReturnType<typeof api.analyzePolicyPdf>> | null = null;
+        if (item.name.toLowerCase().endsWith('.pdf')) {
+          try {
+            const content = await provider.getFileContent(item.id);
+            const analysisData = new FormData();
+            analysisData.append('file', content, item.name);
+            analysis = await api.analyzePolicyPdf(analysisData);
+          } catch {
+            // A file that cannot be analyzed is still imported for manual review.
+          }
+        }
+        const metadataDetected = Boolean(analysis?.effectiveDate && analysis?.reviewCycleValue && analysis?.reviewCycleUnit && analysis?.nextReviewDate && documentType !== 'unclassified');
+        const formData = new FormData();
+        formData.append('title', item.name.replace(/\.[^.]+$/, ''));
+        formData.append('document_type', documentType);
+        formData.append('department', user?.department || 'Cybersecurity Governance');
+        formData.append('owner_name', user?.full_name || 'Policy Owner');
+        formData.append('version', '1.0');
+        formData.append('storage_provider', 'onedrive');
+        formData.append('repository_drive_id', drive.id);
+        formData.append('repository_item_id', item.id);
+        formData.append('repository_web_url', item.webUrl || '');
+        formData.append('repository_path', item.parentPath ? `${item.parentPath.replace(/^.*root:/, '').replace(/^\//, '')}/${item.name}` : `GRC Repository/Document Tracker/${item.name}`);
+        formData.append('repository_etag', item.etag || '');
+        formData.append('file_name', item.name);
+        formData.append('file_size', String(item.size || ''));
+        formData.append('file_mime_type', item.mimeType || 'application/octet-stream');
+        formData.append('metadata_status', metadataDetected ? 'auto_detected' : 'review_required');
+        if (analysis?.effectiveDate) formData.append('start_date', analysis.effectiveDate);
+        if (analysis?.nextReviewDate) formData.append('end_date', analysis.nextReviewDate);
+        if (analysis?.reviewCycleValue && analysis.reviewCycleUnit) {
+          formData.append('review_cycle_value', String(analysis.reviewCycleValue));
+          formData.append('review_cycle_unit', analysis.reviewCycleUnit);
+          formData.append('renewal_duration_months', String(analysis.reviewCycleValue * (analysis.reviewCycleUnit === 'year' ? 12 : 1)));
+        }
+        if (analysis?.reviewCycleText) formData.append('review_cycle_text', analysis.reviewCycleText);
+        await api.createDocument(formData);
+        imported++;
+      };
+      const batchSize = 2;
+      for (let start = 0; start < missingFiles.length; start += batchSize) {
+        const batch = missingFiles.slice(start, start + batchSize);
+        setUploadStatus(`Syncing ${Math.min(start + 1, missingFiles.length)}-${Math.min(start + batch.length, missingFiles.length)} of ${missingFiles.length} OneDrive file${missingFiles.length === 1 ? '' : 's'}...`);
+        const results = await Promise.allSettled(batch.map(importFile));
+        failed += results.filter((result) => result.status === 'rejected').length;
+      }
+      await loadDocuments();
+      if (!missingFiles.length) {
+        setUploadStatus('All OneDrive Document Tracker files are already listed.');
+      } else if (failed) {
+        setUploadStatus(`Imported ${imported} OneDrive file${imported === 1 ? '' : 's'}; ${failed} require another sync attempt.`);
+      } else {
+        setUploadStatus(`Imported ${imported} OneDrive file${imported === 1 ? '' : 's'} into Document Tracking.`);
+      }
+    } catch (error) {
+      setUploadStatus(error instanceof Error ? error.message : 'OneDrive files could not be synchronized.');
+    } finally {
+      setIsRepositorySyncing(false);
+    }
+  };
+
   const handleCreateDocument = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -199,12 +406,14 @@ export const DocumentTrackingPage: React.FC = () => {
       formData.append('owner_name', form.owner_name);
       formData.append('version', form.version);
       formData.append('renewal_duration_months', String(form.renewal_duration_months));
+      if (form.review_cycle_value) formData.append('review_cycle_value', String(form.review_cycle_value));
+      formData.append('review_cycle_unit', form.review_cycle_unit);
+      if (form.review_cycle_text) formData.append('review_cycle_text', form.review_cycle_text);
       formData.append('start_date', form.start_date);
       formData.append('end_date', form.end_date);
       if (form.content_summary) formData.append('content_summary', form.content_summary);
       if (form.file_content_text) formData.append('file_content_text', form.file_content_text);
       if (form.file) formData.append('file', form.file);
-
       await api.createDocument(formData);
       setIsUploadModalOpen(false);
       setForm(prev => ({
@@ -232,14 +441,16 @@ export const DocumentTrackingPage: React.FC = () => {
     },
     { header: 'Document Title', accessor: 'title', sortable: true },
     { header: 'Type', accessor: (r) => <StatusBadge status={r.document_type} size="sm" />, sortable: true },
+    { header: 'Metadata', accessor: (r) => <span className={r.metadata_status === 'review_required' ? 'text-amber-300 font-semibold' : 'text-emerald-300'}>{r.metadata_status === 'review_required' ? 'Review Required' : r.metadata_status === 'auto_detected' ? 'Auto Detected' : 'Manual'}</span> },
     { header: 'Department', accessor: 'department', sortable: true },
     { header: 'Owner', accessor: 'owner_name', sortable: true },
     { header: 'Version', accessor: (r) => <span className="font-mono text-xs text-grc-400">v{r.version}</span> },
+    { header: 'Review Cycle', accessor: (r) => <span className="font-mono text-xs text-grc-300">{r.review_cycle_value ? `${r.review_cycle_value} ${r.review_cycle_unit}${r.review_cycle_value === 1 ? '' : 's'}` : `${r.renewal_duration_months} months`}</span> },
     {
       header: 'Review Due Date (End Date)',
       accessor: (r) => (
         <span className="font-mono text-xs text-white">
-          {new Date(r.end_date).toLocaleDateString()}
+          {r.end_date ? new Date(r.end_date).toLocaleDateString() : 'Not set'}
         </span>
       ),
       sortable: true
@@ -268,10 +479,12 @@ export const DocumentTrackingPage: React.FC = () => {
               e.stopPropagation();
               handleOpenEditDoc(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs flex items-center gap-1 border border-grc-700"
-            title="Edit Document"
+            className={r.metadata_status === 'review_required'
+              ? 'px-2 py-1.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-200 text-xs flex items-center gap-1 border border-amber-500/40'
+              : 'p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs flex items-center gap-1 border border-grc-700'}
+            title={r.metadata_status === 'review_required' ? 'Review Metadata' : 'Edit Document'}
           >
-            <Edit className="w-3.5 h-3.5" />
+            <Edit className="w-3.5 h-3.5" />{r.metadata_status === 'review_required' && 'Review Metadata'}
           </button>
           <button
             onClick={(e) => {
@@ -384,13 +597,22 @@ export const DocumentTrackingPage: React.FC = () => {
           </button>
         </div>
 
-        <button
-          onClick={() => setIsUploadModalOpen(true)}
-          className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
-        >
-          <Plus className="w-4 h-4" /> Upload / Register Document
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={syncOneDriveFiles} disabled={isRepositorySyncing || isRepositoryUploading} className="px-3 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 disabled:opacity-50 text-grc-100 text-xs font-semibold flex items-center gap-1.5 border border-grc-700">
+            <RefreshCw className={`w-4 h-4 ${isRepositorySyncing ? 'animate-spin' : ''}`} /> {isRepositorySyncing ? 'Syncing...' : 'Sync OneDrive'}
+          </button>
+          <button
+            onClick={() => uploadInputRef.current?.click()}
+            disabled={isRepositoryUploading || isRepositorySyncing}
+            className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
+          >
+            <Upload className="w-4 h-4" /> {isRepositoryUploading ? 'Uploading...' : 'Upload Document'}
+          </button>
+        </div>
       </div>
+
+      <input ref={uploadInputRef} type="file" className="hidden" onChange={handleRepositoryUpload} />
+      {uploadStatus && <div className={`p-3 border text-xs ${uploadStatus.includes('requires review') || uploadStatus.includes('exists') || uploadStatus.includes('could not') || uploadStatus.includes('not configured') ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-brand-600/10 border-brand-500/30 text-brand-100'}`}>{uploadStatus}</div>}
 
       {/* Main Document Register Table */}
       <DataTable
@@ -412,7 +634,7 @@ export const DocumentTrackingPage: React.FC = () => {
           footer={
             <div className="flex items-center justify-between w-full">
               <span className="text-xs text-grc-400 font-mono">
-                Review Due Date: {new Date(selectedDoc.end_date).toLocaleDateString()}
+                Review Due Date: {selectedDoc.end_date ? new Date(selectedDoc.end_date).toLocaleDateString() : 'Not set'}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -466,13 +688,20 @@ export const DocumentTrackingPage: React.FC = () => {
               </div>
               <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1">Renewal Frequency</span>
-                <span className="font-semibold text-white font-mono">{selectedDoc.renewal_duration_months} Months</span>
+                <span className="font-semibold text-white font-mono">{selectedDoc.review_cycle_value ? `${selectedDoc.review_cycle_value} ${selectedDoc.review_cycle_unit}${selectedDoc.review_cycle_value === 1 ? '' : 's'}` : `${selectedDoc.renewal_duration_months} Months`}</span>
               </div>
               <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1">Attached Binary</span>
                 <span className="font-mono text-grc-300 truncate block">{selectedDoc.file_name || 'In-line Text Only'}</span>
               </div>
             </div>
+
+            {selectedDoc.storage_provider === 'onedrive' && selectedDoc.repository_web_url && (
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-brand-600/10 border border-brand-500/30 text-xs">
+                <div><span className="font-semibold text-brand-200">OneDrive-backed document</span><div className="text-grc-300 mt-0.5">Repository metadata is linked to this document record.</div></div>
+                <a href={selectedDoc.repository_web_url} target="_blank" rel="noreferrer" className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-semibold inline-flex items-center gap-1"><ExternalLink className="w-3.5 h-3.5" /> Open in OneDrive</a>
+              </div>
+            )}
 
             {/* Content Summary */}
             {selectedDoc.content_summary && (
@@ -570,6 +799,11 @@ export const DocumentTrackingPage: React.FC = () => {
               <span>{formError}</span>
             </div>
           )}
+          {lifecycleNotice && (
+            <div className="p-3 rounded-xl bg-brand-600/10 border border-brand-500/30 text-brand-100 text-xs">
+              {lifecycleNotice}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -645,40 +879,42 @@ export const DocumentTrackingPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Effective Start Date</label>
               <input
                 type="date"
                 required
                 value={form.start_date}
-                onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                onChange={(e) => updateFormLifecycle({ start_date: e.target.value })}
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
               />
             </div>
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Review Due Date (End Date)</label>
-              <input
-                type="date"
-                required
-                value={form.end_date}
-                onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Renewal Cycle (Months)</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Review Cycle</label>
               <input
                 type="number"
                 min={1}
-                max={36}
                 required
-                value={form.renewal_duration_months}
-                onChange={(e) => setForm({ ...form, renewal_duration_months: parseInt(e.target.value, 10) })}
+                value={form.review_cycle_value ?? ''}
+                onChange={(e) => updateFormLifecycle({ review_cycle_value: e.target.value ? parseInt(e.target.value, 10) : null })}
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white text-center font-bold"
               />
             </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Unit</label>
+              <select value={form.review_cycle_unit} onChange={(e) => updateFormLifecycle({ review_cycle_unit: e.target.value as ReviewCycleUnit })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white">
+                <option value="year">Years</option>
+                <option value="month">Months</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Next Review Date</label>
+              <input type="date" required value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+            </div>
           </div>
+
+          {form.review_cycle_text && <p className="text-xs text-grc-400">Detected review wording: {form.review_cycle_text}</p>}
 
           <div>
             <label className="block font-semibold text-grc-300 uppercase mb-1">Content Summary</label>
@@ -729,6 +965,7 @@ export const DocumentTrackingPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
 
       {/* Edit Document Modal */}
       <Modal
@@ -822,40 +1059,42 @@ export const DocumentTrackingPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Effective Start Date</label>
               <input
                 type="date"
                 required
                 value={editForm.start_date}
-                onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })}
+                onChange={(e) => updateEditFormLifecycle({ start_date: e.target.value })}
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
               />
             </div>
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Review Due Date (End Date)</label>
-              <input
-                type="date"
-                required
-                value={editForm.end_date}
-                onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Renewal Cycle (Months)</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Review Cycle</label>
               <input
                 type="number"
                 min={1}
-                max={36}
                 required
-                value={editForm.renewal_duration_months}
-                onChange={(e) => setEditForm({ ...editForm, renewal_duration_months: parseInt(e.target.value, 10) })}
+                value={editForm.review_cycle_value ?? ''}
+                onChange={(e) => updateEditFormLifecycle({ review_cycle_value: e.target.value ? parseInt(e.target.value, 10) : null })}
                 className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white text-center font-bold"
               />
             </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Unit</label>
+              <select value={editForm.review_cycle_unit} onChange={(e) => updateEditFormLifecycle({ review_cycle_unit: e.target.value as ReviewCycleUnit })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white">
+                <option value="year">Years</option>
+                <option value="month">Months</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Next Review Date</label>
+              <input type="date" required value={editForm.end_date} onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+            </div>
           </div>
+
+          {editForm.review_cycle_text && <p className="text-xs text-grc-400">Detected review wording: {editForm.review_cycle_text}</p>}
 
           <div>
             <label className="block font-semibold text-grc-300 uppercase mb-1">Content Summary</label>

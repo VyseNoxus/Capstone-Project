@@ -92,6 +92,16 @@ export const api = {
   deleteDocument: (id: string) => request<any>(`/documents/${id}`, { method: 'DELETE' }),
   getNextDocumentNumber: (type: string, department?: string) =>
     request<{ document_number: string }>(`/documents/next-number?type=${encodeURIComponent(type)}${department ? `&department=${encodeURIComponent(department)}` : ''}`),
+  analyzePolicyPdf: (formData: FormData) => request<{
+    effectiveDate: string | null;
+    reviewCycleText: string | null;
+    reviewCycleValue: number | null;
+    reviewCycleUnit: 'month' | 'year' | null;
+    nextReviewDate: string | null;
+    effectiveDateDetected: boolean;
+    reviewCycleDetected: boolean;
+    warning?: string;
+  }>('/documents/analyze-policy', { method: 'POST', body: formData }),
 
   // Governance
   getGovernanceDashboard: () => request<any>('/governance/dashboard-metrics'),

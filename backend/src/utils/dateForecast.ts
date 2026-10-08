@@ -6,7 +6,8 @@ import { DocumentStatus } from '../types';
  * - If end_date <= today + 90 days (~3 months) -> 'due_soon'
  * - Otherwise -> 'active'
  */
-export const calculateDocumentStatus = (endDateInput: Date | string): DocumentStatus => {
+export const calculateDocumentStatus = (endDateInput?: Date | string | null): DocumentStatus => {
+  if (!endDateInput) return 'draft';
   const endDate = typeof endDateInput === 'string' ? new Date(endDateInput) : endDateInput;
   const now = new Date();
   
@@ -34,7 +35,8 @@ export const calculateDocumentStatus = (endDateInput: Date | string): DocumentSt
   return 'active';
 };
 
-export const calculateDaysRemaining = (targetDateInput: Date | string): number => {
+export const calculateDaysRemaining = (targetDateInput?: Date | string | null): number => {
+  if (!targetDateInput) return 0;
   const target = typeof targetDateInput === 'string' ? new Date(targetDateInput) : targetDateInput;
   const now = new Date();
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));

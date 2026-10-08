@@ -21,6 +21,8 @@ interface FilePreviewModalProps {
   isPdf?: boolean;
   /** Direct inline URL for embedding PDF in <iframe> */
   pdfInlineUrl?: string;
+  /** Optional repository-aware download action. */
+  onDownload?: () => Promise<void>;
 }
 
 function getExt(fileName?: string): string {
@@ -44,6 +46,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   downloadUrl,
   isPdf,
   pdfInlineUrl,
+  onDownload,
 }) => {
   const [fetchedHtml, setFetchedHtml] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -94,14 +97,15 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         {fileName || 'Document Preview'}
       </div>
       <div className="flex items-center gap-2">
-        {downloadUrl && (
+        {(downloadUrl || onDownload) && (
           <a
-            href={downloadUrl}
+            href={downloadUrl || '#'}
             className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
             onClick={(e) => {
-              // Use fetch+blob so auth headers are sent
+              // Local documents use the GRC API; repository documents provide their own action.
               e.preventDefault();
-              downloadAuthenticatedFile(downloadUrl, fileName || 'document')
+              const download = onDownload ? onDownload() : downloadAuthenticatedFile(downloadUrl!, fileName || 'document');
+              download
                 .catch((err: Error) => alert(err.message));
             }}
           >
@@ -150,6 +154,10 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             className="doc-preview-content max-h-[70vh] overflow-y-auto rounded-xl border theme-border p-5 theme-bg-primary"
             dangerouslySetInnerHTML={{ __html: htmlContent }}
           />
+        )}
+
+        {!loading && isPdfFile && !htmlContent && pdfInlineUrl && (
+          <PdfViewer url={pdfInlineUrl} fileName={fileName} />
         )}
 
         {/* ── HTML rendered content (DOCX / TXT / MD) ─────────────────── */}

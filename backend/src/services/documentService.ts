@@ -157,14 +157,25 @@ export class DocumentService {
     owner_name?: string;
     version?: string;
     renewal_duration_months?: number;
-    start_date: string;
-    end_date: string;
+    review_cycle_value?: number;
+    review_cycle_unit?: 'month' | 'year';
+    review_cycle_text?: string;
+    metadata_status?: 'auto_detected' | 'review_required' | 'manual';
+    start_date?: string;
+    end_date?: string;
     file_path?: string;
     file_name?: string;
     file_size?: number;
     file_mime_type?: string;
     content_summary?: string;
     file_content_text?: string;
+    storage_provider?: 'local' | 'onedrive' | 'sharepoint';
+    repository_site_id?: string;
+    repository_drive_id?: string;
+    repository_item_id?: string;
+    repository_web_url?: string;
+    repository_path?: string;
+    repository_etag?: string;
   }, user?: any, ip?: string): Promise<GrcDocument> {
     const status = calculateDocumentStatus(data.end_date);
 
@@ -208,13 +219,17 @@ export class DocumentService {
       }
     }
 
+    const storageProvider = data.storage_provider || 'local';
+    const repositoryLastSyncedAt = storageProvider === 'local' ? null : new Date();
     const res = await query<GrcDocument>(`
       INSERT INTO documents (
         title, document_number, document_type, department, owner_id, owner_name,
-        version, status, renewal_duration_months, start_date, end_date,
+        version, status, metadata_status, renewal_duration_months, review_cycle_value, review_cycle_unit, review_cycle_text, start_date, end_date,
         file_path, file_name, file_size, file_mime_type, content_summary,
-        file_content_text, preview_html, created_by, updated_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19)
+        file_content_text, preview_html, storage_provider, repository_site_id,
+        repository_drive_id, repository_item_id, repository_web_url, repository_path,
+        repository_etag, repository_last_synced_at, created_by, updated_by
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $31)
       RETURNING *
     `, [
       data.title,
@@ -225,9 +240,13 @@ export class DocumentService {
       data.owner_name || null,
       data.version || '1.0',
       status,
+      data.metadata_status || 'manual',
       data.renewal_duration_months || 12,
-      data.start_date,
-      data.end_date,
+      data.review_cycle_value || null,
+      data.review_cycle_unit || null,
+      data.review_cycle_text || null,
+      data.start_date || null,
+      data.end_date || null,
       data.file_path || null,
       data.file_name || null,
       data.file_size || null,
@@ -235,6 +254,14 @@ export class DocumentService {
       data.content_summary || null,
       fileContentText,
       previewHtml,
+      storageProvider,
+      data.repository_site_id || null,
+      data.repository_drive_id || null,
+      data.repository_item_id || null,
+      data.repository_web_url || null,
+      data.repository_path || null,
+      data.repository_etag || null,
+      repositoryLastSyncedAt,
       user?.userId || null
     ]);
 
@@ -290,18 +317,29 @@ export class DocumentService {
         version = COALESCE($7, version),
         status = $8,
         renewal_duration_months = COALESCE($9, renewal_duration_months),
-        start_date = COALESCE($10, start_date),
-        end_date = COALESCE($11, end_date),
-        file_path = COALESCE($12, file_path),
-        file_name = COALESCE($13, file_name),
-        file_size = COALESCE($14, file_size),
-        file_mime_type = COALESCE($15, file_mime_type),
-        content_summary = COALESCE($16, content_summary),
-        file_content_text = COALESCE($17, file_content_text),
-        preview_html = COALESCE($18, preview_html),
-        updated_by = $19,
+        review_cycle_value = COALESCE($10, review_cycle_value),
+        review_cycle_unit = COALESCE($11, review_cycle_unit),
+        review_cycle_text = COALESCE($12, review_cycle_text),
+        start_date = COALESCE($13, start_date),
+        end_date = COALESCE($14, end_date),
+        file_path = COALESCE($15, file_path),
+        file_name = COALESCE($16, file_name),
+        file_size = COALESCE($17, file_size),
+        file_mime_type = COALESCE($18, file_mime_type),
+        content_summary = COALESCE($19, content_summary),
+        file_content_text = COALESCE($20, file_content_text),
+        preview_html = COALESCE($21, preview_html),
+        storage_provider = COALESCE($22, storage_provider),
+        repository_site_id = COALESCE($23, repository_site_id),
+        repository_drive_id = COALESCE($24, repository_drive_id),
+        repository_item_id = COALESCE($25, repository_item_id),
+        repository_web_url = COALESCE($26, repository_web_url),
+        repository_path = COALESCE($27, repository_path),
+        repository_etag = COALESCE($28, repository_etag),
+        repository_last_synced_at = CASE WHEN COALESCE($22, storage_provider) = 'local' THEN repository_last_synced_at ELSE CURRENT_TIMESTAMP END,
+        updated_by = $29,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $20
+      WHERE id = $30
       RETURNING *
     `, [
       updates.title,
@@ -313,6 +351,9 @@ export class DocumentService {
       updates.version,
       newStatus,
       updates.renewal_duration_months,
+      updates.review_cycle_value,
+      updates.review_cycle_unit,
+      updates.review_cycle_text,
       updates.start_date,
       updates.end_date,
       updates.file_path,
@@ -322,11 +363,25 @@ export class DocumentService {
       updates.content_summary,
       fileContentText,
       previewHtml,
+      updates.storage_provider,
+      updates.repository_site_id,
+      updates.repository_drive_id,
+      updates.repository_item_id,
+      updates.repository_web_url,
+      updates.repository_path,
+      updates.repository_etag,
       user?.userId || null,
       id
     ]);
 
     const updated = res.rows[0];
+    if (updates.metadata_status) {
+      const metadataResult = await query<GrcDocument>(
+        'UPDATE documents SET metadata_status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
+        [updates.metadata_status, id]
+      );
+      Object.assign(updated, metadataResult.rows[0]);
+    }
 
     await logAuditTrail({
       userId: user?.userId,
