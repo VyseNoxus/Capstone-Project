@@ -27,7 +27,7 @@ export interface GrcDocument {
   review_cycle_value?: number;
   review_cycle_unit?: 'month' | 'year';
   review_cycle_text?: string;
-  metadata_status?: 'auto_detected' | 'review_required' | 'manual';
+  metadata_status?: 'baseline' | 'auto_detected' | 'review_required' | 'manual';
   start_date?: string;
   end_date?: string;
   file_path?: string;
@@ -41,6 +41,10 @@ export interface GrcDocument {
   repository_web_url?: string;
   repository_path?: string;
   repository_etag?: string;
+  repository_content_etag?: string;
+  is_repository_baseline?: boolean;
+  repository_status?: 'available' | 'missing';
+  first_seen_at?: string;
   repository_last_synced_at?: string;
   content_summary?: string;
   file_content_text?: string;
@@ -170,6 +174,21 @@ export interface PolicyDraft {
 }
 
 export type Policy = PolicyDraft;
+
+export type DocumentGovernanceStatus = 'draft' | 'under_review' | 'pending_approval' | 'approved' | 'rejected' | 'superseded' | 'archived';
+
+export interface GovernedDocument extends GrcDocument {
+  governance_status: DocumentGovernanceStatus;
+  mapping_count: number;
+  framework_code?: string;
+  reviewer_id?: string;
+  approver_id?: string;
+  review_started_at?: string;
+  submitted_for_approval_at?: string;
+  approved_at?: string;
+  rejected_at?: string;
+  approval_comments?: string;
+}
 
 export interface PolicyVersion {
   id: string;

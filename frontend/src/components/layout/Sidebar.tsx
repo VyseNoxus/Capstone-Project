@@ -81,7 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'dashboard' as const, label: 'Dashboard' },
         { id: 'audits' as const, label: 'Audit Register', count: counts.audits },
         { id: 'activities' as const, label: 'Governance Activities', count: counts.activities },
-        { id: 'drafting' as const, label: 'Policy Governance', count: counts.policies }
+        { id: 'drafting' as const, label: 'Document Governance', count: counts.policies }
       ],
       activeView: governanceView,
       onSelectView: (view: string) => onSelectGovernanceView(view as 'dashboard' | 'activities' | 'audits' | 'drafting')

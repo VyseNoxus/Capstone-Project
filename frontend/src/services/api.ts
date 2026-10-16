@@ -44,6 +44,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     throw new Error(errorMessage);
   }
 
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
 
@@ -102,6 +103,16 @@ export const api = {
     reviewCycleDetected: boolean;
     warning?: string;
   }>('/documents/analyze-policy', { method: 'POST', body: formData }),
+  getRepositoryBaseline: (driveId: string, rootItemId: string) =>
+    request<{ established: boolean }>(`/documents/repository-baseline?drive_id=${encodeURIComponent(driveId)}&root_item_id=${encodeURIComponent(rootItemId)}`),
+  establishRepositoryBaseline: (driveId: string, rootItemId: string) =>
+    request<void>('/documents/repository-baseline', { method: 'POST', body: JSON.stringify({ drive_id: driveId, root_item_id: rootItemId }) }),
+  reconcileRepositoryItem: (data: {
+    driveId: string; itemId: string; title: string; fileName: string; fileSize?: number; fileMimeType?: string;
+    webUrl?: string; path?: string; etag?: string; contentEtag?: string; baseline: boolean;
+  }) => request<{ changed: boolean; documentId?: string }>('/documents/reconcile-repository-item', { method: 'POST', body: JSON.stringify(data) }),
+  markMissingRepositoryItems: (driveId: string, presentItemIds: string[]) =>
+    request<{ missingCount: number }>('/documents/mark-missing-repository-items', { method: 'POST', body: JSON.stringify({ drive_id: driveId, present_item_ids: presentItemIds }) }),
 
   // Governance
   getGovernanceDashboard: () => request<any>('/governance/dashboard-metrics'),
@@ -122,6 +133,17 @@ export const api = {
   createActivity: (data: any) => request<any>('/governance/activities', { method: 'POST', body: JSON.stringify(data) }),
   updateActivity: (id: string, data: any) => request<any>(`/governance/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteActivity: (id: string) => request<any>(`/governance/activities/${id}`, { method: 'DELETE' }),
+
+  getDocumentGovernance: (params?: { type?: string; status?: string; framework_id?: string; search?: string }) =>
+    request<{ documents: any[] }>(`/governance/document-governance${buildQueryString(params)}`),
+  getDocumentGovernanceDetail: (documentId: string) => request<any>(`/governance/document-governance/${documentId}`),
+  updateDocumentGovernance: (documentId: string, governance_status: string, comments?: string) =>
+    request<any>(`/governance/document-governance/${documentId}`, { method: 'PUT', body: JSON.stringify({ governance_status, comments }) }),
+  addDocumentGovernanceMapping: (documentId: string, data: { requirement_id: string; relevant_section?: string; reason?: string; mapping_source?: 'manual' | 'ai_suggested'; confidence?: number }) =>
+    request<any>(`/governance/document-governance/${documentId}/mappings`, { method: 'POST', body: JSON.stringify(data) }),
+  updateDocumentGovernanceMapping: (mappingId: string, status: 'approved' | 'rejected') =>
+    request<any>(`/governance/document-governance/mappings/${mappingId}`, { method: 'PUT', body: JSON.stringify({ status }) }),
+  deleteDocumentGovernanceMapping: (mappingId: string) => request<void>(`/governance/document-governance/mappings/${mappingId}`, { method: 'DELETE' }),
 
   getPolicyDrafts: () => request<{ drafts: any[]; policies: any[] }>('/governance/policy-drafts'),
   getPolicies: () => request<{ drafts: any[]; policies: any[] }>('/governance/policy-drafts'),

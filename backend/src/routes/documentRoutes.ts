@@ -9,6 +9,10 @@ const policyAnalysisUpload = multer({ storage: multer.memoryStorage(), limits: {
 
 // Static named routes BEFORE wildcards
 router.get('/next-number', authenticateJWT, DocumentController.getNextNumber);
+router.get('/repository-baseline', authenticateJWT, DocumentController.getRepositoryBaseline);
+router.post('/repository-baseline', authenticateJWT, requireRoles(['admin', 'grc_user']), DocumentController.establishRepositoryBaseline);
+router.post('/reconcile-repository-item', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), DocumentController.reconcileRepositoryDocument);
+router.post('/mark-missing-repository-items', authenticateJWT, requireRoles(['admin', 'grc_user']), DocumentController.markMissingRepositoryDocuments);
 router.post('/analyze-policy', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), policyAnalysisUpload.single('file'), DocumentController.analyzePolicyPdf);
 
 router.get('/', authenticateJWT, DocumentController.list);

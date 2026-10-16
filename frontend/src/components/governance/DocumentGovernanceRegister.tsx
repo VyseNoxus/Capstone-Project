@@ -1,0 +1,159 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ExternalLink, FileText, Layers, Plus, RefreshCw } from 'lucide-react';
+import { DataTable, Column } from '../common/DataTable';
+import { MetricCard } from '../common/MetricCard';
+import { Modal } from '../common/Modal';
+import { StatusBadge } from '../common/StatusBadge';
+import { api } from '../../services/api';
+import { DocumentGovernanceStatus, GovernedDocument } from '../../types';
+
+const statuses: DocumentGovernanceStatus[] = ['draft', 'under_review', 'pending_approval', 'approved', 'rejected', 'superseded', 'archived'];
+
+export const DocumentGovernanceRegister: React.FC = () => {
+  const [documents, setDocuments] = useState<GovernedDocument[]>([]);
+  const [type, setType] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [selected, setSelected] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const [frameworks, setFrameworks] = useState<any[]>([]);
+  const [frameworkId, setFrameworkId] = useState('');
+  const [requirements, setRequirements] = useState<any[]>([]);
+  const [requirementId, setRequirementId] = useState('');
+  const [mappingReason, setMappingReason] = useState('');
+  const [isSavingMapping, setIsSavingMapping] = useState(false);
+
+  const loadDocuments = async () => {
+    setLoading(true);
+    try {
+      const response = await api.getDocumentGovernance({ type, status });
+      setDocuments(response.documents || []);
+    } catch (error) {
+      console.error('Failed to load document governance register:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadDocuments(); }, [type, status]);
+
+  useEffect(() => {
+    api.getFrameworks()
+      .then(response => {
+        const availableFrameworks = response.frameworks || [];
+        setFrameworks(availableFrameworks);
+        setFrameworkId(availableFrameworks[0]?.id || '');
+      })
+      .catch(error => console.error('Failed to load frameworks for document mapping:', error));
+  }, []);
+
+  useEffect(() => {
+    if (!frameworkId) {
+      setRequirements([]);
+      return;
+    }
+    setRequirementId('');
+    api.getFramework(frameworkId)
+      .then(response => setRequirements(response.requirements || []))
+      .catch(error => console.error('Failed to load framework requirements for document mapping:', error));
+  }, [frameworkId]);
+
+  const openDocument = async (document: GovernedDocument) => {
+    try {
+      setWorkflowError(null);
+      setSelected(await api.getDocumentGovernanceDetail(document.id));
+    } catch (error) {
+      console.error('Failed to load document governance detail:', error);
+      setWorkflowError(error instanceof Error ? error.message : 'Failed to load document governance detail.');
+    }
+  };
+
+  const updateStatus = async (governanceStatus: DocumentGovernanceStatus) => {
+    if (!selected) return;
+    try {
+      const updated = await api.updateDocumentGovernance(selected.id, governanceStatus);
+      setWorkflowError(null);
+      setSelected((current: any) => current ? {
+        ...current,
+        governance_status: updated.governance_status,
+        reviewer_id: updated.reviewer_id,
+        approver_id: updated.approver_id,
+        review_started_at: updated.review_started_at,
+        submitted_for_approval_at: updated.submitted_for_approval_at,
+        approved_at: updated.approved_at,
+        rejected_at: updated.rejected_at,
+        approval_comments: updated.approval_comments,
+      } : current);
+      loadDocuments();
+    } catch (error) {
+      console.error('Failed to update document governance status:', error);
+      setWorkflowError(error instanceof Error ? error.message : 'Failed to update governance status.');
+    }
+  };
+
+  const addMapping = async () => {
+    if (!selected || !requirementId) return;
+    try {
+      setIsSavingMapping(true);
+      setWorkflowError(null);
+      await api.addDocumentGovernanceMapping(selected.id, { requirement_id: requirementId, reason: mappingReason || undefined });
+      setRequirementId('');
+      setMappingReason('');
+      setSelected(await api.getDocumentGovernanceDetail(selected.id));
+      loadDocuments();
+    } catch (error) {
+      console.error('Failed to add document framework mapping:', error);
+      setWorkflowError(error instanceof Error ? error.message : 'Failed to add framework mapping.');
+    } finally {
+      setIsSavingMapping(false);
+    }
+  };
+
+  const metrics = useMemo(() => ({
+    total: documents.length,
+    pendingReview: documents.filter(document => document.governance_status === 'under_review').length,
+    pendingApproval: documents.filter(document => document.governance_status === 'pending_approval').length,
+    approved: documents.filter(document => document.governance_status === 'approved').length,
+    unmapped: documents.filter(document => Number(document.mapping_count || 0) === 0).length,
+  }), [documents]);
+
+  const columns: Column<GovernedDocument>[] = [
+    { header: 'Document', accessor: document => <div><p className="font-semibold text-white">{document.title}</p><p className="font-mono text-[10px] text-grc-400">{document.document_number || document.file_name}</p></div>, sortable: true },
+    { header: 'Type', accessor: document => <StatusBadge status={document.document_type} size="sm" />, sortable: true },
+    { header: 'Owner', accessor: document => document.owner_name || 'Unassigned', sortable: true },
+    { header: 'Version', accessor: document => <span className="font-mono text-xs">v{document.version || '1.0'}</span>, sortable: true },
+    { header: 'Governance Status', accessor: document => <StatusBadge status={document.governance_status} size="sm" />, sortable: true },
+    { header: 'Mappings', accessor: document => <span className="font-mono text-xs">{document.mapping_count || 0}{document.framework_code ? ` | ${document.framework_code}` : ''}</span>, sortable: true },
+    { header: 'Next Review', accessor: document => document.end_date ? new Date(document.end_date).toLocaleDateString() : '-', sortable: true },
+    { header: 'Actions', sortable: false, accessor: document => <div className="flex gap-2" onClick={event => event.stopPropagation()}>
+      {document.repository_web_url && <a href={document.repository_web_url} target="_blank" rel="noreferrer" className="p-1.5 rounded border border-grc-700 text-brand-300 hover:bg-brand-600/20" title="Open document"><ExternalLink className="w-3.5 h-3.5" /></a>}
+      <button onClick={() => openDocument(document)} className="p-1.5 rounded border border-grc-700 text-grc-200 hover:bg-grc-800" title="Open governance detail"><FileText className="w-3.5 h-3.5" /></button>
+    </div> },
+  ];
+
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h3 className="font-bold text-base text-white">Document Governance Register</h3><p className="text-xs text-grc-400">Controlled documents from Document Tracking. Governance adds workflow and framework mappings without copying files.</p></div>
+      <button onClick={loadDocuments} className="p-2 rounded-lg border border-grc-700 text-grc-300 hover:bg-grc-800" title="Refresh register"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></button>
+    </div>
+    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <MetricCard title="Total Governed" value={metrics.total} icon={FileText} variant="brand" />
+      <MetricCard title="Pending Review" value={metrics.pendingReview} icon={RefreshCw} variant="warning" />
+      <MetricCard title="Pending Approval" value={metrics.pendingApproval} icon={Layers} variant="purple" />
+      <MetricCard title="Approved" value={metrics.approved} icon={FileText} variant="success" />
+      <MetricCard title="Unmapped" value={metrics.unmapped} icon={Layers} variant="warning" />
+    </div>
+    <DataTable columns={columns} data={documents} searchPlaceholder="Search controlled documents..." searchKeys={['title', 'document_number', 'owner_name', 'document_type', 'governance_status']} onRowClick={openDocument}
+      filterComponent={<div className="flex gap-2"><select value={type} onChange={event => setType(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All types</option>{['policy', 'procedure', 'standard', 'guideline', 'playbook'].map(value => <option key={value} value={value}>{value}</option>)}</select><select value={status} onChange={event => setStatus(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All statuses</option>{statuses.map(value => <option key={value} value={value}>{value.replace(/_/g, ' ')}</option>)}</select></div>}
+      emptyMessage="No controlled documents match the current governance filters." />
+    {selected && <Modal isOpen onClose={() => setSelected(null)} title={selected.title}>
+      <div className="space-y-5 text-sm">
+        {workflowError && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">{workflowError}</div>}
+        <div className="flex flex-wrap gap-2"><StatusBadge status={selected.document_type} size="sm" /><StatusBadge status={selected.governance_status} size="sm" />{selected.repository_web_url && <a href={selected.repository_web_url} target="_blank" rel="noreferrer" className="text-brand-300 text-xs flex items-center gap-1"><ExternalLink className="w-3.5 h-3.5" />Open document</a>}</div>
+        <div className="grid grid-cols-2 gap-3 text-xs"><div><span className="text-grc-400">Owner</span><p className="text-white">{selected.owner_name || 'Unassigned'}</p></div><div><span className="text-grc-400">Next review</span><p className="text-white">{selected.end_date ? new Date(selected.end_date).toLocaleDateString() : 'Not set'}</p></div></div>
+        <div><p className="mb-2 text-xs font-semibold text-grc-300 uppercase">Governance workflow</p><div className="flex flex-wrap gap-2">{statuses.map(value => <button key={value} onClick={() => updateStatus(value)} className={`px-2.5 py-1.5 rounded-lg text-xs border ${selected.governance_status === value ? 'border-brand-500 bg-brand-600/20 text-brand-200' : 'border-grc-700 text-grc-300 hover:bg-grc-800'}`}>{value.replace(/_/g, ' ')}</button>)}</div></div>
+        <div className="space-y-3"><p className="text-xs font-semibold text-grc-300 uppercase">Framework mappings</p><div className="grid gap-2 rounded-lg border border-grc-700 bg-grc-800/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"><select value={frameworkId} onChange={event => setFrameworkId(event.target.value)} className="min-w-0 rounded-lg border border-grc-700 bg-grc-900 px-2 py-2 text-xs text-white"><option value="">Select framework</option>{frameworks.map(framework => <option key={framework.id} value={framework.id}>{framework.code} - {framework.name}</option>)}</select><select value={requirementId} onChange={event => setRequirementId(event.target.value)} disabled={!frameworkId} className="min-w-0 rounded-lg border border-grc-700 bg-grc-900 px-2 py-2 text-xs text-white disabled:opacity-50"><option value="">Select requirement</option>{requirements.map(requirement => <option key={requirement.id} value={requirement.id}>{requirement.clause_number} - {requirement.title}</option>)}</select><input value={mappingReason} onChange={event => setMappingReason(event.target.value)} placeholder="Mapping rationale (optional)" className="min-w-0 rounded-lg border border-grc-700 bg-grc-900 px-2 py-2 text-xs text-white placeholder:text-grc-500" /><button onClick={addMapping} disabled={!requirementId || isSavingMapping} className="inline-flex items-center justify-center gap-1 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-500 disabled:opacity-50"><Plus className="h-3.5 w-3.5" />{isSavingMapping ? 'Linking' : 'Link'}</button></div>{selected.mappings?.length ? <div className="space-y-2">{selected.mappings.map((mapping: any) => <div key={mapping.id} className="p-3 rounded-lg border border-grc-700 bg-grc-800/50 flex justify-between gap-3"><div><p className="text-white">{mapping.framework_code} {mapping.clause_number}</p><p className="text-xs text-grc-400">{mapping.requirement_title}</p></div><StatusBadge status={mapping.mapping_status} size="sm" /></div>)}</div> : <p className="text-xs text-grc-400">No requirement mappings yet.</p>}</div>
+      </div>
+    </Modal>}
+  </div>;
+};

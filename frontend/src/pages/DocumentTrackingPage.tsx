@@ -42,13 +42,17 @@ function calculateNextReviewDate(effectiveDate: string, value: number | null, un
 }
 
 function classifyDocumentType(fileName: string): DocumentType {
-  const prefix = fileName.trim().toUpperCase().match(/^(POL|SOP|PROC|STD|PB|PLAYBOOK|GUI|GUIDELINE)[_-]/)?.[1];
+  const prefix = fileName.trim().toUpperCase().match(/(?:^|[_\-])(POL|SOP|PROC|STD|PB|PLAYBOOK|GUI|GUIDELINE)(?:[_\-]|$)/)?.[1];
   if (prefix === 'POL') return 'policy';
   if (prefix === 'SOP' || prefix === 'PROC') return 'procedure';
   if (prefix === 'STD') return 'standard';
   if (prefix === 'PB' || prefix === 'PLAYBOOK') return 'playbook';
   if (prefix === 'GUI' || prefix === 'GUIDELINE') return 'guideline';
   return 'unclassified';
+}
+
+function supportsLifecycleAnalysis(fileName: string): boolean {
+  return /\.(pdf|docx)$/i.test(fileName);
 }
 
 export const DocumentTrackingPage: React.FC = () => {
@@ -173,7 +177,11 @@ export const DocumentTrackingPage: React.FC = () => {
     setEditForm({
       title: doc.title || '',
       document_number: doc.document_number || '',
-      document_type: doc.document_type || 'policy',
+      document_type: doc.document_type === 'unclassified'
+        ? classifyDocumentType(doc.file_name || doc.title) === 'unclassified'
+          ? 'policy'
+          : classifyDocumentType(doc.file_name || doc.title)
+        : doc.document_type || 'policy',
       department: doc.department || '',
       owner_name: doc.owner_name || '',
       version: doc.version || '1.0',
@@ -264,14 +272,14 @@ export const DocumentTrackingPage: React.FC = () => {
       const item = await provider.uploadFile(root.id, file);
       const documentType = classifyDocumentType(item.name);
       let analysis: Awaited<ReturnType<typeof api.analyzePolicyPdf>> | null = null;
-      if (item.name.toLowerCase().endsWith('.pdf')) {
+      if (supportsLifecycleAnalysis(item.name)) {
         try {
           const content = await provider.getFileContent(item.id);
           const analysisData = new FormData();
           analysisData.append('file', content, item.name);
           analysis = await api.analyzePolicyPdf(analysisData);
         } catch {
-          // The OneDrive file remains valid; its lifecycle record is marked for review below.
+          // The file is registered even when deterministic extraction cannot read it.
         }
       }
       const metadataDetected = Boolean(analysis?.effectiveDate && analysis?.reviewCycleValue && analysis?.reviewCycleUnit && analysis?.nextReviewDate && documentType !== 'unclassified');
@@ -287,10 +295,11 @@ export const DocumentTrackingPage: React.FC = () => {
       formData.append('repository_web_url', item.webUrl || '');
       formData.append('repository_path', `GRC Repository/Document Tracker/${item.name}`);
       formData.append('repository_etag', item.etag || '');
+      formData.append('repository_content_etag', item.contentEtag || '');
       formData.append('file_name', item.name);
       formData.append('file_size', String(item.size || file.size));
       formData.append('file_mime_type', item.mimeType || file.type || 'application/octet-stream');
-      formData.append('metadata_status', metadataDetected ? 'auto_detected' : 'review_required');
+      formData.append('metadata_status', 'auto_detected');
       if (analysis?.effectiveDate) formData.append('start_date', analysis.effectiveDate);
       if (analysis?.nextReviewDate) formData.append('end_date', analysis.nextReviewDate);
       if (analysis?.reviewCycleValue && analysis.reviewCycleUnit) {
@@ -302,7 +311,7 @@ export const DocumentTrackingPage: React.FC = () => {
       setUploadStatus('Creating the document lifecycle record...');
       await api.createDocument(formData);
       await loadDocuments();
-      setUploadStatus(metadataDetected ? 'Uploaded to OneDrive and registered with auto-detected metadata.' : 'Uploaded to OneDrive. Metadata requires review.');
+      setUploadStatus('Uploaded to OneDrive and registered automatically.');
     } catch (error) {
       if (error instanceof RepositoryConflictError) {
         setUploadStatus('A file with this name already exists in Document Tracker. Rename the file or start a controlled revision.');
@@ -326,24 +335,31 @@ export const DocumentTrackingPage: React.FC = () => {
       if (!provider.isConnected()) await provider.connect();
       const [drive, root] = await Promise.all([provider.getDrive(), provider.getDocumentTrackingRoot()]);
       const repositoryFiles = await provider.listDescendants(root.id);
-      const existingItemIds = new Set(documents.filter((document) => document.storage_provider === 'onedrive').map((document) => document.repository_item_id).filter(Boolean));
-      const missingFiles = repositoryFiles.filter((item) => !existingItemIds.has(item.id));
-      let imported = 0;
-      let failed = 0;
-      const importFile = async (item: typeof missingFiles[number]) => {
+      const [baseline, documentResult] = await Promise.all([
+        api.getRepositoryBaseline(drive.id, root.id),
+        api.getDocuments()
+      ]);
+      const existingDocuments = new Map(
+        documentResult.documents
+          .filter((document: GrcDocument) => document.storage_provider === 'onedrive' && document.repository_drive_id === drive.id && document.repository_item_id)
+          .map((document: GrcDocument) => [document.repository_item_id!, document])
+      );
+      const pathFor = (item: { name: string; parentPath?: string }) => item.parentPath
+        ? `${item.parentPath.replace(/^.*root:/, '').replace(/^\//, '')}/${item.name}`
+        : `GRC Repository/Document Tracker/${item.name}`;
+      const createRepositoryRecord = async (item: typeof repositoryFiles[number], isBaseline: boolean, analyze: boolean) => {
         const documentType = classifyDocumentType(item.name);
         let analysis: Awaited<ReturnType<typeof api.analyzePolicyPdf>> | null = null;
-        if (item.name.toLowerCase().endsWith('.pdf')) {
+        if (analyze && supportsLifecycleAnalysis(item.name)) {
           try {
             const content = await provider.getFileContent(item.id);
             const analysisData = new FormData();
             analysisData.append('file', content, item.name);
             analysis = await api.analyzePolicyPdf(analysisData);
           } catch {
-            // A file that cannot be analyzed is still imported for manual review.
+            // The record remains visible when deterministic extraction fails.
           }
         }
-        const metadataDetected = Boolean(analysis?.effectiveDate && analysis?.reviewCycleValue && analysis?.reviewCycleUnit && analysis?.nextReviewDate && documentType !== 'unclassified');
         const formData = new FormData();
         formData.append('title', item.name.replace(/\.[^.]+$/, ''));
         formData.append('document_type', documentType);
@@ -354,12 +370,14 @@ export const DocumentTrackingPage: React.FC = () => {
         formData.append('repository_drive_id', drive.id);
         formData.append('repository_item_id', item.id);
         formData.append('repository_web_url', item.webUrl || '');
-        formData.append('repository_path', item.parentPath ? `${item.parentPath.replace(/^.*root:/, '').replace(/^\//, '')}/${item.name}` : `GRC Repository/Document Tracker/${item.name}`);
+        formData.append('repository_path', pathFor(item));
         formData.append('repository_etag', item.etag || '');
+        formData.append('repository_content_etag', item.contentEtag || '');
+        formData.append('is_repository_baseline', String(isBaseline));
         formData.append('file_name', item.name);
         formData.append('file_size', String(item.size || ''));
         formData.append('file_mime_type', item.mimeType || 'application/octet-stream');
-        formData.append('metadata_status', metadataDetected ? 'auto_detected' : 'review_required');
+        formData.append('metadata_status', isBaseline ? 'baseline' : 'auto_detected');
         if (analysis?.effectiveDate) formData.append('start_date', analysis.effectiveDate);
         if (analysis?.nextReviewDate) formData.append('end_date', analysis.nextReviewDate);
         if (analysis?.reviewCycleValue && analysis.reviewCycleUnit) {
@@ -369,22 +387,91 @@ export const DocumentTrackingPage: React.FC = () => {
         }
         if (analysis?.reviewCycleText) formData.append('review_cycle_text', analysis.reviewCycleText);
         await api.createDocument(formData);
-        imported++;
       };
+      const newFiles = repositoryFiles.filter((item) => !existingDocuments.has(item.id));
+      let imported = 0;
+      let changed = 0;
+      let failed = 0;
+      if (!baseline.established) {
+        setUploadStatus(`Establishing baseline for ${newFiles.length} existing OneDrive file${newFiles.length === 1 ? '' : 's'}...`);
+        for (const item of repositoryFiles.filter((candidate) => existingDocuments.has(candidate.id))) {
+          await api.reconcileRepositoryItem({ driveId: drive.id, itemId: item.id, title: item.name.replace(/\.[^.]+$/, ''), fileName: item.name, fileSize: item.size, fileMimeType: item.mimeType, webUrl: item.webUrl, path: pathFor(item), etag: item.etag, contentEtag: item.contentEtag, baseline: true });
+        }
+        for (const item of newFiles) await createRepositoryRecord(item, true, false);
+        await api.establishRepositoryBaseline(drive.id, root.id);
+        const { missingCount } = await api.markMissingRepositoryItems(drive.id, repositoryFiles.map((item) => item.id));
+        await loadDocuments();
+        setUploadStatus(`Baseline established: ${newFiles.length} existing OneDrive file${newFiles.length === 1 ? '' : 's'} accepted without revalidation.${missingCount ? ` ${missingCount} removed file${missingCount === 1 ? '' : 's'} hidden from the register.` : ''}`);
+        return;
+      }
+      for (const item of repositoryFiles.filter((candidate) => existingDocuments.has(candidate.id))) {
+        const result = await api.reconcileRepositoryItem({ driveId: drive.id, itemId: item.id, title: item.name.replace(/\.[^.]+$/, ''), fileName: item.name, fileSize: item.size, fileMimeType: item.mimeType, webUrl: item.webUrl, path: pathFor(item), etag: item.etag, contentEtag: item.contentEtag, baseline: false });
+        if (result.changed) {
+          changed++;
+          if (result.documentId && supportsLifecycleAnalysis(item.name)) {
+            try {
+              const content = await provider.getFileContent(item.id);
+              const analysisData = new FormData();
+              analysisData.append('file', content, item.name);
+              const analysis = await api.analyzePolicyPdf(analysisData);
+              const updates = new FormData();
+              updates.append('metadata_status', 'auto_detected');
+              if (analysis.effectiveDate) updates.append('start_date', analysis.effectiveDate);
+              if (analysis.nextReviewDate) updates.append('end_date', analysis.nextReviewDate);
+              if (analysis.reviewCycleValue && analysis.reviewCycleUnit) {
+                updates.append('review_cycle_value', String(analysis.reviewCycleValue));
+                updates.append('review_cycle_unit', analysis.reviewCycleUnit);
+                updates.append('renewal_duration_months', String(analysis.reviewCycleValue * (analysis.reviewCycleUnit === 'year' ? 12 : 1)));
+              }
+              if (analysis.reviewCycleText) updates.append('review_cycle_text', analysis.reviewCycleText);
+              await api.updateDocument(result.documentId, updates);
+            } catch {
+              // The changed document remains registered when its PDF cannot be analyzed.
+            }
+          }
+        }
+      }
       const batchSize = 2;
-      for (let start = 0; start < missingFiles.length; start += batchSize) {
-        const batch = missingFiles.slice(start, start + batchSize);
-        setUploadStatus(`Syncing ${Math.min(start + 1, missingFiles.length)}-${Math.min(start + batch.length, missingFiles.length)} of ${missingFiles.length} OneDrive file${missingFiles.length === 1 ? '' : 's'}...`);
-        const results = await Promise.allSettled(batch.map(importFile));
+      for (let start = 0; start < newFiles.length; start += batchSize) {
+        const batch = newFiles.slice(start, start + batchSize);
+        setUploadStatus(`Validating ${Math.min(start + 1, newFiles.length)}-${Math.min(start + batch.length, newFiles.length)} of ${newFiles.length} new OneDrive file${newFiles.length === 1 ? '' : 's'}...`);
+        const results = await Promise.allSettled(batch.map(async (item) => { await createRepositoryRecord(item, false, true); imported++; }));
         failed += results.filter((result) => result.status === 'rejected').length;
       }
+      const documentsWithoutReviewDate = repositoryFiles.filter((item) => {
+        const document = existingDocuments.get(item.id);
+        return document && !document.end_date && supportsLifecycleAnalysis(item.name);
+      });
+      for (const item of documentsWithoutReviewDate) {
+        const document = existingDocuments.get(item.id)!;
+        try {
+          const content = await provider.getFileContent(item.id);
+          const analysisData = new FormData();
+          analysisData.append('file', content, item.name);
+          const analysis = await api.analyzePolicyPdf(analysisData);
+          const updates = new FormData();
+          updates.append('metadata_status', 'auto_detected');
+          if (analysis.effectiveDate) updates.append('start_date', analysis.effectiveDate);
+          if (analysis.nextReviewDate) updates.append('end_date', analysis.nextReviewDate);
+          if (analysis.reviewCycleValue && analysis.reviewCycleUnit) {
+            updates.append('review_cycle_value', String(analysis.reviewCycleValue));
+            updates.append('review_cycle_unit', analysis.reviewCycleUnit);
+            updates.append('renewal_duration_months', String(analysis.reviewCycleValue * (analysis.reviewCycleUnit === 'year' ? 12 : 1)));
+          }
+          if (analysis.reviewCycleText) updates.append('review_cycle_text', analysis.reviewCycleText);
+          await api.updateDocument(document.id, updates);
+        } catch {
+          // Retain the document when its existing binary cannot be analyzed.
+        }
+      }
+      const { missingCount } = await api.markMissingRepositoryItems(drive.id, repositoryFiles.map((item) => item.id));
       await loadDocuments();
-      if (!missingFiles.length) {
-        setUploadStatus('All OneDrive Document Tracker files are already listed.');
+      if (!newFiles.length && !changed) {
+        setUploadStatus(`OneDrive is synchronized; unchanged files were not downloaded or reprocessed.${missingCount ? ` ${missingCount} removed file${missingCount === 1 ? '' : 's'} hidden from the register.` : ''}`);
       } else if (failed) {
-        setUploadStatus(`Imported ${imported} OneDrive file${imported === 1 ? '' : 's'}; ${failed} require another sync attempt.`);
+        setUploadStatus(`Validated ${imported} new file${imported === 1 ? '' : 's'} and detected ${changed} content change${changed === 1 ? '' : 's'}; ${failed} require another sync attempt.${missingCount ? ` ${missingCount} removed file${missingCount === 1 ? '' : 's'} hidden from the register.` : ''}`);
       } else {
-        setUploadStatus(`Imported ${imported} OneDrive file${imported === 1 ? '' : 's'} into Document Tracking.`);
+        setUploadStatus(`Registered ${imported} new file${imported === 1 ? '' : 's'} and synchronized ${changed} content change${changed === 1 ? '' : 's'} automatically.${missingCount ? ` ${missingCount} removed file${missingCount === 1 ? '' : 's'} hidden from the register.` : ''}`);
       }
     } catch (error) {
       setUploadStatus(error instanceof Error ? error.message : 'OneDrive files could not be synchronized.');
@@ -441,7 +528,6 @@ export const DocumentTrackingPage: React.FC = () => {
     },
     { header: 'Document Title', accessor: 'title', sortable: true },
     { header: 'Type', accessor: (r) => <StatusBadge status={r.document_type} size="sm" />, sortable: true },
-    { header: 'Metadata', accessor: (r) => <span className={r.metadata_status === 'review_required' ? 'text-amber-300 font-semibold' : 'text-emerald-300'}>{r.metadata_status === 'review_required' ? 'Review Required' : r.metadata_status === 'auto_detected' ? 'Auto Detected' : 'Manual'}</span> },
     { header: 'Department', accessor: 'department', sortable: true },
     { header: 'Owner', accessor: 'owner_name', sortable: true },
     { header: 'Version', accessor: (r) => <span className="font-mono text-xs text-grc-400">v{r.version}</span> },
@@ -479,12 +565,10 @@ export const DocumentTrackingPage: React.FC = () => {
               e.stopPropagation();
               handleOpenEditDoc(r);
             }}
-            className={r.metadata_status === 'review_required'
-              ? 'px-2 py-1.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-200 text-xs flex items-center gap-1 border border-amber-500/40'
-              : 'p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs flex items-center gap-1 border border-grc-700'}
-            title={r.metadata_status === 'review_required' ? 'Review Metadata' : 'Edit Document'}
+            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs flex items-center gap-1 border border-grc-700"
+            title="Edit Document"
           >
-            <Edit className="w-3.5 h-3.5" />{r.metadata_status === 'review_required' && 'Review Metadata'}
+            <Edit className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={(e) => {
@@ -620,6 +704,22 @@ export const DocumentTrackingPage: React.FC = () => {
         data={documents}
         searchPlaceholder="Search documents by number, title, department, owner..."
         searchKeys={['document_number', 'title', 'department', 'owner_name', 'content_summary']}
+        filterComponent={
+          <select
+            value={typeFilter}
+            onChange={(event) => setTypeFilter(event.target.value)}
+            aria-label="Filter documents by type"
+            className="min-w-36 px-3 py-2 bg-grc-800/80 border border-grc-700 rounded-xl text-sm text-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+          >
+            <option value="all">All types</option>
+            <option value="policy">Policy</option>
+            <option value="procedure">Procedure</option>
+            <option value="standard">Standard</option>
+            <option value="playbook">Playbook</option>
+            <option value="guideline">Guideline</option>
+            <option value="unclassified">Unclassified</option>
+          </select>
+        }
         onRowClick={handleOpenDocDetail}
       />
 

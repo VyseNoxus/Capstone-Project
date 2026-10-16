@@ -14,6 +14,10 @@ interface RepositoryLocation {
   name: string;
 }
 
+function supportsLifecycleAnalysis(fileName: string): boolean {
+  return /\.(pdf|docx)$/i.test(fileName);
+}
+
 function connectionError(error: unknown): string {
   const code = typeof error === 'object' && error && 'errorCode' in error ? String(error.errorCode) : '';
   if (code === 'user_cancelled') return 'Microsoft sign-in was cancelled.';
@@ -139,8 +143,9 @@ export const DocumentTrackerRepository: React.FC<DocumentTrackerRepositoryProps>
     setLoading(true);
     setError(null);
     try {
-      const isPdf = selectedItem.name.toLowerCase().endsWith('.pdf');
-      const content = isPdf ? await provider.getFileContent(selectedItem.id) : undefined;
+      const content = supportsLifecycleAnalysis(selectedItem.name)
+        ? await provider.getFileContent(selectedItem.id)
+        : undefined;
       await onRegisterFile(selectedItem, drive, relativePath, content);
     } catch (registerError) {
       setError(registerError instanceof Error ? registerError.message : 'The file could not be prepared for registration.');

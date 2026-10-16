@@ -522,11 +522,11 @@ export class ComplianceService {
     // 2. Policy / Document Tab (linked to Document Tracking)
     const docRes = await query(`
       SELECT 
-        rdl.id as link_id, rdl.relevant_section, rdl.relationship_type, rdl.created_at as linked_at,
+        rdl.id as link_id, rdl.relevant_section, rdl.relationship_type, rdl.mapping_status, rdl.mapping_source, rdl.created_at as linked_at,
         d.id as document_id, d.title as document_title, d.document_number, d.document_type, d.status as document_status, d.end_date as review_due_date
       FROM requirement_document_links rdl
       JOIN documents d ON rdl.document_id = d.id
-      WHERE rdl.requirement_id = $1
+      WHERE rdl.requirement_id = $1 AND COALESCE(rdl.mapping_status, 'approved') = 'approved'
       ORDER BY d.title ASC
     `, [id]);
     req.linked_documents = docRes.rows;

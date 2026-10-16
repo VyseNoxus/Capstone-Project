@@ -53,7 +53,7 @@ export interface GrcDocument {
   review_cycle_value?: number;
   review_cycle_unit?: 'month' | 'year';
   review_cycle_text?: string;
-  metadata_status?: 'auto_detected' | 'review_required' | 'manual';
+  metadata_status?: 'baseline' | 'auto_detected' | 'review_required' | 'manual';
   start_date?: string;
   end_date?: string; // Review due date
   file_path?: string;
@@ -67,6 +67,10 @@ export interface GrcDocument {
   repository_web_url?: string;
   repository_path?: string;
   repository_etag?: string;
+  repository_content_etag?: string;
+  is_repository_baseline?: boolean;
+  repository_status?: 'available' | 'missing';
+  first_seen_at?: string;
   repository_last_synced_at?: string;
   content_summary?: string;
   file_content_text?: string;

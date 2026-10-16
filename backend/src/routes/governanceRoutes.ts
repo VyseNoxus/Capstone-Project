@@ -35,6 +35,13 @@ router.post('/policy-drafts/ai/suggest-mappings', authenticateJWT, GovernanceCon
 router.post('/policy-drafts/ai/summarize-diff', authenticateJWT, GovernanceController.aiSummarizeDiff);
 
 // Policy Governance Endpoints
+router.get('/document-governance', authenticateJWT, GovernanceController.listDocumentGovernance);
+router.get('/document-governance/:documentId', authenticateJWT, GovernanceController.getDocumentGovernance);
+router.put('/document-governance/:documentId', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.updateDocumentGovernance);
+router.post('/document-governance/:documentId/mappings', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.addDocumentMapping);
+router.put('/document-governance/mappings/:mappingId', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.updateDocumentMapping);
+router.delete('/document-governance/mappings/:mappingId', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.deleteDocumentMapping);
+
 router.get('/policy-drafts', authenticateJWT, GovernanceController.listPolicyDrafts);
 router.get('/policy-drafts/:id', authenticateJWT, GovernanceController.getPolicyDraftById);
 router.get('/policy-drafts/:id/preview', authenticateJWT, GovernanceController.previewPolicyFile);

@@ -5,6 +5,93 @@ import { calculateDocumentStatus } from '../utils/dateForecast';
 import { calculateNextOccurrenceDate } from '../utils/governanceRecurrence';
 
 export class GovernanceService {
+  static async listDocumentGovernance(filters?: { type?: string; status?: string; frameworkId?: string; search?: string }): Promise<any[]> {
+    const params: any[] = [];
+    let index = 1;
+    let sql = `
+      SELECT d.*, dg.governance_status, dg.reviewer_id, dg.approver_id, dg.review_started_at,
+        dg.submitted_for_approval_at, dg.approved_at, dg.rejected_at, dg.approval_comments,
+        COUNT(rdl.id) FILTER (WHERE rdl.mapping_status = 'approved')::int AS mapping_count,
+        MAX(f.code) FILTER (WHERE rdl.mapping_status = 'approved') AS framework_code
+      FROM documents d
+      LEFT JOIN document_governance dg ON dg.document_id = d.id
+      LEFT JOIN requirement_document_links rdl ON rdl.document_id = d.id
+      LEFT JOIN framework_requirements fr ON fr.id = rdl.requirement_id
+      LEFT JOIN frameworks f ON f.id = fr.framework_id
+      WHERE COALESCE(d.repository_status, 'available') <> 'missing'
+        AND d.document_type IN ('policy', 'procedure', 'standard', 'guideline', 'playbook')`;
+    if (filters?.type && filters.type !== 'all') { sql += ` AND d.document_type = $${index++}`; params.push(filters.type); }
+    if (filters?.status && filters.status !== 'all') { sql += ` AND COALESCE(dg.governance_status, 'draft') = $${index++}`; params.push(filters.status); }
+    if (filters?.frameworkId && filters.frameworkId !== 'all') { sql += ` AND f.id = $${index++}`; params.push(filters.frameworkId); }
+    if (filters?.search?.trim()) { sql += ` AND (d.title ILIKE $${index} OR d.document_number ILIKE $${index} OR d.owner_name ILIKE $${index})`; params.push(`%${filters.search.trim()}%`); }
+    sql += ` GROUP BY d.id, dg.id ORDER BY d.updated_at DESC`;
+    return (await query(sql, params)).rows;
+  }
+
+  static async getDocumentGovernance(documentId: string): Promise<any> {
+    const documentRes = await query(`
+      SELECT d.*, COALESCE(dg.governance_status, 'draft') AS governance_status, dg.reviewer_id, dg.approver_id,
+        dg.review_started_at, dg.submitted_for_approval_at, dg.approved_at, dg.rejected_at, dg.approval_comments
+      FROM documents d LEFT JOIN document_governance dg ON dg.document_id = d.id WHERE d.id = $1`, [documentId]);
+    if (!documentRes.rows[0]) { const error: any = new Error('Document not found'); error.statusCode = 404; throw error; }
+    const mappings = await query(`
+      SELECT rdl.*, fr.clause_number, fr.title AS requirement_title, f.id AS framework_id, f.code AS framework_code, f.name AS framework_name
+      FROM requirement_document_links rdl
+      JOIN framework_requirements fr ON fr.id = rdl.requirement_id
+      JOIN frameworks f ON f.id = fr.framework_id
+      WHERE rdl.document_id = $1 ORDER BY f.code, fr.clause_number`, [documentId]);
+    const policyHistory = await query(`
+      SELECT pv.id, pv.version, pv.status, pv.change_summary, pv.author_name, pv.approver_name, pv.created_at
+      FROM policy_versions pv
+      JOIN policy_drafts pd ON pd.id = pv.policy_id
+      WHERE pd.linked_document_id = $1
+      ORDER BY pv.created_at DESC
+    `, [documentId]);
+    return { ...documentRes.rows[0], mappings: mappings.rows, versions: policyHistory.rows };
+  }
+
+  static async updateDocumentGovernance(documentId: string, governanceStatus: string, comments: string | undefined, user?: any, ip?: string): Promise<any> {
+    const allowed = ['draft', 'under_review', 'pending_approval', 'approved', 'rejected', 'superseded', 'archived'];
+    if (!allowed.includes(governanceStatus)) { const error: any = new Error('Invalid governance status'); error.statusCode = 400; throw error; }
+    const timestamps: Record<string, string> = { under_review: 'review_started_at', pending_approval: 'submitted_for_approval_at', approved: 'approved_at', rejected: 'rejected_at' };
+    const timestampColumn = timestamps[governanceStatus];
+    const result = await query(`
+      INSERT INTO document_governance (document_id, governance_status, ${timestampColumn || 'updated_at'}, approval_comments, approver_id)
+      VALUES ($1, $2, CURRENT_TIMESTAMP, $3, $4)
+      ON CONFLICT (document_id) DO UPDATE SET governance_status = EXCLUDED.governance_status,
+        ${timestampColumn ? `${timestampColumn} = CURRENT_TIMESTAMP,` : ''} approval_comments = COALESCE(EXCLUDED.approval_comments, document_governance.approval_comments),
+        approver_id = CASE WHEN EXCLUDED.governance_status = 'approved' THEN EXCLUDED.approver_id ELSE document_governance.approver_id END,
+        updated_at = CURRENT_TIMESTAMP RETURNING *`, [documentId, governanceStatus, comments || null, user?.userId || null]);
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_GOVERNANCE_${governanceStatus.toUpperCase()}`, module: 'governance', recordId: documentId, recordName: documentId, newValue: result.rows[0], ipAddress: ip });
+    return result.rows[0];
+  }
+
+  static async addDocumentMapping(documentId: string, requirementId: string, data: { mapping_source?: string; confidence?: number; reason?: string; relevant_section?: string }, user?: any, ip?: string): Promise<any> {
+    const source = data.mapping_source === 'ai_suggested' ? 'ai_suggested' : 'manual';
+    const status = source === 'ai_suggested' ? 'suggested' : 'approved';
+    const reviewerId = status === 'approved' ? user?.userId || null : null;
+    const result = await query(`
+      INSERT INTO requirement_document_links (requirement_id, document_id, relevant_section, relationship_type, mapping_status, mapping_source, confidence, reason, created_by, reviewed_by, reviewed_at)
+      VALUES ($1, $2, $3, 'supports_requirement', $4, $5, $6, $7, $8, $9, CASE WHEN $9::uuid IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END)
+      ON CONFLICT (requirement_id, document_id) DO UPDATE SET mapping_status = EXCLUDED.mapping_status, mapping_source = EXCLUDED.mapping_source,
+        confidence = EXCLUDED.confidence, reason = EXCLUDED.reason, relevant_section = EXCLUDED.relevant_section, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at
+      RETURNING *`, [requirementId, documentId, data.relevant_section || null, status, source, data.confidence || null, data.reason || null, user?.userId || null, reviewerId]);
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: source === 'ai_suggested' ? 'DOCUMENT_MAPPING_SUGGESTED' : 'DOCUMENT_MAPPING_ADDED', module: 'governance', recordId: documentId, recordName: documentId, newValue: result.rows[0], ipAddress: ip });
+    return result.rows[0];
+  }
+
+  static async updateDocumentMapping(mappingId: string, status: 'approved' | 'rejected', user?: any, ip?: string): Promise<any> {
+    const result = await query(`UPDATE requirement_document_links SET mapping_status = $1, reviewed_by = $2, reviewed_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING *`, [status, user?.userId || null, mappingId]);
+    if (!result.rows[0]) throw new Error('Mapping not found');
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_MAPPING_${status.toUpperCase()}`, module: 'governance', recordId: result.rows[0].document_id, recordName: result.rows[0].document_id, newValue: result.rows[0], ipAddress: ip });
+    return result.rows[0];
+  }
+
+  static async deleteDocumentMapping(mappingId: string, user?: any, ip?: string): Promise<void> {
+    const result = await query(`DELETE FROM requirement_document_links WHERE id = $1 RETURNING *`, [mappingId]);
+    if (result.rows[0]) await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'DOCUMENT_MAPPING_REMOVED', module: 'governance', recordId: result.rows[0].document_id, recordName: result.rows[0].document_id, previousValue: result.rows[0], ipAddress: ip });
+  }
+
   // =========================================================================
   // 1. DASHBOARD METRICS
   // =========================================================================
@@ -1068,6 +1155,15 @@ export class GovernanceService {
       ]);
 
       const approvedDraft = updatedDraftRes.rows[0];
+
+      await client.query(`
+        INSERT INTO document_governance (document_id, governance_status, approver_id, approved_at, approval_comments)
+        VALUES ($1, 'approved', $2, CURRENT_TIMESTAMP, $3)
+        ON CONFLICT (document_id) DO UPDATE SET
+          governance_status = 'approved', approver_id = EXCLUDED.approver_id,
+          approved_at = CURRENT_TIMESTAMP, approval_comments = EXCLUDED.approval_comments,
+          updated_at = CURRENT_TIMESTAMP
+      `, [document.id, user?.userId || null, comments || 'Approved for publication']);
 
       // Record approved version in policy_versions
       await client.query(`

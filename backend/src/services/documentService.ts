@@ -14,6 +14,72 @@ const DOC_TYPE_PREFIXES: Record<string, string> = {
 };
 
 export class DocumentService {
+  static async getRepositoryBaseline(driveId: string, rootItemId: string): Promise<{ established: boolean }> {
+    const result = await query<{ baseline_established_at: string | null }>(
+      `SELECT baseline_established_at FROM repository_configurations
+       WHERE storage_provider = 'onedrive' AND repository_drive_id = $1 AND repository_root_item_id = $2`,
+      [driveId, rootItemId]
+    );
+    return { established: Boolean(result.rows[0]?.baseline_established_at) };
+  }
+
+  static async establishRepositoryBaseline(driveId: string, rootItemId: string, user?: any, ip?: string): Promise<void> {
+    await query(
+      `INSERT INTO repository_configurations (storage_provider, repository_drive_id, repository_root_item_id, baseline_established_at)
+       VALUES ('onedrive', $1, $2, CURRENT_TIMESTAMP)
+       ON CONFLICT (storage_provider, repository_drive_id, repository_root_item_id)
+       DO UPDATE SET baseline_established_at = COALESCE(repository_configurations.baseline_established_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP`,
+      [driveId, rootItemId]
+    );
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'REPOSITORY_BASELINE_ESTABLISHED', module: 'documents', recordName: driveId, ipAddress: ip });
+  }
+
+  static async reconcileRepositoryDocument(data: {
+    driveId: string;
+    itemId: string;
+    title: string;
+    fileName: string;
+    fileSize?: number;
+    fileMimeType?: string;
+    webUrl?: string;
+    path?: string;
+    etag?: string;
+    contentEtag?: string;
+    baseline: boolean;
+  }, user?: any, ip?: string): Promise<{ changed: boolean; documentId?: string }> {
+    const existing = await query<GrcDocument>(
+      `SELECT * FROM documents WHERE storage_provider = 'onedrive' AND repository_drive_id = $1 AND repository_item_id = $2`,
+      [data.driveId, data.itemId]
+    );
+    if (!existing.rows[0]) return { changed: false };
+    const current = existing.rows[0];
+    const renamed = current.file_name !== data.fileName || current.title !== data.title || current.repository_path !== data.path;
+    const contentChanged = Boolean(current.repository_content_etag && data.contentEtag && current.repository_content_etag !== data.contentEtag);
+    const metadataStatus = data.baseline ? 'baseline' : contentChanged ? 'auto_detected' : current.metadata_status;
+    await query(
+      `UPDATE documents SET title = $1, file_name = $2, file_size = $3, file_mime_type = $4,
+       repository_web_url = $5, repository_path = $6, repository_etag = $7, repository_content_etag = $8,
+       repository_last_synced_at = CURRENT_TIMESTAMP, repository_status = 'available', metadata_status = $9,
+      is_repository_baseline = $10, updated_at = CURRENT_TIMESTAMP WHERE id = $11`,
+          [data.title, data.fileName, data.fileSize || null, data.fileMimeType || null, data.webUrl || null, data.path || null, data.etag || null, data.contentEtag || null, metadataStatus, data.baseline || current.is_repository_baseline || false, current.id]
+    );
+    if (data.baseline || contentChanged || renamed) {
+      await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: contentChanged ? 'REPOSITORY_DOCUMENT_CHANGED' : 'REPOSITORY_DOCUMENT_RENAMED', module: 'documents', recordId: current.id, recordName: data.fileName, previousValue: current, newValue: { ...data, metadata_status: metadataStatus }, ipAddress: ip });
+    }
+    return { changed: contentChanged, documentId: current.id };
+  }
+
+  static async markMissingRepositoryDocuments(driveId: string, presentItemIds: string[], user?: any, ip?: string): Promise<{ missingCount: number }> {
+    const missing = await query<GrcDocument>(
+      `UPDATE documents SET repository_status = 'missing', updated_at = CURRENT_TIMESTAMP
+       WHERE storage_provider = 'onedrive' AND repository_drive_id = $1 AND repository_status = 'available'
+       AND NOT (repository_item_id = ANY($2::text[])) RETURNING *`,
+      [driveId, presentItemIds]
+    );
+    await Promise.all(missing.rows.map((document) => logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'REPOSITORY_DOCUMENT_MISSING', module: 'documents', recordId: document.id, recordName: document.file_name, previousValue: document, ipAddress: ip })));
+    return { missingCount: missing.rows.length };
+  }
+
   static async listDocuments(filters?: {
     search?: string;
     type?: string;
@@ -22,7 +88,7 @@ export class DocumentService {
   }): Promise<{ documents: GrcDocument[]; stats: { total: number; active: number; due_soon: number; overdue: number } }> {
     const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
 
-    let sql = 'SELECT * FROM documents WHERE 1=1';
+    let sql = "SELECT * FROM documents WHERE repository_status <> 'missing'";
     const params: any[] = [];
     let paramIndex = 1;
 
@@ -160,7 +226,7 @@ export class DocumentService {
     review_cycle_value?: number;
     review_cycle_unit?: 'month' | 'year';
     review_cycle_text?: string;
-    metadata_status?: 'auto_detected' | 'review_required' | 'manual';
+    metadata_status?: 'baseline' | 'auto_detected' | 'review_required' | 'manual';
     start_date?: string;
     end_date?: string;
     file_path?: string;
@@ -176,6 +242,8 @@ export class DocumentService {
     repository_web_url?: string;
     repository_path?: string;
     repository_etag?: string;
+    repository_content_etag?: string;
+    is_repository_baseline?: boolean;
   }, user?: any, ip?: string): Promise<GrcDocument> {
     const status = calculateDocumentStatus(data.end_date);
 
@@ -220,7 +288,7 @@ export class DocumentService {
     }
 
     const storageProvider = data.storage_provider || 'local';
-    const repositoryLastSyncedAt = storageProvider === 'local' ? null : new Date();
+    const repositoryTrackedAt = storageProvider === 'local' ? null : new Date();
     const res = await query<GrcDocument>(`
       INSERT INTO documents (
         title, document_number, document_type, department, owner_id, owner_name,
@@ -228,8 +296,8 @@ export class DocumentService {
         file_path, file_name, file_size, file_mime_type, content_summary,
         file_content_text, preview_html, storage_provider, repository_site_id,
         repository_drive_id, repository_item_id, repository_web_url, repository_path,
-        repository_etag, repository_last_synced_at, created_by, updated_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $31)
+        repository_etag, repository_content_etag, is_repository_baseline, first_seen_at, repository_last_synced_at, created_by, updated_by
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $34)
       RETURNING *
     `, [
       data.title,
@@ -261,7 +329,10 @@ export class DocumentService {
       data.repository_web_url || null,
       data.repository_path || null,
       data.repository_etag || null,
-      repositoryLastSyncedAt,
+      data.repository_content_etag || null,
+      data.is_repository_baseline || false,
+      repositoryTrackedAt,
+      repositoryTrackedAt,
       user?.userId || null
     ]);
 
@@ -278,6 +349,19 @@ export class DocumentService {
       newValue: created,
       ipAddress: ip
     });
+    if (created.storage_provider === 'onedrive') {
+      await logAuditTrail({
+        userId: user?.userId,
+        userName: user?.fullName || 'System',
+        userRole: user?.role || 'system',
+        action: created.is_repository_baseline ? 'REPOSITORY_BASELINE_DOCUMENT_ACCEPTED' : 'REPOSITORY_DOCUMENT_DISCOVERED',
+        module: 'documents',
+        recordId: created.id,
+        recordName: created.file_name || created.document_number,
+        newValue: created,
+        ipAddress: ip
+      });
+    }
 
     return created;
   }
@@ -395,6 +479,20 @@ export class DocumentService {
       newValue: updated,
       ipAddress: ip
     });
+    if (updates.metadata_status === 'manual' && current.metadata_status === 'review_required') {
+      await logAuditTrail({
+        userId: user?.userId,
+        userName: user?.fullName || 'System',
+        userRole: user?.role || 'system',
+        action: 'REPOSITORY_METADATA_VALIDATED',
+        module: 'documents',
+        recordId: id,
+        recordName: updated.file_name || updated.document_number,
+        previousValue: current,
+        newValue: updated,
+        ipAddress: ip
+      });
+    }
 
     return updated;
   }

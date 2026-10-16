@@ -54,7 +54,7 @@ const MainApp: React.FC = () => {
     },
     governance: {
       title: 'Cybersecurity Governance',
-      subtitle: 'Audit register, findings parent-child management, governance activities, and AI policy drafting'
+      subtitle: 'Audit register, governance activities, and controlled document governance'
     },
     risk: {
       title: 'Enterprise Risk Management',

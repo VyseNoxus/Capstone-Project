@@ -6,19 +6,59 @@ import { streamFileDownload, detectMimeType, extractFileContent } from '../servi
 import { extractPolicyReviewMetadata } from '../utils/policyReviewExtraction';
 
 export class DocumentController {
+  static async getRepositoryBaseline(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { drive_id, root_item_id } = req.query;
+      if (!drive_id || !root_item_id) { res.status(400).json({ error: 'Validation Error', message: 'drive_id and root_item_id are required' }); return; }
+      res.json(await DocumentService.getRepositoryBaseline(String(drive_id), String(root_item_id)));
+    } catch (error) { next(error); }
+  }
+
+  static async establishRepositoryBaseline(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { drive_id, root_item_id } = req.body;
+      if (!drive_id || !root_item_id) { res.status(400).json({ error: 'Validation Error', message: 'drive_id and root_item_id are required' }); return; }
+      await DocumentService.establishRepositoryBaseline(drive_id, root_item_id, req.user, req.ip);
+      res.status(204).send();
+    } catch (error) { next(error); }
+  }
+
+  static async reconcileRepositoryDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(await DocumentService.reconcileRepositoryDocument(req.body, req.user, req.ip));
+    } catch (error) { next(error); }
+  }
+
+  static async markMissingRepositoryDocuments(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { drive_id, present_item_ids } = req.body;
+      if (!drive_id || !Array.isArray(present_item_ids)) { res.status(400).json({ error: 'Validation Error', message: 'drive_id and present_item_ids are required' }); return; }
+      res.json(await DocumentService.markMissingRepositoryDocuments(drive_id, present_item_ids, req.user, req.ip));
+    } catch (error) { next(error); }
+  }
+
   static async analyzePolicyPdf(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const file = req.file;
-      if (!file || file.mimetype !== 'application/pdf') {
-        res.status(400).json({ error: 'Validation Error', message: 'A PDF file is required for policy analysis.' });
+      const isPdf = file?.mimetype === 'application/pdf' || file?.originalname.toLowerCase().endsWith('.pdf');
+      const isDocx = file?.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || file?.originalname.toLowerCase().endsWith('.docx');
+      if (!file || (!isPdf && !isDocx)) {
+        res.status(400).json({ error: 'Validation Error', message: 'A PDF or DOCX file is required for policy analysis.' });
         return;
       }
-      let pdfParse: any = require('pdf-parse');
-      if (pdfParse.default) pdfParse = pdfParse.default;
-      const parsed = await pdfParse(file.buffer);
-      const text = (parsed.text || '').trim();
+      let text = '';
+      if (isPdf) {
+        let pdfParse: any = require('pdf-parse');
+        if (pdfParse.default) pdfParse = pdfParse.default;
+        const parsed = await pdfParse(file.buffer);
+        text = (parsed.text || '').trim();
+      } else {
+        const mammoth: any = require('mammoth');
+        const parsed = await mammoth.extractRawText({ buffer: file.buffer });
+        text = (parsed.value || '').trim();
+      }
       if (!text) {
-        res.json({ ...extractPolicyReviewMetadata(''), warning: 'No extractable text was found in this PDF.' });
+        res.json({ ...extractPolicyReviewMetadata(''), warning: `No extractable text was found in this ${isPdf ? 'PDF' : 'DOCX'} file.` });
         return;
       }
       res.json(extractPolicyReviewMetadata(text));
@@ -101,6 +141,8 @@ export class DocumentController {
         repository_web_url: data.repository_web_url,
         repository_path: data.repository_path,
         repository_etag: data.repository_etag,
+        repository_content_etag: data.repository_content_etag,
+        is_repository_baseline: data.is_repository_baseline === 'true',
         review_cycle_value: data.review_cycle_value ? parseInt(data.review_cycle_value, 10) : undefined,
         review_cycle_unit: data.review_cycle_unit,
         review_cycle_text: data.review_cycle_text,

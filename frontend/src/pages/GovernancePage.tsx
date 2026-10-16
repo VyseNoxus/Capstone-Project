@@ -23,6 +23,7 @@ import { Modal } from '../components/common/Modal';
 import { PolicyDraftingModal } from '../components/ai/PolicyDraftingModal';
 import { NewPolicyModal } from '../components/governance/NewPolicyModal';
 import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
+import { DocumentGovernanceRegister } from '../components/governance/DocumentGovernanceRegister';
 import { AuditDetailModal } from '../components/governance/AuditDetailModal';
 import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, PolicyDraft } from '../types';
@@ -726,39 +727,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
 
       {/* 4. Policy Governance Register */}
       {activeTab === 'drafting' && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-grc-900/60 border border-grc-700/80 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="font-bold text-base text-white">Policy Governance Register</h3>
-              <p className="text-xs text-grc-400">Central register of organizational policies, review workflows, framework mappings, and version history.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setIsNewPolicyModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
-              >
-                <Plus className="w-4 h-4" /> New Policy
-              </button>
-              <button
-                onClick={() => setIsAiDraftModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
-              >
-                <Sparkles className="w-4 h-4 text-amber-300" /> Draft Policy with AI
-              </button>
-            </div>
-          </div>
-
-          <DataTable
-            columns={policyDraftColumns}
-            data={policyDrafts}
-            searchPlaceholder="Search policies by title, document number, owner, reviewer, or category..."
-            searchKeys={['title', 'document_number', 'author_name', 'reviewer_name', 'approver_name', 'category', 'policy_type']}
-            onRowClick={(r) => {
-              setSelectedPolicyId(r.id);
-              setIsPolicyDetailOpen(true);
-            }}
-          />
-        </div>
+        <DocumentGovernanceRegister />
       )}
 
       {/* Audit Detail Modal with 4 Tabs: Overview, Findings, Documents/Evidence, History */}

@@ -20,6 +20,7 @@ export interface RepositoryItem {
   mimeType?: string;
   webUrl?: string;
   etag?: string;
+  contentEtag?: string;
   lastModifiedDateTime?: string;
   isFolder: boolean;
   parentPath?: string;

@@ -8,6 +8,39 @@ import path from 'path';
 import { extractFileContent, streamFileDownload } from '../services/fileStorageService';
 
 export class GovernanceController {
+  static async listDocumentGovernance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const documents = await GovernanceService.listDocumentGovernance({ type: req.query.type as string, status: req.query.status as string, frameworkId: req.query.framework_id as string, search: req.query.search as string });
+      res.json({ documents });
+    } catch (error) { next(error); }
+  }
+
+  static async getDocumentGovernance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.json(await GovernanceService.getDocumentGovernance(req.params.documentId)); } catch (error) { next(error); }
+  }
+
+  static async updateDocumentGovernance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await GovernanceService.updateDocumentGovernance(req.params.documentId, req.body.governance_status, req.body.comments, req.user, req.ip);
+      res.json(result);
+    } catch (error) { next(error); }
+  }
+
+  static async addDocumentMapping(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const mapping = await GovernanceService.addDocumentMapping(req.params.documentId, req.body.requirement_id, req.body, req.user, req.ip);
+      res.status(201).json(mapping);
+    } catch (error) { next(error); }
+  }
+
+  static async updateDocumentMapping(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.json(await GovernanceService.updateDocumentMapping(req.params.mappingId, req.body.status, req.user, req.ip)); } catch (error) { next(error); }
+  }
+
+  static async deleteDocumentMapping(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { await GovernanceService.deleteDocumentMapping(req.params.mappingId, req.user, req.ip); res.status(204).send(); } catch (error) { next(error); }
+  }
+
   static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const metrics = await GovernanceService.getDashboardMetrics();

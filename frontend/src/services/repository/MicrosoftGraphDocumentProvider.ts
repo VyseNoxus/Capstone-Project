@@ -14,6 +14,7 @@ type GraphItem = {
   size?: number;
   webUrl?: string;
   eTag?: string;
+  cTag?: string;
   lastModifiedDateTime?: string;
   folder?: Record<string, unknown>;
   file?: { mimeType?: string };
@@ -37,6 +38,7 @@ function toRepositoryItem(item: GraphItem): RepositoryItem {
     mimeType: item.file?.mimeType,
     webUrl: item.webUrl,
     etag: item.eTag,
+    contentEtag: item.cTag,
     lastModifiedDateTime: item.lastModifiedDateTime,
     isFolder: Boolean(item.folder),
     parentPath: item.parentReference?.path,
