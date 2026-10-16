@@ -68,10 +68,10 @@ export const DocumentGovernanceRegister: React.FC = () => {
     }
   };
 
-  const updateStatus = async (governanceStatus: DocumentGovernanceStatus) => {
+  const updateStatus = async (governanceStatus: DocumentGovernanceStatus, comments?: string) => {
     if (!selected) return;
     try {
-      const updated = await api.updateDocumentGovernance(selected.id, governanceStatus);
+      const updated = await api.updateDocumentGovernance(selected.id, governanceStatus, comments);
       setWorkflowError(null);
       setSelected((current: any) => current ? {
         ...current,
@@ -89,6 +89,11 @@ export const DocumentGovernanceRegister: React.FC = () => {
       console.error('Failed to update document governance status:', error);
       setWorkflowError(error instanceof Error ? error.message : 'Failed to update governance status.');
     }
+  };
+
+  const rejectDocument = () => {
+    const comments = window.prompt('Provide the reason for rejection:');
+    if (comments?.trim()) void updateStatus('rejected', comments.trim());
   };
 
   const addMapping = async () => {
@@ -151,7 +156,7 @@ export const DocumentGovernanceRegister: React.FC = () => {
         {workflowError && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">{workflowError}</div>}
         <div className="flex flex-wrap gap-2"><StatusBadge status={selected.document_type} size="sm" /><StatusBadge status={selected.governance_status} size="sm" />{selected.repository_web_url && <a href={selected.repository_web_url} target="_blank" rel="noreferrer" className="text-brand-300 text-xs flex items-center gap-1"><ExternalLink className="w-3.5 h-3.5" />Open document</a>}</div>
         <div className="grid grid-cols-2 gap-3 text-xs"><div><span className="text-grc-400">Owner</span><p className="text-white">{selected.owner_name || 'Unassigned'}</p></div><div><span className="text-grc-400">Next review</span><p className="text-white">{selected.end_date ? new Date(selected.end_date).toLocaleDateString() : 'Not set'}</p></div></div>
-        <div><p className="mb-2 text-xs font-semibold text-grc-300 uppercase">Governance workflow</p><div className="flex flex-wrap gap-2">{statuses.map(value => <button key={value} onClick={() => updateStatus(value)} className={`px-2.5 py-1.5 rounded-lg text-xs border ${selected.governance_status === value ? 'border-brand-500 bg-brand-600/20 text-brand-200' : 'border-grc-700 text-grc-300 hover:bg-grc-800'}`}>{value.replace(/_/g, ' ')}</button>)}</div></div>
+        <div><p className="mb-2 text-xs font-semibold text-grc-300 uppercase">Governance workflow</p><div className="flex flex-wrap gap-2">{selected.governance_status === 'draft' && <button onClick={() => updateStatus('under_review')} className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-500">Start Review</button>}{selected.governance_status === 'under_review' && <button onClick={() => updateStatus('pending_approval')} className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-500">Submit for Approval</button>}{selected.governance_status === 'pending_approval' && <><button onClick={() => updateStatus('approved')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Approve</button><button onClick={rejectDocument} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500">Reject</button></>}{selected.governance_status === 'rejected' && <button onClick={() => updateStatus('under_review')} className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-500">Resume Review</button>}{selected.governance_status === 'approved' && <button onClick={() => updateStatus('archived')} className="rounded-lg border border-grc-700 px-3 py-2 text-xs font-semibold text-grc-200 hover:bg-grc-800">Archive</button>}{['archived', 'superseded'].includes(selected.governance_status) && <span className="text-xs text-grc-400">This governed document is read-only.</span>}</div></div>
         <div className="space-y-3"><p className="text-xs font-semibold text-grc-300 uppercase">Framework mappings</p><div className="grid gap-2 rounded-lg border border-grc-700 bg-grc-800/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"><select value={frameworkId} onChange={event => setFrameworkId(event.target.value)} className="min-w-0 rounded-lg border border-grc-700 bg-grc-900 px-2 py-2 text-xs text-white"><option value="">Select framework</option>{frameworks.map(framework => <option key={framework.id} value={framework.id}>{framework.code} - {framework.name}</option>)}</select><select value={requirementId} onChange={event => setRequirementId(event.target.value)} disabled={!frameworkId} className="min-w-0 rounded-lg border border-grc-700 bg-grc-900 px-2 py-2 text-xs text-white disabled:opacity-50"><option value="">Select requirement</option>{requirements.map(requirement => <option key={requirement.id} value={requirement.id}>{requirement.clause_number} - {requirement.title}</option>)}</select><input value={mappingReason} onChange={event => setMappingReason(event.target.value)} placeholder="Mapping rationale (optional)" className="min-w-0 rounded-lg border border-grc-700 bg-grc-900 px-2 py-2 text-xs text-white placeholder:text-grc-500" /><button onClick={addMapping} disabled={!requirementId || isSavingMapping} className="inline-flex items-center justify-center gap-1 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-500 disabled:opacity-50"><Plus className="h-3.5 w-3.5" />{isSavingMapping ? 'Linking' : 'Link'}</button></div>{selected.mappings?.length ? <div className="space-y-2">{selected.mappings.map((mapping: any) => <div key={mapping.id} className="p-3 rounded-lg border border-grc-700 bg-grc-800/50 flex justify-between gap-3"><div><p className="text-white">{mapping.framework_code} {mapping.clause_number}</p><p className="text-xs text-grc-400">{mapping.requirement_title}</p></div><StatusBadge status={mapping.mapping_status} size="sm" /></div>)}</div> : <p className="text-xs text-grc-400">No requirement mappings yet.</p>}</div>
       </div>
     </Modal>}

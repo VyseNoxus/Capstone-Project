@@ -53,6 +53,20 @@ export class GovernanceService {
   static async updateDocumentGovernance(documentId: string, governanceStatus: string, comments: string | undefined, user?: any, ip?: string): Promise<any> {
     const allowed = ['draft', 'under_review', 'pending_approval', 'approved', 'rejected', 'superseded', 'archived'];
     if (!allowed.includes(governanceStatus)) { const error: any = new Error('Invalid governance status'); error.statusCode = 400; throw error; }
+    const currentResult = await query(`SELECT * FROM document_governance WHERE document_id = $1`, [documentId]);
+    const currentStatus = currentResult.rows[0]?.governance_status || 'draft';
+    const transitions: Record<string, string[]> = {
+      draft: ['under_review'], under_review: ['pending_approval'], pending_approval: ['approved', 'rejected'],
+      rejected: ['under_review'], approved: ['archived'], superseded: [], archived: [],
+    };
+    if (governanceStatus !== currentStatus && user?.role !== 'admin' && !transitions[currentStatus]?.includes(governanceStatus)) {
+      const error: any = new Error(`Cannot transition from ${currentStatus.replace('_', ' ')} to ${governanceStatus.replace('_', ' ')}.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    if (governanceStatus === 'rejected' && !comments?.trim()) {
+      const error: any = new Error('Rejection comments are required.'); error.statusCode = 400; throw error;
+    }
     const timestamps: Record<string, string> = { under_review: 'review_started_at', pending_approval: 'submitted_for_approval_at', approved: 'approved_at', rejected: 'rejected_at' };
     const timestampColumn = timestamps[governanceStatus];
     const result = await query(`
@@ -62,7 +76,17 @@ export class GovernanceService {
         ${timestampColumn ? `${timestampColumn} = CURRENT_TIMESTAMP,` : ''} approval_comments = COALESCE(EXCLUDED.approval_comments, document_governance.approval_comments),
         approver_id = CASE WHEN EXCLUDED.governance_status = 'approved' THEN EXCLUDED.approver_id ELSE document_governance.approver_id END,
         updated_at = CURRENT_TIMESTAMP RETURNING *`, [documentId, governanceStatus, comments || null, user?.userId || null]);
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_GOVERNANCE_${governanceStatus.toUpperCase()}`, module: 'governance', recordId: documentId, recordName: documentId, newValue: result.rows[0], ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_GOVERNANCE_${governanceStatus.toUpperCase()}`, module: 'governance', recordId: documentId, recordName: documentId, previousValue: currentResult.rows[0], newValue: result.rows[0], ipAddress: ip });
+    if (governanceStatus === 'approved' || governanceStatus === 'rejected') {
+      await query(`INSERT INTO notifications (user_id, title, message, module, item_id, item_type, severity)
+        VALUES ($1, $2, $3, 'governance', $4, 'document', $5)`, [
+        user?.userId || null,
+        governanceStatus === 'approved' ? 'Document approved' : 'Document rejected',
+        governanceStatus === 'approved' ? 'A controlled document was approved.' : `A controlled document was rejected: ${comments}`,
+        documentId,
+        governanceStatus === 'approved' ? 'info' : 'warning',
+      ]);
+    }
     return result.rows[0];
   }
 

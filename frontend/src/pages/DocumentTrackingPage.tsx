@@ -27,6 +27,7 @@ import { GrcDocument, DocumentType, DocumentStatus } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { isMicrosoftAuthConfigured, microsoftAuthInstance } from '../services/microsoftAuth';
 import { MicrosoftGraphDocumentProvider, RepositoryConflictError } from '../services/repository/MicrosoftGraphDocumentProvider';
+import { extractDocumentVersion } from '../utils/documentVersion';
 
 type ReviewCycleUnit = 'month' | 'year';
 
@@ -58,6 +59,7 @@ function supportsLifecycleAnalysis(fileName: string): boolean {
 export const DocumentTrackingPage: React.FC = () => {
   const { user } = useAuth();
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const repositorySyncInFlight = useRef(false);
   const [documents, setDocuments] = useState<GrcDocument[]>([]);
   const [stats, setStats] = useState({ total: 0, active: 0, due_soon: 0, overdue: 0 });
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -288,7 +290,7 @@ export const DocumentTrackingPage: React.FC = () => {
       formData.append('document_type', documentType);
       formData.append('department', user?.department || 'Cybersecurity Governance');
       formData.append('owner_name', user?.full_name || 'Policy Owner');
-      formData.append('version', '1.0');
+      formData.append('version', extractDocumentVersion(item.name) || '1.0');
       formData.append('storage_provider', 'onedrive');
       formData.append('repository_drive_id', drive.id);
       formData.append('repository_item_id', item.id);
@@ -324,10 +326,12 @@ export const DocumentTrackingPage: React.FC = () => {
   };
 
   const syncOneDriveFiles = async () => {
+    if (repositorySyncInFlight.current) return;
     if (!isMicrosoftAuthConfigured) {
       setUploadStatus('OneDrive is not configured for this environment.');
       return;
     }
+    repositorySyncInFlight.current = true;
     setIsRepositorySyncing(true);
     setUploadStatus('Reading files from OneDrive Document Tracker...');
     try {
@@ -365,7 +369,7 @@ export const DocumentTrackingPage: React.FC = () => {
         formData.append('document_type', documentType);
         formData.append('department', user?.department || 'Cybersecurity Governance');
         formData.append('owner_name', user?.full_name || 'Policy Owner');
-        formData.append('version', '1.0');
+        formData.append('version', extractDocumentVersion(item.name) || '1.0');
         formData.append('storage_provider', 'onedrive');
         formData.append('repository_drive_id', drive.id);
         formData.append('repository_item_id', item.id);
@@ -476,8 +480,21 @@ export const DocumentTrackingPage: React.FC = () => {
     } catch (error) {
       setUploadStatus(error instanceof Error ? error.message : 'OneDrive files could not be synchronized.');
     } finally {
+      repositorySyncInFlight.current = false;
       setIsRepositorySyncing(false);
     }
+  };
+
+  useEffect(() => {
+    if (isMicrosoftAuthConfigured) void syncOneDriveFiles();
+  }, []);
+
+  const viewDocument = (document: GrcDocument) => {
+    if ((document.storage_provider === 'onedrive' || document.storage_provider === 'sharepoint') && document.repository_web_url) {
+      window.open(document.repository_web_url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setPreviewDoc(document);
   };
 
   const handleCreateDocument = async (e: React.FormEvent) => {
@@ -553,10 +570,10 @@ export const DocumentTrackingPage: React.FC = () => {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              setPreviewDoc(r);
+              viewDocument(r);
             }}
             className="p-1.5 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs flex items-center gap-1 border border-grc-700"
-            title="Preview Text / Document"
+            title={r.repository_web_url ? 'Open repository document' : 'Preview document'}
           >
             <Eye className="w-3.5 h-3.5" />
           </button>
