@@ -1,7 +1,7 @@
 import { query, withTransaction } from '../db';
 import fs from 'fs';
 import path from 'path';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   Framework,
   FrameworkRequirement,
@@ -1091,10 +1091,27 @@ export class ComplianceService {
     const warnings: string[] = [];
 
     if (ext === '.xlsx' || ext === '.xls') {
-      const workbook = XLSX.readFile(filePath);
-      const firstSheetName = workbook.SheetNames[0];
-      const sheet = workbook.Sheets[firstSheetName];
-      const rawRows: any[] = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+      if (ext === '.xls') {
+        const error: any = new Error('Legacy .xls files are not supported. Save the workbook as .xlsx and try again.');
+        error.statusCode = 400;
+        throw error;
+      }
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.readFile(filePath);
+      const sheet = workbook.worksheets[0];
+      if (!sheet) {
+        const error: any = new Error('The workbook does not contain a worksheet.');
+        error.statusCode = 400;
+        throw error;
+      }
+      const rawRows = sheet.getSheetValues().slice(1).map((row) => {
+        const cells = Array.isArray(row) ? row : [];
+        return cells.slice(1).map((cell: ExcelJS.CellValue) => {
+          if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+          if (typeof cell === 'object' && cell !== null && 'text' in cell) return String(cell.text);
+          return cell ?? '';
+        });
+      });
 
       if (rawRows.length > 0) {
         // Find header index

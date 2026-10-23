@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-grc_platform}
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-password123}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
       - "${DB_PORT:-5433}:5432"
     volumes:
@@ -36,11 +36,13 @@ services:
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-grc_platform}
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-password123}
-      JWT_SECRET: ${JWT_SECRET:-cyber_grc_jwt_super_secret_key_2026_sit}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+      DEMO_MODE: ${DEMO_MODE:-false}
       AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
       AUTO_SEED: ${AUTO_SEED:-false}
-      DEFAULT_SEED_PASSWORD: ${DEFAULT_SEED_PASSWORD:-Password123!}
+      DEFAULT_SEED_PASSWORD: ${DEFAULT_SEED_PASSWORD:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "5000:5000"

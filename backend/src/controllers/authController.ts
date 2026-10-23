@@ -1,15 +1,22 @@
 import { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { AuthService } from '../services/authService';
+
+const loginSchema = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(256) }).strict();
+const createUserSchema = z.object({
+  email: z.string().email().max(254), password: z.string().min(12).max(256), full_name: z.string().trim().min(1).max(120),
+  role: z.enum(['admin', 'grc_user', 'bu_user', 'viewer']), department: z.string().trim().max(120).optional(), title: z.string().trim().max(120).optional(),
+}).strict();
 
 export class AuthController {
   static async login(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { email, password } = req.body;
-      if (!email || !password) {
-        res.status(400).json({ error: 'Validation Error', message: 'Email and password are required' });
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Validation Error', message: 'A valid email address and password are required.' });
         return;
       }
-      const result = await AuthService.login(email, password);
+      const result = await AuthService.login(parsed.data.email, parsed.data.password);
       res.json(result);
     } catch (err) {
       next(err);
@@ -40,12 +47,12 @@ export class AuthController {
 
   static async createUser(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { email, password, full_name, role, department, title } = req.body;
-      if (!email || !password || !full_name || !role) {
-        res.status(400).json({ error: 'Validation Error', message: 'Email, password, full_name, and role are required' });
+      const parsed = createUserSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Validation Error', message: 'User details are invalid.' });
         return;
       }
-      const user = await AuthService.createUser({ email, password, full_name, role, department, title });
+      const user = await AuthService.createUser(parsed.data);
       res.status(201).json({ user });
     } catch (err) {
       next(err);

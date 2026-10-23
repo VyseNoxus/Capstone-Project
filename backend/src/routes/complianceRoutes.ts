@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ComplianceController } from '../controllers/complianceController';
 import { authenticateJWT, requireRoles } from '../middleware/auth';
-import { upload } from '../middleware/upload';
+import { upload, validateUploadedFile } from '../middleware/upload';
 
 const router = Router();
 
@@ -19,7 +19,7 @@ router.post('/frameworks/:id/verify', authenticateJWT, requireRoles(['admin', 'g
 router.patch('/frameworks/:id/lifecycle', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.updateFrameworkLifecycle);
 router.delete('/frameworks/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.deleteFramework);
 router.post('/frameworks/import-csv', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.importCsv);
-router.post('/frameworks/extract-file', authenticateJWT, requireRoles(['admin', 'grc_user']), upload.single('file'), ComplianceController.extractFile);
+router.post('/frameworks/extract-file', authenticateJWT, requireRoles(['admin', 'grc_user']), upload.single('file'), validateUploadedFile, ComplianceController.extractFile);
 
 // Requirements / Clauses
 router.get('/requirements/:id', authenticateJWT, ComplianceController.getRequirementById);
@@ -35,6 +35,7 @@ router.post(
   authenticateJWT,
   requireRoles(['admin', 'grc_user', 'bu_user']),
   upload.single('file'),
+  validateUploadedFile,
   ComplianceController.addEvidence
 );
 router.delete('/evidence/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), ComplianceController.deleteEvidence);

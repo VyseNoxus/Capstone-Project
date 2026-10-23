@@ -66,6 +66,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchRoleForDemo = async (role: UserRole) => {
+    if (import.meta.env.VITE_DEMO_MODE !== 'true') {
+      throw new Error('Demo quick-switch is disabled in this environment.');
+    }
     const roleEmailMap: Record<UserRole, string> = {
       admin: 'admin@grc.local',
       grc_user: 'grc@grc.local',

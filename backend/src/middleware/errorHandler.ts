@@ -12,7 +12,8 @@ export const errorHandler = (
   next: NextFunction
 ): void => {
   const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const isClientError = statusCode >= 400 && statusCode < 500;
+  const message = isClientError ? (err.message || 'Request could not be processed') : 'Internal Server Error';
 
   console.error(`[Error] ${req.method} ${req.originalUrl}:`, {
     statusCode,
@@ -22,8 +23,8 @@ export const errorHandler = (
   });
 
   res.status(statusCode).json({
-    error: err.name || 'Error',
+    error: isClientError ? (err.name || 'Error') : 'Internal Server Error',
     message,
-    details: err.details || null
+    ...(process.env.NODE_ENV === 'development' && err.details ? { details: err.details } : {})
   });
 };

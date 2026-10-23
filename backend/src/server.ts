@@ -8,6 +8,16 @@ import { runSeed } from './db/seed';
 dotenv.config();
 
 const PORT = parseInt(process.env.PORT || '5000', 10);
+const isDemoMode = process.env.DEMO_MODE === 'true';
+
+const validateStartupConfiguration = (): void => {
+  if (process.env.NODE_ENV !== 'development' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
+    throw new Error('JWT_SECRET must be set to at least 32 characters outside development.');
+  }
+  if (isDemoMode && process.env.NODE_ENV !== 'development') {
+    throw new Error('DEMO_MODE may only be enabled in development.');
+  }
+};
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -116,8 +126,11 @@ const initializeDatabase = async (maxRetries = 10, delay = 2000): Promise<void> 
         await runMigrations();
       }
 
-      // Always guarantee default login users exist with fresh, verified password hashes
-      await ensureDefaultUsers();
+      if (isDemoMode) {
+        await ensureDefaultUsers();
+      } else {
+        console.log('DEMO_MODE is disabled. Demo accounts will not be created or reset.');
+      }
 
       // Check if demo seed data should run (only when AUTO_SEED is explicitly set to 'true')
       if (process.env.AUTO_SEED === 'true') {
@@ -145,6 +158,7 @@ const initializeDatabase = async (maxRetries = 10, delay = 2000): Promise<void> 
 
 const startServer = async () => {
   try {
+    validateStartupConfiguration();
     await initializeDatabase();
 
     const server = app.listen(PORT, '0.0.0.0', () => {

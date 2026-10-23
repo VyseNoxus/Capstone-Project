@@ -10,7 +10,12 @@ declare global {
   }
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'cyber-grc-secure-jwt-key-2026-sit-capstone';
+const getJwtSecret = (): string => {
+  const secret = process.env.JWT_SECRET;
+  if (secret && secret.length >= 32) return secret;
+  if (process.env.NODE_ENV === 'development') return 'development-only-jwt-secret-not-for-deployment';
+  throw new Error('JWT_SECRET must be set to at least 32 characters outside development.');
+};
 
 export const authenticateJWT = (req: Request, res: Response, next: NextFunction): void => {
   const authHeader = req.headers.authorization;
@@ -29,7 +34,7 @@ export const authenticateJWT = (req: Request, res: Response, next: NextFunction)
   const token = parts[1];
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as JWTPayload;
+    const decoded = jwt.verify(token, getJwtSecret()) as JWTPayload;
     req.user = decoded;
     next();
   } catch (err) {
@@ -58,5 +63,5 @@ export const requireRoles = (allowedRoles: UserRole[]) => {
 };
 
 export const signToken = (payload: JWTPayload): string => {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '8h' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: '8h' });
 };

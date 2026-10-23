@@ -1,7 +1,9 @@
 import express from 'express';
+import 'dotenv/config';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
 import path from 'path';
 import apiRouter from './routes';
 import { errorHandler } from './middleware/errorHandler';
@@ -9,13 +11,16 @@ import { uploadsDir } from './middleware/upload';
 import { checkDbHealth } from './db';
 
 const app = express();
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || (process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : ''))
+  .split(',').map(origin => origin.trim()).filter(Boolean);
 
-app.use(helmet({
-  crossOriginResourcePolicy: false, // Allow frontend to load uploaded files / images
-}));
+app.use(helmet());
 
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed by CORS policy.'));
+  },
   credentials: true
 }));
 
@@ -23,8 +28,7 @@ app.use(morgan('dev'));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Serve static uploads
-app.use('/uploads', express.static(uploadsDir));
+app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 600, standardHeaders: 'draft-8', legacyHeaders: false }));
 
 // Health check endpoint
 app.get('/health', async (req, res) => {

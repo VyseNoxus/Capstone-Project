@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import DOMPurify from 'dompurify';
 import { Modal } from './Modal';
 import { FileText, Download, AlertTriangle, Loader, FileImage, Eye, EyeOff } from 'lucide-react';
 import { downloadAuthenticatedFile } from '../../services/api';
@@ -152,7 +153,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         {!loading && isPdfFile && htmlContent && (
           <div
             className="doc-preview-content max-h-[70vh] overflow-y-auto rounded-xl border theme-border p-5 theme-bg-primary"
-            dangerouslySetInnerHTML={{ __html: htmlContent }}
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(htmlContent) }}
           />
         )}
 
@@ -164,7 +165,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         {!loading && !isPdfFile && htmlContent && (
           <div
             className="doc-preview-content max-h-[70vh] overflow-y-auto rounded-xl border theme-border p-5 theme-bg-primary"
-            dangerouslySetInnerHTML={{ __html: htmlContent }}
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(htmlContent) }}
           />
         )}
 
