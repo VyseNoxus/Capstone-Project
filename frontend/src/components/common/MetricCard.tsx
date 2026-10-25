@@ -12,6 +12,7 @@ interface MetricCardProps {
     isPositive: boolean;
   };
   onClick?: () => void;
+  active?: boolean;
 }
 
 export const MetricCard: React.FC<MetricCardProps> = ({
@@ -21,7 +22,8 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   icon: Icon,
   variant = 'default',
   trend,
-  onClick
+  onClick,
+  active = false,
 }) => {
   const variantStyles = {
     default: 'border-grc-700/80 bg-grc-900/60 hover:border-grc-600',
@@ -44,7 +46,16 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`p-5 rounded-2xl border backdrop-blur-sm transition-all duration-200 shadow-sm ${variantStyles[variant]} ${onClick ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+      onKeyDown={(event) => {
+        if (onClick && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onClick();
+        }
+      }}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-pressed={onClick ? active : undefined}
+      className={`p-5 rounded-2xl border backdrop-blur-sm transition-all duration-200 shadow-sm ${variantStyles[variant]} ${active ? 'ring-2 ring-brand-400 border-brand-400/80' : ''} ${onClick ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
     >
       <div className="flex items-start justify-between">
         <div>

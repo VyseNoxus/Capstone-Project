@@ -43,6 +43,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const [audits, setAudits] = useState<Audit[]>([]);
   const [activities, setActivities] = useState<GovernanceActivity[]>([]);
   const [policyDrafts, setPolicyDrafts] = useState<PolicyDraft[]>([]);
+  const [selectedSeverity, setSelectedSeverity] = useState<'all' | 'critical' | 'high' | 'medium' | 'low'>('all');
   
   const [selectedAudit, setSelectedAudit] = useState<Audit | null>(null);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
@@ -306,7 +307,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
 
   const auditColumns: Column<Audit>[] = [
     { header: 'Audit Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.audit_code}</span>, sortable: true },
-    { header: 'Audit Name', accessor: 'name', sortable: true },
+    { header: 'Audit Name', accessor: (r) => <div><p>{r.name}</p><p className="text-xs text-grc-400">{r.findings_count?.total || 0} finding{r.findings_count?.total === 1 ? '' : 's'}</p></div>, sortable: true },
     { header: 'Type', accessor: (r) => <StatusBadge status={r.audit_type} size="sm" />, sortable: true },
     { header: 'Auditor', accessor: 'auditor', sortable: true },
     { header: 'Audit Owner', accessor: 'audit_owner', sortable: true },
@@ -327,16 +328,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       header: 'Actions',
       accessor: (r) => (
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleOpenAuditDetail(r);
-            }}
-            className="px-2 py-1 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50"
-            title="View Findings"
-          >
-            Findings ({r.findings_count?.total || 0}) <ChevronRight className="w-3 h-3" />
-          </button>
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -361,6 +352,15 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       )
     }
   ];
+
+  const ongoingAudits = dashboardData?.ongoing_audits || [];
+  const visibleOngoingAudits = selectedSeverity === 'all'
+    ? ongoingAudits
+    : ongoingAudits.filter((audit: Audit) => Number(audit.findings_count?.[selectedSeverity] || 0) > 0);
+
+  const toggleSeverity = (severity: typeof selectedSeverity) => {
+    setSelectedSeverity(current => current === severity ? 'all' : severity);
+  };
 
   const activityColumns: Column<GovernanceActivity>[] = [
     { header: 'Activity Name', accessor: 'name', sortable: true },
@@ -569,14 +569,28 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               </div>
 
               <div className="space-y-3">
-                {dashboardData.ongoing_audits?.length === 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    ['all', 'All Findings', dashboardData.findings_metrics?.total || 0, 'border-brand-500/50 text-brand-200'],
+                    ['critical', 'Critical', dashboardData.findings_metrics?.by_severity?.critical || 0, 'border-rose-500/50 text-rose-200'],
+                    ['high', 'High', dashboardData.findings_metrics?.by_severity?.high || 0, 'border-orange-500/50 text-orange-200'],
+                    ['medium', 'Medium', dashboardData.findings_metrics?.by_severity?.medium || 0, 'border-amber-500/50 text-amber-200'],
+                    ['low', 'Low', dashboardData.findings_metrics?.by_severity?.low || 0, 'border-emerald-500/50 text-emerald-200'],
+                  ] as const).map(([severity, label, count, color]) => <button key={severity} type="button" onClick={() => toggleSeverity(severity)} aria-pressed={selectedSeverity === severity} className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${color} ${selectedSeverity === severity ? 'bg-grc-700 ring-1 ring-white/30' : 'bg-grc-900/50 hover:bg-grc-800'}`}>{label} {count}</button>)}
+                </div>
+                {ongoingAudits.length === 0 ? (
                   <div className="py-8 text-center text-grc-400 text-xs">No active ongoing audits.</div>
+                ) : visibleOngoingAudits.length === 0 ? (
+                  <div className="py-8 text-center text-grc-400 text-xs space-y-2"><p>No ongoing audits with {selectedSeverity} findings.</p><button type="button" onClick={() => setSelectedSeverity('all')} className="text-brand-300 hover:text-brand-200 font-semibold">Clear Filter</button></div>
                 ) : (
-                  dashboardData.ongoing_audits.map((a: Audit) => (
+                  visibleOngoingAudits.map((a: Audit) => (
                     <div
                       key={a.id}
                       onClick={() => handleOpenAuditDetail(a)}
-                      className="p-4 rounded-xl bg-grc-800/60 border border-grc-700/60 hover:bg-grc-800 transition-colors cursor-pointer space-y-2"
+                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleOpenAuditDetail(a); } }}
+                      role="button"
+                      tabIndex={0}
+                      className="p-4 rounded-xl bg-grc-800/60 border border-grc-700/60 hover:bg-grc-800 focus:outline-none focus:ring-2 focus:ring-brand-400 transition-colors cursor-pointer space-y-2"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-bold text-xs text-brand-400">{a.audit_code}</span>
@@ -635,31 +649,8 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               </div>
             </div>
 
-            {/* Findings Severity Breakdown & Policy Review Alerts */}
+            {/* Policy Review Alerts */}
             <div className="space-y-6">
-              {/* Findings Severity Breakdown */}
-              <div className="p-6 rounded-2xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm space-y-4">
-                <h3 className="font-bold text-base text-white">Audit Findings by Severity</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-800/60 text-center">
-                    <span className="text-[10px] font-bold uppercase text-rose-400 tracking-wider">Critical</span>
-                    <p className="text-2xl font-bold text-white mt-1">{dashboardData.findings_metrics?.by_severity?.critical || 0}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-orange-950/30 border border-orange-800/60 text-center">
-                    <span className="text-[10px] font-bold uppercase text-orange-400 tracking-wider">High</span>
-                    <p className="text-2xl font-bold text-white mt-1">{dashboardData.findings_metrics?.by_severity?.high || 0}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-800/60 text-center">
-                    <span className="text-[10px] font-bold uppercase text-amber-400 tracking-wider">Medium</span>
-                    <p className="text-2xl font-bold text-white mt-1">{dashboardData.findings_metrics?.by_severity?.medium || 0}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/60 text-center">
-                    <span className="text-[10px] font-bold uppercase text-emerald-400 tracking-wider">Low</span>
-                    <p className="text-2xl font-bold text-white mt-1">{dashboardData.findings_metrics?.by_severity?.low || 0}</p>
-                  </div>
-                </div>
-              </div>
-
               {/* Policy Review Alerts (Sourced from Document Tracking) */}
               <div className="p-6 rounded-2xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm space-y-3">
                 <div className="flex items-center justify-between">

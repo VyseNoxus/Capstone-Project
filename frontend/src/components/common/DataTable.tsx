@@ -149,8 +149,16 @@ export function DataTable<T extends { id?: string | number }>({
                 <tr
                   key={row.id ? String(row.id) : rowIndex}
                   onClick={() => onRowClick && onRowClick(row)}
+                  onKeyDown={(event) => {
+                    if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
+                      event.preventDefault();
+                      onRowClick(row);
+                    }
+                  }}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  role={onRowClick ? 'button' : undefined}
                   className={`group transition-colors ${
-                    onRowClick ? 'cursor-pointer hover:bg-grc-800/60' : 'hover:bg-grc-800/30'
+                    onRowClick ? 'cursor-pointer hover:bg-grc-800/60 focus:outline-none focus:bg-grc-800/60' : 'hover:bg-grc-800/30'
                   }`}
                 >
                   {columns.map((col, colIndex) => (

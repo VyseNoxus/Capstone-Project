@@ -8,7 +8,7 @@
 - CORS permits only comma-separated `ALLOWED_ORIGINS`; arbitrary browser origins are rejected.
 - Uploads are not statically exposed. Authenticated document and evidence download endpoints stream approved files.
 - Multipart uploads have a 50 MB limit and validate extension, declared MIME type, empty content, safe server filenames, and signatures for PDF, PNG, JPEG, OLE documents, and OpenXML DOCX/XLSX containers.
-- Uploads pass through `FileSecurityScanner`. The current `NoOpScanner` explicitly performs no malware scan.
+- Malware scanning is outside the current project scope.
 - Document preview HTML is sanitised with DOMPurify before rendering.
 - Login and user creation have strict Zod payload validation. Query and service SQL uses parameterized values; dynamic audit filters use numbered parameters.
 - Microsoft Graph uses SPA delegated OAuth/PKCE through MSAL. No Graph client secret is configured in frontend code, and Graph access tokens are not returned by backend APIs.
@@ -17,7 +17,7 @@
 ## Development Limitations
 
 - The application JWT remains in browser `localStorage`. Moving to HttpOnly, Secure, SameSite cookies needs a dedicated authentication/session migration and UAT browser-flow testing.
-- The default file scanner is a no-op. UAT/production must configure a real malware-scanning implementation before accepting untrusted files.
+- UAT/production requires an independently selected and operated malware-scanning control before accepting untrusted files.
 - CSP uses Helmet defaults. A tighter CSP for Microsoft authentication, Graph, and document previews should be tested in UAT.
 - Existing development tooling retains audit findings, including Jest/Tailwind/Vite dependency trees. These are not exposed in the deployed browser/API runtime but must be upgraded in a separately tested tooling modernization pass.
 - Docker Compose intentionally remains a local-development topology. It now requires `DB_PASSWORD` and `JWT_SECRET`, but production needs managed secrets, restricted database/network exposure, TLS, and CI/CD secret injection.

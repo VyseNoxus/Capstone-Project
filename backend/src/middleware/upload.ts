@@ -2,7 +2,6 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { NextFunction, Request, Response } from 'express';
-import { fileSecurityScanner } from '../services/fileSecurityScanner';
 
 const uploadsDir = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
 const maxFileSize = 50 * 1024 * 1024;
@@ -72,7 +71,6 @@ export const validateUploadedFile = async (req: Request, res: Response, next: Ne
       res.status(400).json({ error: 'Validation Error', message: 'The uploaded file is empty, unsupported, or does not match its declared type.' });
       return;
     }
-    if (file.path) await fileSecurityScanner.scan(file.path);
     next();
   } catch (error) {
     if (file.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);

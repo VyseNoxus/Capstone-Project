@@ -8,11 +8,13 @@ import { api } from '../../services/api';
 import { DocumentGovernanceStatus, GovernedDocument } from '../../types';
 
 const statuses: DocumentGovernanceStatus[] = ['draft', 'under_review', 'pending_approval', 'approved', 'rejected', 'superseded', 'archived'];
+type SummaryFilter = 'all' | 'pending_review' | 'pending_approval' | 'approved' | 'unmapped';
 
 export const DocumentGovernanceRegister: React.FC = () => {
   const [documents, setDocuments] = useState<GovernedDocument[]>([]);
   const [type, setType] = useState('all');
   const [status, setStatus] = useState('all');
+  const [summaryFilter, setSummaryFilter] = useState<SummaryFilter>('all');
   const [selected, setSelected] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
@@ -26,7 +28,7 @@ export const DocumentGovernanceRegister: React.FC = () => {
   const loadDocuments = async () => {
     setLoading(true);
     try {
-      const response = await api.getDocumentGovernance({ type, status });
+      const response = await api.getDocumentGovernance();
       setDocuments(response.documents || []);
     } catch (error) {
       console.error('Failed to load document governance register:', error);
@@ -35,7 +37,7 @@ export const DocumentGovernanceRegister: React.FC = () => {
     }
   };
 
-  useEffect(() => { loadDocuments(); }, [type, status]);
+  useEffect(() => { loadDocuments(); }, []);
 
   useEffect(() => {
     api.getFrameworks()
@@ -122,6 +124,36 @@ export const DocumentGovernanceRegister: React.FC = () => {
     unmapped: documents.filter(document => Number(document.mapping_count || 0) === 0).length,
   }), [documents]);
 
+  const filteredDocuments = useMemo(() => documents.filter(document => {
+    if (type !== 'all' && document.document_type !== type) return false;
+    if (status !== 'all' && document.governance_status !== status) return false;
+    if (summaryFilter === 'pending_review') return document.governance_status === 'under_review';
+    if (summaryFilter === 'pending_approval') return document.governance_status === 'pending_approval';
+    if (summaryFilter === 'approved') return document.governance_status === 'approved';
+    if (summaryFilter === 'unmapped') return Number(document.mapping_count || 0) === 0;
+    return true;
+  }), [documents, type, status, summaryFilter]);
+
+  const selectSummaryFilter = (nextFilter: SummaryFilter) => {
+    setSummaryFilter(current => {
+      const resolved = current === nextFilter ? 'all' : nextFilter;
+      if (resolved === 'pending_review') setStatus('under_review');
+      if (resolved === 'pending_approval') setStatus('pending_approval');
+      if (resolved === 'approved') setStatus('approved');
+      return resolved;
+    });
+  };
+
+  const emptyMessage = summaryFilter === 'pending_approval'
+    ? 'No documents are currently pending approval.'
+    : summaryFilter === 'unmapped'
+    ? 'All governed documents currently have framework mappings.'
+    : summaryFilter === 'pending_review'
+    ? 'No documents are currently pending review.'
+    : summaryFilter === 'approved'
+    ? 'No governed documents are currently approved.'
+    : 'No controlled documents match the current governance filters.';
+
   const columns: Column<GovernedDocument>[] = [
     { header: 'Document', accessor: document => <div><p className="font-semibold text-white">{document.title}</p><p className="font-mono text-[10px] text-grc-400">{document.document_number || document.file_name}</p></div>, sortable: true },
     { header: 'Type', accessor: document => <StatusBadge status={document.document_type} size="sm" />, sortable: true },
@@ -142,15 +174,15 @@ export const DocumentGovernanceRegister: React.FC = () => {
       <button onClick={loadDocuments} className="p-2 rounded-lg border border-grc-700 text-grc-300 hover:bg-grc-800" title="Refresh register"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></button>
     </div>
     <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-      <MetricCard title="Total Governed" value={metrics.total} icon={FileText} variant="brand" />
-      <MetricCard title="Pending Review" value={metrics.pendingReview} icon={RefreshCw} variant="warning" />
-      <MetricCard title="Pending Approval" value={metrics.pendingApproval} icon={Layers} variant="purple" />
-      <MetricCard title="Approved" value={metrics.approved} icon={FileText} variant="success" />
-      <MetricCard title="Unmapped" value={metrics.unmapped} icon={Layers} variant="warning" />
+      <MetricCard title="Total Governed" value={metrics.total} icon={FileText} variant="brand" active={summaryFilter === 'all'} onClick={() => selectSummaryFilter('all')} />
+      <MetricCard title="Pending Review" value={metrics.pendingReview} icon={RefreshCw} variant="warning" active={summaryFilter === 'pending_review'} onClick={() => selectSummaryFilter('pending_review')} />
+      <MetricCard title="Pending Approval" value={metrics.pendingApproval} icon={Layers} variant="purple" active={summaryFilter === 'pending_approval'} onClick={() => selectSummaryFilter('pending_approval')} />
+      <MetricCard title="Approved" value={metrics.approved} icon={FileText} variant="success" active={summaryFilter === 'approved'} onClick={() => selectSummaryFilter('approved')} />
+      <MetricCard title="Unmapped" value={metrics.unmapped} icon={Layers} variant="warning" active={summaryFilter === 'unmapped'} onClick={() => selectSummaryFilter('unmapped')} />
     </div>
-    <DataTable columns={columns} data={documents} searchPlaceholder="Search controlled documents..." searchKeys={['title', 'document_number', 'owner_name', 'document_type', 'governance_status']} onRowClick={openDocument}
+    <DataTable columns={columns} data={filteredDocuments} searchPlaceholder="Search controlled documents..." searchKeys={['title', 'document_number', 'owner_name', 'document_type', 'governance_status']} onRowClick={openDocument}
       filterComponent={<div className="flex gap-2"><select value={type} onChange={event => setType(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All types</option>{['policy', 'procedure', 'standard', 'guideline', 'playbook'].map(value => <option key={value} value={value}>{value}</option>)}</select><select value={status} onChange={event => setStatus(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All statuses</option>{statuses.map(value => <option key={value} value={value}>{value.replace(/_/g, ' ')}</option>)}</select></div>}
-      emptyMessage="No controlled documents match the current governance filters." />
+      emptyMessage={emptyMessage} />
     {selected && <Modal isOpen onClose={() => setSelected(null)} title={selected.title}>
       <div className="space-y-5 text-sm">
         {workflowError && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">{workflowError}</div>}
