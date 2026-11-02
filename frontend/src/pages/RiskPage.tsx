@@ -22,7 +22,7 @@ import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
 import { RiskHeatMap } from '../components/risk/RiskHeatMap';
-import { MatrixEditorModal } from '../components/risk/MatrixEditorModal';
+import { ScoringMatrixConfiguration } from '../components/risk/ScoringMatrixConfiguration';
 import { RiskDetailModal } from '../components/risk/RiskDetailModal';
 import { api } from '../services/api';
 import { Risk, RiskDeviation, RiskScoringMatrix, RiskScoringFactor } from '../types';
@@ -51,7 +51,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
   const [riskDetailTab, setRiskDetailTab] = useState<'assessment' | 'treatment' | 'remarks'>('assessment');
 
   const [isNewRiskModalOpen, setIsNewRiskModalOpen] = useState(false);
-  const [isMatrixEditorOpen, setIsMatrixEditorOpen] = useState(false);
   const [isNewDeviationModalOpen, setIsNewDeviationModalOpen] = useState(false);
 
   // New Risk Form
@@ -143,12 +142,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
   useEffect(() => {
     loadRiskData();
   }, []);
-
-  useEffect(() => {
-    if (activeTab === 'scoring') {
-      setIsMatrixEditorOpen(true);
-    }
-  }, [activeTab]);
 
   // Separate likelihood and impact factors for sub-factor scoring
   const likelihoodFactors = useMemo(() => {
@@ -503,7 +496,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* Page actions */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
+      {activeTab !== 'scoring' && <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
         <div className="flex items-center gap-2">
           {activeTab === 'deviations' ? (
             <button
@@ -521,13 +514,13 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* 1. Risk Dashboard */}
-      {isLoading && (
+      {isLoading && activeTab !== 'scoring' && (
         <div className="p-8 rounded-2xl theme-bg-card theme-border border text-sm theme-text-secondary">Loading risk management data...</div>
       )}
-      {loadError && !isLoading && (
+      {loadError && !isLoading && activeTab !== 'scoring' && (
         <div className="p-5 rounded-2xl bg-rose-950/40 border border-rose-800/60 text-rose-300 text-sm flex items-center justify-between gap-4">
           <span>{loadError}</span>
           <button onClick={loadRiskData} className="px-3 py-1.5 rounded-lg bg-rose-900/50 border border-rose-700 text-xs font-semibold">Retry</button>
@@ -660,6 +653,25 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
             searchKeys={['deviation_code', 'system_name', 'business_unit', 'requestor_name', 'description']}
           />
         </div>
+      )}
+
+      {activeTab === 'scoring' && isLoading && (
+        <div className="p-8 rounded-xl theme-bg-card theme-border border text-sm theme-text-secondary">Loading scoring configuration...</div>
+      )}
+      {activeTab === 'scoring' && loadError && !isLoading && (
+        <div className="p-5 rounded-xl bg-rose-950/40 border border-rose-800/60 text-rose-300 text-sm flex items-center justify-between gap-4">
+          <span>Unable to load scoring configuration.</span>
+          <button onClick={loadRiskData} className="px-3 py-1.5 rounded-lg bg-rose-900/50 border border-rose-700 text-xs font-semibold">Retry</button>
+        </div>
+      )}
+      {activeTab === 'scoring' && !isLoading && !loadError && (
+        <ScoringMatrixConfiguration
+          matrix={activeMatrix}
+          onSave={async (data) => {
+            await api.saveScoringMatrix(data);
+            await loadRiskData();
+          }}
+        />
       )}
 
       {/* Section-Based Risk Detail Modal (Assessment with 1-5 factors, Treatment, Remarks) */}
@@ -1333,16 +1345,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
         </form>
       </Modal>
 
-      {/* Scoring Matrix Config Editor Modal */}
-      <MatrixEditorModal
-        isOpen={isMatrixEditorOpen}
-        onClose={() => setIsMatrixEditorOpen(false)}
-        matrix={activeMatrix}
-        onSave={async (data) => {
-          await api.saveScoringMatrix(data);
-          loadRiskData();
-        }}
-      />
     </div>
   );
 };

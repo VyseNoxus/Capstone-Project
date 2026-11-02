@@ -105,7 +105,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
   };
 
   return (
-    <span className={`inline-flex items-center rounded-full border font-medium tracking-wide capitalize ${sizeClasses[size]} ${colorClasses} ${className}`}>
+    <span className={`status-badge status-${normalized} inline-flex items-center rounded-full border font-medium tracking-wide capitalize ${sizeClasses[size]} ${colorClasses} ${className}`}>
       {formatLabel(status)}
     </span>
   );

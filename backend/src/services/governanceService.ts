@@ -382,9 +382,9 @@ export class GovernanceService {
         actual_completion_date = COALESCE($9, actual_completion_date),
         status = COALESCE($10, status),
         progress = progress,
-        executive_summary = COALESCE($12, executive_summary),
+        executive_summary = COALESCE($11, executive_summary),
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $13
+      WHERE id = $12
       RETURNING *
     `, [
       updates.name,
@@ -397,7 +397,6 @@ export class GovernanceService {
       updates.target_completion_date,
       updates.actual_completion_date,
       updates.status,
-      undefined,
       updates.executive_summary,
       id
     ]);

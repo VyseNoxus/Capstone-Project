@@ -1,0 +1,231 @@
+import { query } from '../db';
+import { logAuditTrail } from '../middleware/audit';
+
+const isActiveFilter = (value?: string) => value && value !== 'all' && value !== 'undefined' && value !== 'null';
+
+export class ControlService {
+  private static freshnessExpression = `
+    CASE
+      WHEN e.is_archived THEN 'archived'
+      WHEN e.next_refresh_date IS NOT NULL AND e.next_refresh_date < CURRENT_DATE THEN 'expired'
+      WHEN e.next_refresh_date IS NOT NULL AND e.next_refresh_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'expiring'
+      WHEN e.next_refresh_date IS NOT NULL THEN 'current'
+      WHEN e.valid_until IS NOT NULL AND e.valid_until < CURRENT_DATE THEN 'expired'
+      WHEN e.valid_until IS NOT NULL AND e.valid_until <= CURRENT_DATE + INTERVAL '30 days' THEN 'expiring'
+      ELSE 'current'
+    END`;
+
+  private static async nextControlCode(): Promise<string> {
+    const result = await query<{ allocated: string }>(`
+      UPDATE grc_number_sequences
+      SET next_value = next_value + 1, updated_at = CURRENT_TIMESTAMP
+      WHERE sequence_key = 'control'
+      RETURNING (next_value - 1)::text AS allocated
+    `);
+    if (!result.rows[0]) {
+      await query(`INSERT INTO grc_number_sequences (sequence_key, next_value) VALUES ('control', 2) ON CONFLICT DO NOTHING`);
+      return this.nextControlCode();
+    }
+    return `CTL-${result.rows[0].allocated.padStart(3, '0')}`;
+  }
+
+  private static async log(user: any, ip: string | undefined, action: string, recordId: string, recordName: string, previousValue?: any, newValue?: any): Promise<void> {
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action,
+      module: 'controls',
+      recordId,
+      recordName,
+      previousValue,
+      newValue,
+      ipAddress: ip
+    });
+  }
+
+  static async listControls(filters: any = {}): Promise<{ controls: any[]; metrics: any }> {
+    const values: any[] = [];
+    const conditions = ['c.is_active = TRUE'];
+    const add = (column: string, value: any) => { values.push(value); conditions.push(`${column} = $${values.length}`); };
+
+    if (isActiveFilter(filters.search)) {
+      const term = `%${filters.search}%`;
+      values.push(term, term, term);
+      const base = values.length - 2;
+      conditions.push(`(c.control_code ILIKE $${base} OR c.control_name ILIKE $${base + 1} OR c.description ILIKE $${base + 2})`);
+    }
+    if (isActiveFilter(filters.category)) add('c.control_category', filters.category);
+    if (isActiveFilter(filters.owner)) add('c.control_owner_id', filters.owner);
+    if (isActiveFilter(filters.implementation_status)) add('c.implementation_status', filters.implementation_status);
+
+    const result = await query(`
+      SELECT c.*, owner.full_name AS control_owner_name, business.full_name AS business_owner_name,
+        COUNT(DISTINCT crl.framework_requirement_id)::int AS framework_coverage,
+        COUNT(DISTINCT cel.evidence_id)::int AS evidence_count,
+        MAX(ct.test_date) AS latest_test_date,
+        MAX(ct.next_test_date) AS latest_next_test_date
+      FROM controls c
+      LEFT JOIN users owner ON owner.id = c.control_owner_id
+      LEFT JOIN users business ON business.id = c.business_owner_id
+      LEFT JOIN control_requirement_links crl ON crl.control_id = c.id AND crl.mapping_status = 'approved'
+      LEFT JOIN control_evidence_links cel ON cel.control_id = c.id
+      LEFT JOIN control_tests ct ON ct.control_id = c.id
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY c.id, owner.full_name, business.full_name
+      ORDER BY c.control_code ASC
+    `, values);
+
+    const metrics = await query(`
+      SELECT COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE implementation_status = 'implemented')::int AS implemented,
+        COUNT(*) FILTER (WHERE implementation_status = 'partially_implemented')::int AS partially_implemented,
+        COUNT(*) FILTER (WHERE implementation_status = 'not_implemented')::int AS not_implemented,
+        COUNT(*) FILTER (WHERE next_test_date IS NOT NULL AND next_test_date <= CURRENT_DATE + INTERVAL '30 days')::int AS due_for_testing
+      FROM controls WHERE is_active = TRUE
+    `);
+    return { controls: result.rows, metrics: metrics.rows[0] };
+  }
+
+  static async getControl(id: string): Promise<any> {
+    const control = await query(`
+      SELECT c.*, owner.full_name AS control_owner_name, business.full_name AS business_owner_name
+      FROM controls c
+      LEFT JOIN users owner ON owner.id = c.control_owner_id
+      LEFT JOIN users business ON business.id = c.business_owner_id
+      WHERE c.id = $1
+    `, [id]);
+    if (!control.rows[0]) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
+
+    const [mappings, evidence, tests, risks, history] = await Promise.all([
+      query(`SELECT crl.*, fr.clause_number, fr.title AS requirement_title, f.code AS framework_code, f.name AS framework_name
+        FROM control_requirement_links crl JOIN framework_requirements fr ON fr.id = crl.framework_requirement_id
+        JOIN frameworks f ON f.id = fr.framework_id WHERE crl.control_id = $1 ORDER BY f.code, fr.clause_number`, [id]),
+      query(`SELECT e.*, ${this.freshnessExpression} AS freshness, d.title AS document_title, d.document_number, d.repository_web_url
+        FROM control_evidence_links cel JOIN evidence e ON e.id = cel.evidence_id
+        LEFT JOIN documents d ON d.id = e.document_id WHERE cel.control_id = $1 ORDER BY e.next_refresh_date NULLS LAST, e.name`, [id]),
+      query(`SELECT ct.*, u.full_name AS tester_name,
+        COALESCE(json_agg(json_build_object('id', e.id, 'name', e.name)) FILTER (WHERE e.id IS NOT NULL), '[]') AS evidence
+        FROM control_tests ct LEFT JOIN users u ON u.id = ct.tester_id
+        LEFT JOIN control_test_evidence_links ctel ON ctel.control_test_id = ct.id
+        LEFT JOIN evidence e ON e.id = ctel.evidence_id WHERE ct.control_id = $1
+        GROUP BY ct.id, u.full_name ORDER BY ct.test_date DESC`, [id]),
+      query(`SELECT r.id, r.risk_code, r.risk_name, r.status, crl.relationship_note
+        FROM control_risk_links crl JOIN risks r ON r.id = crl.risk_id WHERE crl.control_id = $1 ORDER BY r.risk_code`, [id]),
+      query(`SELECT * FROM audit_logs WHERE module = 'controls' AND record_id = $1 ORDER BY created_at DESC LIMIT 100`, [id])
+    ]);
+    return { ...control.rows[0], mappings: mappings.rows, evidence: evidence.rows, tests: tests.rows, risks: risks.rows, history: history.rows };
+  }
+
+  static async createControl(data: any, user: any, ip?: string): Promise<any> {
+    if (!data.control_name) throw Object.assign(new Error('Control name is required'), { statusCode: 400 });
+    const code = data.control_code || await this.nextControlCode();
+    const result = await query(`
+      INSERT INTO controls (control_code, control_name, description, control_objective, control_category, control_type,
+        implementation_status, control_owner_id, business_owner_id, test_frequency, next_test_date, created_by, updated_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING *
+    `, [code, data.control_name, data.description || null, data.control_objective || null, data.control_category || null,
+      data.control_type || null, data.implementation_status || 'not_implemented', data.control_owner_id || null,
+      data.business_owner_id || null, data.test_frequency || null, data.next_test_date || null, user?.userId || null]);
+    await this.log(user, ip, 'CREATE_CONTROL', result.rows[0].id, code, undefined, result.rows[0]);
+    return result.rows[0];
+  }
+
+  static async updateControl(id: string, data: any, user: any, ip?: string): Promise<any> {
+    const before = await query('SELECT * FROM controls WHERE id = $1', [id]);
+    if (!before.rows[0]) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
+    const allowed = ['control_name', 'description', 'control_objective', 'control_category', 'control_type', 'implementation_status', 'control_owner_id', 'business_owner_id', 'test_frequency', 'next_test_date', 'is_active'];
+    const fields = allowed.filter((field) => data[field] !== undefined);
+    if (!fields.length) return before.rows[0];
+    const values = fields.map((field) => data[field]);
+    const assignments = fields.map((field, index) => `${field} = $${index + 1}`);
+    values.push(user?.userId || null, id);
+    const result = await query(`UPDATE controls SET ${assignments.join(', ')}, updated_by = $${values.length - 1}, updated_at = CURRENT_TIMESTAMP WHERE id = $${values.length} RETURNING *`, values);
+    await this.log(user, ip, 'UPDATE_CONTROL', id, result.rows[0].control_code, before.rows[0], result.rows[0]);
+    return result.rows[0];
+  }
+
+  static async addRequirementLink(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+    const result = await query(`INSERT INTO control_requirement_links (control_id, framework_requirement_id, mapping_status, mapping_source, confidence, reason, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (control_id, framework_requirement_id) DO UPDATE
+      SET mapping_status = EXCLUDED.mapping_status, mapping_source = EXCLUDED.mapping_source, confidence = EXCLUDED.confidence, reason = EXCLUDED.reason
+      RETURNING *`, [controlId, data.framework_requirement_id, data.mapping_status || 'approved', data.mapping_source || 'manual', data.confidence || null, data.reason || null, user?.userId || null]);
+    await this.log(user, ip, 'MAP_CONTROL_REQUIREMENT', controlId, 'Control framework mapping', undefined, result.rows[0]);
+    return result.rows[0];
+  }
+
+  static async removeRequirementLink(controlId: string, requirementId: string, user: any, ip?: string): Promise<void> {
+    await query('DELETE FROM control_requirement_links WHERE control_id = $1 AND framework_requirement_id = $2', [controlId, requirementId]);
+    await this.log(user, ip, 'UNMAP_CONTROL_REQUIREMENT', controlId, 'Control framework mapping', { framework_requirement_id: requirementId });
+  }
+
+  static async addRiskLink(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+    const result = await query(`INSERT INTO control_risk_links (control_id, risk_id, relationship_note, created_by) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (control_id, risk_id) DO UPDATE SET relationship_note = EXCLUDED.relationship_note RETURNING *`, [controlId, data.risk_id, data.relationship_note || null, user?.userId || null]);
+    await this.log(user, ip, 'LINK_CONTROL_RISK', controlId, 'Control risk link', undefined, result.rows[0]);
+    return result.rows[0];
+  }
+
+  static async listEvidence(filters: any = {}): Promise<{ evidence: any[]; metrics: any }> {
+    const values: any[] = [];
+    const conditions = ['e.is_archived = FALSE'];
+    const add = (column: string, value: any) => { values.push(value); conditions.push(`${column} = $${values.length}`); };
+    if (isActiveFilter(filters.owner)) add('e.owner_id', filters.owner);
+    if (isActiveFilter(filters.type)) add('e.evidence_type', filters.type);
+    if (isActiveFilter(filters.search)) {
+      const term = `%${filters.search}%`;
+      const base = values.length + 1;
+      values.push(term, term);
+      conditions.push(`(e.name ILIKE $${base} OR e.description ILIKE $${base + 1})`);
+    }
+    if (isActiveFilter(filters.freshness)) conditions.push(`${this.freshnessExpression} = '${filters.freshness}'`);
+    const rows = await query(`SELECT e.*, ${this.freshnessExpression} AS freshness, u.full_name AS owner_name,
+      d.title AS document_title, d.document_number, d.repository_web_url, COUNT(DISTINCT cel.control_id)::int AS linked_controls
+      FROM evidence e LEFT JOIN users u ON u.id = e.owner_id LEFT JOIN documents d ON d.id = e.document_id
+      LEFT JOIN control_evidence_links cel ON cel.evidence_id = e.id
+      WHERE ${conditions.join(' AND ')} GROUP BY e.id, u.full_name, d.title, d.document_number, d.repository_web_url
+      ORDER BY e.next_refresh_date NULLS LAST, e.created_at DESC`, values);
+    const metricRows = await query(`SELECT ${this.freshnessExpression} AS freshness, COUNT(*)::int AS count FROM evidence e WHERE e.is_archived = FALSE GROUP BY freshness`);
+    const metrics = { current: 0, expiring: 0, expired: 0 } as Record<string, number>;
+    metricRows.rows.forEach((row: any) => { metrics[row.freshness] = row.count; });
+    return { evidence: rows.rows, metrics };
+  }
+
+  static async createEvidence(data: any, user: any, ip?: string): Promise<any> {
+    if (!data.name) throw Object.assign(new Error('Evidence name is required'), { statusCode: 400 });
+    const sourceType = data.document_id ? 'document' : (data.source_type || 'manual');
+    const result = await query(`INSERT INTO evidence (requirement_id, name, description, owner_id, owner, evidence_date, evidence_type, source_type,
+      document_id, collection_date, valid_from, valid_until, next_refresh_date, refresh_frequency, external_link, updated_by)
+      VALUES ($1,$2,$3,$4,$5,COALESCE($6,CURRENT_DATE),$7,$8,$9,COALESCE($10,CURRENT_DATE),$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [data.requirement_id || null, data.name, data.description || null, data.owner_id || user?.userId || null, data.owner || user?.fullName || 'Evidence Owner',
+        data.evidence_date || null, data.evidence_type || null, sourceType, data.document_id || null, data.collection_date || null,
+        data.valid_from || null, data.valid_until || null, data.next_refresh_date || null, data.refresh_frequency || null, data.external_link || null, user?.userId || null]);
+    const evidence = result.rows[0];
+    await this.log(user, ip, 'CREATE_EVIDENCE', evidence.id, evidence.name, undefined, evidence);
+    return evidence;
+  }
+
+  static async linkEvidence(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+    const result = await query(`INSERT INTO control_evidence_links (control_id, evidence_id, evidence_purpose, linked_by) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (control_id, evidence_id) DO UPDATE SET evidence_purpose = EXCLUDED.evidence_purpose RETURNING *`, [controlId, data.evidence_id, data.evidence_purpose || null, user?.userId || null]);
+    await this.log(user, ip, 'LINK_CONTROL_EVIDENCE', controlId, 'Control evidence link', undefined, result.rows[0]);
+    return result.rows[0];
+  }
+
+  static async createTest(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+    const result = await query(`INSERT INTO control_tests (control_id, test_type, test_period_start, test_period_end, tester_id, test_date,
+      design_effectiveness, operating_effectiveness, overall_result, test_procedure, sample_size, notes, next_test_date)
+      VALUES ($1,$2,$3,$4,$5,COALESCE($6,CURRENT_DATE),$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+      [controlId, data.test_type || null, data.test_period_start || null, data.test_period_end || null, data.tester_id || user?.userId || null,
+        data.test_date || null, data.design_effectiveness || 'not_assessed', data.operating_effectiveness || 'not_assessed', data.overall_result || 'not_tested',
+        data.test_procedure || null, data.sample_size || null, data.notes || null, data.next_test_date || null]);
+    const test = result.rows[0];
+    for (const evidenceId of data.evidence_ids || []) {
+      await query('INSERT INTO control_test_evidence_links (control_test_id, evidence_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [test.id, evidenceId]);
+    }
+    await query(`UPDATE controls SET last_test_date = $1, next_test_date = COALESCE($2, next_test_date), updated_at = CURRENT_TIMESTAMP WHERE id = $3`, [test.test_date, test.next_test_date, controlId]);
+    await this.log(user, ip, 'PERFORM_CONTROL_TEST', controlId, 'Control test', undefined, test);
+    return test;
+  }
+
+}

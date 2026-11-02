@@ -1,19 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Modal } from '../common/Modal';
 import { RiskScoringMatrix, RiskScoringFactor } from '../../types';
 import { api } from '../../services/api';
-import { Settings, Plus, Trash2, Check, Sliders, Layers, Scale } from 'lucide-react';
+import { Plus, Trash2, Check, Sliders, Scale } from 'lucide-react';
 
-interface MatrixEditorModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+interface ScoringMatrixConfigurationProps {
   matrix: RiskScoringMatrix | null;
   onSave: (data: any) => Promise<void>;
 }
 
-export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
-  isOpen,
-  onClose,
+export const ScoringMatrixConfiguration: React.FC<ScoringMatrixConfigurationProps> = ({
   matrix,
   onSave
 }) => {
@@ -49,32 +44,39 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
   );
   const [factorsList, setFactorsList] = useState<RiskScoringFactor[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
 
-  // Load factors on modal open
   useEffect(() => {
-    if (isOpen) {
-      api.listFactors(matrix?.id)
-        .then(res => {
-          if (res.factors && res.factors.length > 0) {
-            setFactorsList(res.factors);
-          } else {
-            // Seed defaults if not yet present
-            setFactorsList([
-              { id: 'f-1', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Discoverability', code: 'discoverability', weight: 1, category: 'Threat Landscape', sort_order: 1, is_active: true },
-              { id: 'f-2', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Exploitability', code: 'exploitability', weight: 1, category: 'Vulnerability', sort_order: 2, is_active: true },
-              { id: 'f-3', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Reproducibility', code: 'reproducibility', weight: 1, category: 'Technical Complexity', sort_order: 3, is_active: true },
-              { id: 'f-4', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Confidentiality', code: 'confidentiality', weight: 1, category: 'Information Security', sort_order: 1, is_active: true },
-              { id: 'f-5', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Integrity', code: 'integrity', weight: 1, category: 'Data & System Trust', sort_order: 2, is_active: true },
-              { id: 'f-6', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Availability', code: 'availability', weight: 1, category: 'Business Continuity', sort_order: 3, is_active: true }
-            ]);
-          }
-          if (res.factor_calculation_method) {
-            setFactorMethod(res.factor_calculation_method as any);
-          }
-        })
-        .catch(err => console.error('Failed to load matrix factors:', err));
-    }
-  }, [isOpen, matrix?.id]);
+    setName(matrix?.name || 'Standard Enterprise 5x5 Matrix');
+    setMethod(matrix?.calculation_method || 'multiplication');
+    setThresholds(matrix?.score_thresholds || { low: [1, 4], medium: [5, 9], high: [10, 19], critical: [20, 25] });
+    setLikelihoodLevels(matrix?.likelihood_levels || likelihoodLevels);
+    setImpactLevels(matrix?.impact_levels || impactLevels);
+    setFactorMethod(matrix?.factor_calculation_method || 'equal_average');
+    setIsDirty(false);
+  }, [matrix]);
+
+  useEffect(() => {
+    api.listFactors(matrix?.id)
+      .then(res => {
+        if (res.factors && res.factors.length > 0) {
+          setFactorsList(res.factors);
+        } else {
+          setFactorsList([
+            { id: 'f-1', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Discoverability', code: 'discoverability', weight: 1, category: 'Threat Landscape', sort_order: 1, is_active: true },
+            { id: 'f-2', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Exploitability', code: 'exploitability', weight: 1, category: 'Vulnerability', sort_order: 2, is_active: true },
+            { id: 'f-3', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Reproducibility', code: 'reproducibility', weight: 1, category: 'Technical Complexity', sort_order: 3, is_active: true },
+            { id: 'f-4', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Confidentiality', code: 'confidentiality', weight: 1, category: 'Information Security', sort_order: 1, is_active: true },
+            { id: 'f-5', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Integrity', code: 'integrity', weight: 1, category: 'Data & System Trust', sort_order: 2, is_active: true },
+            { id: 'f-6', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Availability', code: 'availability', weight: 1, category: 'Business Continuity', sort_order: 3, is_active: true }
+          ]);
+        }
+        if (res.factor_calculation_method) {
+          setFactorMethod(res.factor_calculation_method as any);
+        }
+      })
+      .catch(err => console.error('Failed to load matrix factors:', err));
+  }, [matrix?.id]);
 
   const handleAddFactor = (type: 'likelihood' | 'impact') => {
     const nextIdx = factorsList.filter(f => f.factor_type === type).length + 1;
@@ -90,6 +92,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
       is_active: true
     };
     setFactorsList(prev => [...prev, newFactor]);
+    setIsDirty(true);
   };
 
   const handleUpdateFactorField = (index: number, field: keyof RiskScoringFactor, val: any) => {
@@ -98,10 +101,12 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
       copy[index] = { ...copy[index], [field]: val };
       return copy;
     });
+    setIsDirty(true);
   };
 
   const handleDeleteFactor = (id: string) => {
     setFactorsList(prev => prev.filter(f => f.id !== id));
+    setIsDirty(true);
   };
 
   const orderedFactorEntries = (type: 'likelihood' | 'impact') => {
@@ -140,7 +145,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
         await api.updateCalculationMethod(matrix.id, factorMethod);
       }
 
-      onClose();
+      setIsDirty(false);
     } catch (err) {
       console.error('Failed to save scoring matrix:', err);
     } finally {
@@ -149,40 +154,33 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Custom Risk Scoring Matrix & Sub-Factor Configuration"
-      subtitle="Configure calculation engines, 5x5 rating intervals, and sub-factor weighting"
-      maxWidth="6xl"
-      footer={
-        <div className="flex items-center justify-between w-full">
-          <span className="text-xs text-grc-400 font-mono">
-            Mode: {factorMethod === 'weighted_average' ? 'Weighted Average' : 'Equal Average'} Sub-Factor Math
-          </span>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-500/20 disabled:opacity-50"
-            >
-              <Check className="w-4 h-4" /> Save & Activate Configuration
-            </button>
-          </div>
+    <section className="theme-bg-card border theme-border rounded-xl p-5 sm:p-6 space-y-6 text-sm">
+      <div className="flex flex-col gap-4 border-b theme-border pb-5 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <h2 className="text-lg font-bold theme-text-primary">Custom Risk Scoring Matrix &amp; Sub-Factor Configuration</h2>
+          <p className="mt-1 text-xs theme-text-secondary">Configure calculation engines, 5x5 rating intervals, and sub-factor weighting</p>
         </div>
-      }
-    >
-      <div className="space-y-6 text-sm">
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-grc-700 pb-2">
+        <div className="flex items-center gap-3">
+          {isDirty && <span className="text-xs font-medium text-amber-400">Unsaved changes</span>}
           <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-500/20 disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" /> {isSaving ? 'Saving...' : 'Save & Activate Configuration'}
+          </button>
+        </div>
+      </div>
+      <div className="space-y-6">
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-grc-700 pb-2" role="tablist" aria-label="Scoring matrix configuration areas">
+          <button
+            type="button"
             onClick={() => setActiveTab('matrix')}
+            role="tab"
+            aria-selected={activeTab === 'matrix'}
+            aria-controls="matrix-scale-panel"
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
               activeTab === 'matrix'
                 ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
@@ -192,7 +190,11 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
             <Sliders className="w-3.5 h-3.5" /> Matrix Scale & Thresholds
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('factors')}
+            role="tab"
+            aria-selected={activeTab === 'factors'}
+            aria-controls="sub-factor-panel"
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
               activeTab === 'factors'
                 ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
@@ -205,7 +207,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
 
         {/* TAB 1: MATRIX SCALE & THRESHOLDS */}
         {activeTab === 'matrix' && (
-          <div className="space-y-6 animate-in fade-in duration-150">
+          <div id="matrix-scale-panel" role="tabpanel" className="space-y-6 animate-in fade-in duration-150">
             {/* Matrix Name & Method */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -215,7 +217,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                 <input
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => { setName(e.target.value); setIsDirty(true); }}
                   className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
                 />
               </div>
@@ -226,7 +228,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                 </label>
                 <select
                   value={method}
-                  onChange={(e: any) => setMethod(e.target.value)}
+                  onChange={(e: any) => { setMethod(e.target.value); setIsDirty(true); }}
                   className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
                 >
                   <option value="multiplication">Likelihood × Impact (Multiplication)</option>
@@ -248,7 +250,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                     <input
                       type="number"
                       value={thresholds.low[1]}
-                      onChange={(e) => setThresholds({ ...thresholds, low: [thresholds.low[0], parseInt(e.target.value, 10)] })}
+                      onChange={(e) => { setThresholds({ ...thresholds, low: [thresholds.low[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
                       className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
                     />
                   </div>
@@ -261,7 +263,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                     <input
                       type="number"
                       value={thresholds.medium[1]}
-                      onChange={(e) => setThresholds({ ...thresholds, medium: [thresholds.medium[0], parseInt(e.target.value, 10)] })}
+                      onChange={(e) => { setThresholds({ ...thresholds, medium: [thresholds.medium[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
                       className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
                     />
                   </div>
@@ -274,7 +276,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                     <input
                       type="number"
                       value={thresholds.high[1]}
-                      onChange={(e) => setThresholds({ ...thresholds, high: [thresholds.high[0], parseInt(e.target.value, 10)] })}
+                      onChange={(e) => { setThresholds({ ...thresholds, high: [thresholds.high[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
                       className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
                     />
                   </div>
@@ -287,7 +289,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                     <input
                       type="number"
                       value={thresholds.critical[1]}
-                      onChange={(e) => setThresholds({ ...thresholds, critical: [thresholds.critical[0], parseInt(e.target.value, 10)] })}
+                      onChange={(e) => { setThresholds({ ...thresholds, critical: [thresholds.critical[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
                       className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
                     />
                   </div>
@@ -302,7 +304,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
               </h4>
               <div className="space-y-2">
                 {likelihoodLevels.map((lvl, index) => (
-                  <div key={lvl.level} className="flex items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                  <div key={lvl.level} className="flex flex-col sm:flex-row sm:items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                     <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
                       L{lvl.level}
                     </span>
@@ -312,10 +314,10 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                       onChange={(e) => {
                         const next = [...likelihoodLevels];
                         next[index].label = e.target.value;
-                        setLikelihoodLevels(next);
+                        setLikelihoodLevels(next); setIsDirty(true);
                       }}
                       placeholder="Level Label"
-                      className="w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
+                      className="w-full sm:w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
                     />
                     <input
                       type="text"
@@ -323,7 +325,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                       onChange={(e) => {
                         const next = [...likelihoodLevels];
                         next[index].description = e.target.value;
-                        setLikelihoodLevels(next);
+                        setLikelihoodLevels(next); setIsDirty(true);
                       }}
                       placeholder="Operational Criteria / Frequency"
                       className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
@@ -340,7 +342,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
               </h4>
               <div className="space-y-2">
                 {impactLevels.map((lvl, index) => (
-                  <div key={lvl.level} className="flex items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
+                  <div key={lvl.level} className="flex flex-col sm:flex-row sm:items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                     <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
                       I{lvl.level}
                     </span>
@@ -350,10 +352,10 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                       onChange={(e) => {
                         const next = [...impactLevels];
                         next[index].label = e.target.value;
-                        setImpactLevels(next);
+                        setImpactLevels(next); setIsDirty(true);
                       }}
                       placeholder="Level Label"
-                      className="w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
+                      className="w-full sm:w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
                     />
                     <input
                       type="text"
@@ -361,7 +363,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                       onChange={(e) => {
                         const next = [...impactLevels];
                         next[index].description = e.target.value;
-                        setImpactLevels(next);
+                        setImpactLevels(next); setIsDirty(true);
                       }}
                       placeholder="Financial / Reputational / Operational Impact"
                       className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
@@ -375,7 +377,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
 
         {/* TAB 2: SUB-FACTOR SCORING ARCHITECTURE */}
         {activeTab === 'factors' && (
-          <div className="space-y-6 animate-in fade-in duration-150">
+          <div id="sub-factor-panel" role="tabpanel" className="space-y-6 animate-in fade-in duration-150">
             {/* Calculation Method Selection */}
             <div className="p-4 rounded-2xl bg-grc-900/80 border border-grc-700/80 space-y-3">
               <span className="text-xs font-bold text-grc-300 uppercase tracking-wider block">
@@ -391,7 +393,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                     type="radio"
                     name="factMethod"
                     checked={factorMethod === 'equal_average'}
-                    onChange={() => setFactorMethod('equal_average')}
+                    onChange={() => { setFactorMethod('equal_average'); setIsDirty(true); }}
                     className="mt-0.5 text-brand-600"
                   />
                   <div>
@@ -411,7 +413,7 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
                     type="radio"
                     name="factMethod"
                     checked={factorMethod === 'weighted_average'}
-                    onChange={() => setFactorMethod('weighted_average')}
+                    onChange={() => { setFactorMethod('weighted_average'); setIsDirty(true); }}
                     className="mt-0.5 text-brand-600"
                   />
                   <div>
@@ -566,6 +568,6 @@ export const MatrixEditorModal: React.FC<MatrixEditorModalProps> = ({
           </div>
         )}
       </div>
-    </Modal>
+    </section>
   );
 };

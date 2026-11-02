@@ -292,6 +292,18 @@ export const api = {
   updateGap: (gapId: string, data: any) => request<any>(`/compliance/gaps/${gapId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteGap: (gapId: string) => request<any>(`/compliance/gaps/${gapId}`, { method: 'DELETE' }),
 
+  // Common controls, reusable evidence, and work management
+  getControls: (params?: any) => request<any>(`/controls${buildQueryString(params)}`),
+  getControl: (id: string) => request<any>(`/controls/${id}`),
+  createControl: (data: any) => request<any>('/controls', { method: 'POST', body: JSON.stringify(data) }),
+  updateControl: (id: string, data: any) => request<any>(`/controls/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  addControlRequirement: (id: string, data: any) => request<any>(`/controls/${id}/requirements`, { method: 'POST', body: JSON.stringify(data) }),
+  addControlRisk: (id: string, data: any) => request<any>(`/controls/${id}/risks`, { method: 'POST', body: JSON.stringify(data) }),
+  linkControlEvidence: (id: string, data: any) => request<any>(`/controls/${id}/evidence`, { method: 'POST', body: JSON.stringify(data) }),
+  createControlTest: (id: string, data: any) => request<any>(`/controls/${id}/tests`, { method: 'POST', body: JSON.stringify(data) }),
+  getEvidenceRegister: (params?: any) => request<any>(`/evidence${buildQueryString(params)}`),
+  createReusableEvidence: (data: any) => request<any>('/evidence', { method: 'POST', body: JSON.stringify(data) }),
+
   // Shared
   getCalendarEvents: (params?: { start?: string; end?: string; module?: string }) => {
     return request<{ events: any[] }>(`/calendar/events${buildQueryString(params)}`);

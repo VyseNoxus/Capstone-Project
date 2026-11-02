@@ -52,10 +52,10 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
   };
 
   const colorStyles: Record<string, string> = {
-    low: 'bg-emerald-950/40 border-emerald-800/50 text-emerald-400 hover:bg-emerald-900/50',
-    medium: 'bg-amber-950/40 border-amber-800/50 text-amber-400 hover:bg-amber-900/50',
-    high: 'bg-orange-950/40 border-orange-800/50 text-orange-400 hover:bg-orange-900/50',
-    critical: 'bg-rose-950/50 border-rose-800/60 text-rose-300 hover:bg-rose-900/60',
+    low: 'risk-cell-low bg-emerald-950/40 border-emerald-800/50 text-emerald-400 hover:bg-emerald-900/50',
+    medium: 'risk-cell-medium bg-amber-950/40 border-amber-800/50 text-amber-400 hover:bg-amber-900/50',
+    high: 'risk-cell-high bg-orange-950/40 border-orange-800/50 text-orange-400 hover:bg-orange-900/50',
+    critical: 'risk-cell-critical bg-rose-950/50 border-rose-800/60 text-rose-300 hover:bg-rose-900/60',
   };
 
   const selectedRingStyles: Record<string, string> = {
@@ -66,7 +66,7 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
   };
 
   return (
-    <div className="p-6 rounded-2xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm shadow-sm flex flex-col">
+    <div className="risk-heatmap p-6 rounded-xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm shadow-sm flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="font-bold text-base text-white tracking-tight">5x5 Risk Heat Matrix</h3>

@@ -20,11 +20,11 @@ interface SidebarProps {
   currentTab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
   governanceView: 'dashboard' | 'activities' | 'audits' | 'drafting';
   riskView: 'dashboard' | 'register' | 'deviations' | 'scoring';
-  complianceView: 'dashboard' | 'library';
+  complianceView: 'dashboard' | 'library' | 'controls' | 'evidence';
   onSelectTab: (tab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
   onSelectGovernanceView: (view: 'dashboard' | 'activities' | 'audits' | 'drafting') => void;
   onSelectRiskView: (view: 'dashboard' | 'register' | 'deviations' | 'scoring') => void;
-  onSelectComplianceView: (view: 'dashboard' | 'library') => void;
+  onSelectComplianceView: (view: 'dashboard' | 'library' | 'controls' | 'evidence') => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -105,10 +105,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: ClipboardCheck,
       children: [
         { id: 'dashboard' as const, label: 'Dashboard' },
-        { id: 'library' as const, label: 'Framework Library', count: counts.frameworks }
+        { id: 'library' as const, label: 'Framework Library', count: counts.frameworks },
+        { id: 'controls' as const, label: 'Control Library' },
+        { id: 'evidence' as const, label: 'Evidence Register' }
       ],
       activeView: complianceView,
-      onSelectView: (view: string) => onSelectComplianceView(view as 'dashboard' | 'library')
+      onSelectView: (view: string) => onSelectComplianceView(view as 'dashboard' | 'library' | 'controls' | 'evidence')
     }
   ];
 

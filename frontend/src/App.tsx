@@ -9,12 +9,13 @@ import { GovernancePage } from './pages/GovernancePage';
 import { RiskPage } from './pages/RiskPage';
 import { CompliancePage } from './pages/CompliancePage';
 import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
+import { ControlsPage } from './pages/ControlsPage';
 import { ShieldCheck } from 'lucide-react';
 
 type ModuleTab = 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
 type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
 type RiskView = 'dashboard' | 'register' | 'deviations' | 'scoring';
-type ComplianceView = 'dashboard' | 'library';
+type ComplianceView = 'dashboard' | 'library' | 'controls' | 'evidence';
 
 const isOneOf = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T =>
   value && allowed.includes(value as T) ? value as T : fallback;
@@ -25,7 +26,7 @@ const MainApp: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'governance', 'risk', 'compliance', 'documents'], 'home'));
   const [governanceView, setGovernanceView] = useState<GovernanceView>(() => isOneOf(sessionStorage.getItem('grc_governance_view'), ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
   const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), ['dashboard', 'register', 'deviations', 'scoring'], 'dashboard'));
-  const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library'], 'dashboard'));
+  const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library', 'controls', 'evidence'], 'dashboard'));
 
   useEffect(() => { sessionStorage.setItem('grc_current_tab', currentTab); }, [currentTab]);
   useEffect(() => { sessionStorage.setItem('grc_governance_view', governanceView); }, [governanceView]);
@@ -112,7 +113,9 @@ const MainApp: React.FC = () => {
           {currentTab === 'home' && <HomePage onNavigateTab={(tab) => setCurrentTab(tab as ModuleTab)} />}
           {currentTab === 'governance' && <GovernancePage activeTab={governanceView} onSelectTab={setGovernanceView} />}
           {currentTab === 'risk' && <RiskPage activeTab={riskView} onSelectTab={setRiskView} />}
-          {currentTab === 'compliance' && <CompliancePage activeTab={complianceView} onSelectTab={setComplianceView} />}
+          {currentTab === 'compliance' && (complianceView === 'dashboard' || complianceView === 'library') && <CompliancePage activeTab={complianceView} onSelectTab={setComplianceView} />}
+          {currentTab === 'compliance' && complianceView === 'controls' && <ControlsPage activeView="controls" />}
+          {currentTab === 'compliance' && complianceView === 'evidence' && <ControlsPage activeView="evidence" />}
           {currentTab === 'documents' && <DocumentTrackingPage />}
         </main>
       </div>
