@@ -129,8 +129,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand Header */}
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="px-6 py-5 border-b theme-border flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-brand-500/20 ring-1 ring-white/20">
-            <ShieldCheck className="w-6 h-6 text-white" />
+          <div className="sidebar-brand-tile w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-brand-500/20 ring-1 ring-white/20">
+            <ShieldCheck className="sidebar-brand-icon w-6 h-6 text-white" />
           </div>
           <div>
             <h1 className="font-bold text-lg text-white tracking-tight flex items-center gap-1.5">
@@ -151,8 +151,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSelectTab('home');
             }}
             aria-current={currentTab === 'home' ? 'page' : undefined}
-            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              currentTab === 'home' ? 'bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              currentTab === 'home' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
             }`}
           >
             <Home className={`w-5 h-5 ${currentTab === 'home' ? 'text-white' : 'text-grc-400'}`} />
@@ -173,7 +173,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 aria-expanded={isExpanded}
                 aria-controls={`${item.id}-submenu`}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all group ${
+                className={`sidebar-parent w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all group ${isActive ? 'sidebar-parent-active ' : ''}${
                   isActive
                     ? 'bg-brand-600/20 text-brand-300 border border-brand-500/30'
                     : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
@@ -194,7 +194,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         key={child.id}
                         onClick={() => item.onSelectView(child.id)}
                         aria-current={isChildActive ? 'page' : undefined}
-                        className={`w-full border-l-2 px-3 py-2 text-left text-xs font-medium transition-colors ${
+                        className={`sidebar-child w-full border-l-2 px-3 py-2 text-left text-xs font-medium transition-colors ${isChildActive ? 'sidebar-child-active ' : ''}${
                           isChildActive
                             ? 'border-brand-400 bg-brand-500/20 text-white'
                             : 'border-transparent text-grc-400 hover:bg-grc-800/70 hover:text-white'
@@ -218,8 +218,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSelectTab('documents');
             }}
             aria-current={currentTab === 'documents' ? 'page' : undefined}
-            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              currentTab === 'documents' ? 'bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              currentTab === 'documents' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
             }`}
           >
             <FileText className={`w-5 h-5 ${currentTab === 'documents' ? 'text-white' : 'text-grc-400'}`} />

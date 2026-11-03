@@ -140,6 +140,16 @@ export class GovernanceController {
     }
   }
 
+  static async searchLinkableActivityRecords(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { entity_type, search } = req.query;
+      const records = await GovernanceService.searchLinkableRecords(entity_type as any, search as string);
+      res.json({ records });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async createActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const activity = await GovernanceService.createActivity(req.body, req.user, req.ip);

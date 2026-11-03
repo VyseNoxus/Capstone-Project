@@ -26,7 +26,7 @@ import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
 import { DocumentGovernanceRegister } from '../components/governance/DocumentGovernanceRegister';
 import { AuditDetailModal } from '../components/governance/AuditDetailModal';
 import { api } from '../services/api';
-import { Audit, AuditFinding, GovernanceActivity, PolicyDraft } from '../types';
+import { Audit, AuditFinding, GovernanceActivity, GovernanceActivityLinkEntityType, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
 type GovernanceTab = 'dashboard' | 'activities' | 'audits' | 'drafting';
@@ -35,6 +35,67 @@ interface GovernancePageProps {
   activeTab: GovernanceTab;
   onSelectTab: (tab: GovernanceTab) => void;
 }
+
+const RELATED_MODULES: Array<{ value: GovernanceActivityLinkEntityType; label: string }> = [
+  { value: 'audit', label: 'Audit Register' },
+  { value: 'risk', label: 'Risk Register' },
+  { value: 'risk_deviation', label: 'Risk Deviations' },
+  { value: 'document', label: 'Document Governance' },
+  { value: 'framework', label: 'Compliance Frameworks' },
+  { value: 'framework_requirement', label: 'Framework Requirements' }
+];
+
+const RelatedRecordFields: React.FC<{
+  form: any;
+  setForm: React.Dispatch<React.SetStateAction<any>>;
+  search: string;
+  setSearch: React.Dispatch<React.SetStateAction<string>>;
+  options: Array<{ id: string; code: string; label: string }>;
+}> = ({ form, setForm, search, setSearch, options }) => (
+  <div className="space-y-3 rounded-xl border border-grc-700 bg-grc-900/40 p-3">
+    <span className="block text-xs font-semibold uppercase text-grc-300">Related GRC Record</span>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div>
+        <label className="mb-1 block text-[11px] font-semibold text-grc-400">Related Module</label>
+        <select
+          value={form.related_entity_type}
+          onChange={(e) => {
+            setForm({ ...form, related_entity_type: e.target.value, related_entity_id: '' });
+            setSearch('');
+          }}
+          className="w-full rounded-xl border border-grc-700 bg-grc-800 p-2.5 text-white"
+        >
+          <option value="">No related record</option>
+          {RELATED_MODULES.map((module) => <option key={module.value} value={module.value}>{module.label}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className="mb-1 block text-[11px] font-semibold text-grc-400">Search Related Record</label>
+        <input
+          type="search"
+          value={search}
+          disabled={!form.related_entity_type}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search ID or name"
+          className="w-full rounded-xl border border-grc-700 bg-grc-800 p-2.5 text-white disabled:cursor-not-allowed disabled:opacity-50"
+        />
+      </div>
+    </div>
+    {form.related_entity_type && (
+      <div>
+        <label className="mb-1 block text-[11px] font-semibold text-grc-400">Related Record</label>
+        <select
+          value={form.related_entity_id}
+          onChange={(e) => setForm({ ...form, related_entity_id: e.target.value })}
+          className="w-full rounded-xl border border-grc-700 bg-grc-800 p-2.5 text-white"
+        >
+          <option value="">Select a related record</option>
+          {options.map((record) => <option key={record.id} value={record.id}>{record.code} - {record.label}</option>)}
+        </select>
+      </div>
+    )}
+  </div>
+);
 
 export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
@@ -96,8 +157,12 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     start_date: new Date().toISOString().split('T')[0],
     due_date: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().split('T')[0],
     frequency: 'quarterly',
-    status: 'upcoming'
+    status: 'upcoming',
+    related_entity_type: '',
+    related_entity_id: ''
   });
+  const [relatedRecordSearch, setRelatedRecordSearch] = useState('');
+  const [relatedRecordOptions, setRelatedRecordOptions] = useState<Array<{ id: string; code: string; label: string }>>([]);
 
   const loadData = async () => {
     try {
@@ -119,6 +184,17 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const entityType = activityForm.related_entity_type as GovernanceActivityLinkEntityType | '';
+    if (!entityType || (!isActivityModalOpen && !isEditActivityModalOpen)) {
+      setRelatedRecordOptions([]);
+      return;
+    }
+    api.getActivityLinkableRecords(entityType, relatedRecordSearch)
+      .then((response) => setRelatedRecordOptions(response.records || []))
+      .catch((err) => console.error('Failed to load related records:', err));
+  }, [activityForm.related_entity_type, relatedRecordSearch, isActivityModalOpen, isEditActivityModalOpen]);
 
   const handleOpenAuditDetail = async (audit: Audit) => {
     try {
@@ -247,7 +323,13 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const handleCreateActivity = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.createActivity(activityForm);
+      const { related_entity_type, related_entity_id, ...activity } = activityForm;
+      await api.createActivity({
+        ...activity,
+        related_links: related_entity_type && related_entity_id
+          ? [{ entity_type: related_entity_type, entity_id: related_entity_id, relationship_type: 'primary' }]
+          : []
+      });
       setIsActivityModalOpen(false);
       loadData();
     } catch (err) {
@@ -265,8 +347,11 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       start_date: act.start_date ? new Date(act.start_date).toISOString().split('T')[0] : '',
       due_date: act.due_date ? new Date(act.due_date).toISOString().split('T')[0] : '',
       frequency: act.frequency,
-      status: act.status
+      status: act.status,
+      related_entity_type: act.primary_link_type || (act.related_audit_id ? 'audit' : ''),
+      related_entity_id: act.primary_link_id || act.related_audit_id || ''
     });
+    setRelatedRecordSearch('');
     setIsEditActivityModalOpen(true);
   };
 
@@ -274,7 +359,13 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     e.preventDefault();
     if (!editingActivity) return;
     try {
-      await api.updateActivity(editingActivity.id, activityForm);
+      const { related_entity_type, related_entity_id, ...activity } = activityForm;
+      await api.updateActivity(editingActivity.id, {
+        ...activity,
+        related_links: related_entity_type && related_entity_id
+          ? [{ entity_type: related_entity_type, entity_id: related_entity_id, relationship_type: 'primary' }]
+          : []
+      });
       setIsEditActivityModalOpen(false);
       setEditingActivity(null);
       loadData();
@@ -372,11 +463,16 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     { header: 'Status', accessor: (r) => <StatusBadge status={r.display_status || r.status} size="sm" />, sortable: true },
     { header: 'Occurrence', accessor: (r) => r.is_recurring ? <span className="font-mono text-xs text-grc-300">#{r.occurrence_number || 1}</span> : <span className="text-grc-500 text-xs">One-off</span> },
     {
-      header: 'Related Document',
-      accessor: (r) => r.related_document_title ? (
-        <span className="text-xs text-brand-300 flex items-center gap-1">
-          <FileText className="w-3 h-3" /> {r.related_document_title}
-        </span>
+      header: 'Related Module',
+      accessor: (r) => r.primary_link_type ? <span className="text-xs text-grc-300 capitalize">{r.primary_link_type.replace(/_/g, ' ')}</span> : <span className="text-grc-500 text-xs">None</span>
+    },
+    {
+      header: 'Related Record',
+      accessor: (r) => r.primary_link_code ? (
+        <div className="text-xs">
+          <span className="font-mono font-semibold text-brand-300">{r.primary_link_code}</span>
+          <span className="block text-grc-400 truncate max-w-36">{r.primary_link_label}</span>
+        </div>
       ) : <span className="text-grc-500 text-xs">None</span>
     },
     {
@@ -1085,6 +1181,8 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             </div>
           </div>
 
+          <RelatedRecordFields form={activityForm} setForm={setActivityForm} search={relatedRecordSearch} setSearch={setRelatedRecordSearch} options={relatedRecordOptions} />
+
           <div>
             <label className="block font-semibold text-grc-300 uppercase mb-1">Description & Objectives</label>
             <textarea
@@ -1372,6 +1470,8 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               />
             </div>
           </div>
+
+          <RelatedRecordFields form={activityForm} setForm={setActivityForm} search={relatedRecordSearch} setSearch={setRelatedRecordSearch} options={relatedRecordOptions} />
 
           <div className="grid grid-cols-2 gap-3">
             <div>

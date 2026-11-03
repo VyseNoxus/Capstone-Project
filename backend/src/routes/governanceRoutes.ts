@@ -23,6 +23,7 @@ router.get('/findings/:findingId/evidence/download', authenticateJWT, Governance
 
 // Activities
 router.get('/activities', authenticateJWT, GovernanceController.listActivities);
+router.get('/activities/linkable-records', authenticateJWT, GovernanceController.searchLinkableActivityRecords);
 router.get('/activities/:id', authenticateJWT, GovernanceController.getActivityById);
 router.post('/activities', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.createActivity);
 router.put('/activities/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), GovernanceController.updateActivity);

@@ -39,6 +39,11 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
 
     // Document Statuses
     case 'active':
+    case 'accepted':
+    case 'implemented':
+    case 'effective':
+    case 'resolved':
+    case 'current':
       colorClasses = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
       break;
     case 'due_soon':
@@ -78,9 +83,17 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
     case 'in_assessment':
       colorClasses = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
       break;
+    case 'pending':
+    case 'pending_approval':
+    case 'pending_review':
+    case 'awaiting_review':
+    case 'awaiting_approval':
+    case 'expiring':
+      colorClasses = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+      break;
     case 'under_review':
     case 'pending_verification':
-      colorClasses = 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
+      colorClasses = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
       break;
     case 'completed':
     case 'closed':
@@ -94,6 +107,11 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
       colorClasses = 'bg-rose-500/20 text-rose-300 border-rose-500/30';
       break;
     case 'draft':
+    case 'not_started':
+    case 'inactive':
+    case 'cancelled':
+    case 'unknown':
+    case 'not_linked':
       colorClasses = 'bg-purple-500/20 text-purple-300 border-purple-500/30';
       break;
     default:

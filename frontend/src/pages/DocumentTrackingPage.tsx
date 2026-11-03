@@ -699,7 +699,7 @@ export const DocumentTrackingPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <button onClick={syncOneDriveFiles} disabled={isRepositorySyncing || isRepositoryUploading} className="px-3 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 disabled:opacity-50 text-grc-100 text-xs font-semibold flex items-center gap-1.5 border border-grc-700">
+          <button onClick={syncOneDriveFiles} disabled={isRepositorySyncing || isRepositoryUploading} className="onedrive-sync-button px-3 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 disabled:opacity-50 text-grc-100 text-xs font-semibold flex items-center gap-1.5 border border-grc-700">
             <RefreshCw className={`w-4 h-4 ${isRepositorySyncing ? 'animate-spin' : ''}`} /> {isRepositorySyncing ? 'Syncing...' : 'Sync OneDrive'}
           </button>
           <button
@@ -713,7 +713,7 @@ export const DocumentTrackingPage: React.FC = () => {
       </div>
 
       <input ref={uploadInputRef} type="file" className="hidden" onChange={handleRepositoryUpload} />
-      {uploadStatus && <div className={`p-3 border text-xs ${uploadStatus.includes('requires review') || uploadStatus.includes('exists') || uploadStatus.includes('could not') || uploadStatus.includes('not configured') ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-brand-600/10 border-brand-500/30 text-brand-100'}`}>{uploadStatus}</div>}
+      {uploadStatus && <div className={`document-repository-status p-3 border text-xs ${uploadStatus.includes('requires review') || uploadStatus.includes('exists') || uploadStatus.includes('could not') || uploadStatus.includes('not configured') ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-brand-600/10 border-brand-500/30 text-brand-100'}`}>{uploadStatus}</div>}
 
       {/* Main Document Register Table */}
       <DataTable

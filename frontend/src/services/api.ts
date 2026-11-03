@@ -130,6 +130,8 @@ export const api = {
   getActivities: (params?: { search?: string; status?: string; type?: string }) => {
     return request<{ activities: any[] }>(`/governance/activities${buildQueryString(params)}`);
   },
+  getActivityLinkableRecords: (entityType: string, search?: string) =>
+    request<{ records: Array<{ id: string; code: string; label: string }> }>(`/governance/activities/linkable-records${buildQueryString({ entity_type: entityType, search })}`),
   createActivity: (data: any) => request<any>('/governance/activities', { method: 'POST', body: JSON.stringify(data) }),
   updateActivity: (id: string, data: any) => request<any>(`/governance/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteActivity: (id: string) => request<any>(`/governance/activities/${id}`, { method: 'DELETE' }),

@@ -161,6 +161,13 @@ export interface GovernanceActivity {
   related_document_id?: string;
   related_document_title?: string;
   related_document_number?: string;
+  related_audit_id?: string;
+  related_audit_code?: string;
+  related_audit_name?: string;
+  primary_link_type?: GovernanceActivityLinkEntityType;
+  primary_link_id?: string;
+  primary_link_code?: string;
+  primary_link_label?: string;
   outcome?: string;
   follow_up_information?: string;
   recurrence_series_id: string;
@@ -170,6 +177,23 @@ export interface GovernanceActivity {
   is_recurring: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export type GovernanceActivityLinkEntityType =
+  | 'audit'
+  | 'risk'
+  | 'risk_deviation'
+  | 'document'
+  | 'framework'
+  | 'framework_requirement'
+  | 'compliance_assessment'
+  | 'control'
+  | 'evidence';
+
+export interface GovernanceActivityLink {
+  entity_type: GovernanceActivityLinkEntityType;
+  entity_id: string;
+  relationship_type: 'primary' | 'supporting' | 'related';
 }
 
 export type PolicyDraftStatus = 'draft' | 'under_review' | 'pending_approval' | 'approved' | 'superseded' | 'archived';

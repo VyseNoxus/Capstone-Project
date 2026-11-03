@@ -79,11 +79,11 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
           >
             <Bell className="w-5 h-5" />
             {summary.critical > 0 ? (
-              <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 border-grc-900 animate-bounce">
+              <span className="notification-count absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 border-grc-900">
                 {summary.critical}
               </span>
             ) : summary.total > 0 ? (
-              <span className="absolute -top-1 -right-1 bg-amber-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 border-grc-900">
+              <span className="notification-count absolute -top-1 -right-1 bg-amber-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 border-grc-900">
                 {summary.total}
               </span>
             ) : null}

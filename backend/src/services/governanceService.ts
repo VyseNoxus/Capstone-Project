@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../db';
-import { Audit, AuditFinding, GovernanceActivity, PolicyDraft, GrcDocument } from '../types';
+import { Audit, AuditFinding, GovernanceActivity, GovernanceActivityLink, GovernanceActivityLinkEntityType, PolicyDraft, GrcDocument } from '../types';
 import { logAuditTrail } from '../middleware/audit';
 import { calculateDocumentStatus } from '../utils/dateForecast';
 import { calculateNextOccurrenceDate } from '../utils/governanceRecurrence';
@@ -561,6 +561,14 @@ export class GovernanceService {
 
     let sql = `
       SELECT ga.*, d.title as related_document_title, d.document_number as related_document_number,
+        a.audit_code as related_audit_code, a.name as related_audit_name,
+        primary_link.entity_type as primary_link_type,
+        primary_link.entity_id as primary_link_id,
+        COALESCE(linked_audit.audit_code, linked_risk.risk_code, linked_deviation.deviation_code,
+          linked_document.document_number, linked_framework.code,
+          linked_requirement_framework.code || ' ' || linked_requirement.clause_number) as primary_link_code,
+        COALESCE(linked_audit.name, linked_risk.risk_name, linked_deviation.system_name,
+          linked_document.title, linked_framework.name, linked_requirement.title) as primary_link_label,
         CASE
           WHEN ga.status = 'completed' THEN 'completed'
           WHEN ga.due_date < CURRENT_DATE THEN 'overdue'
@@ -568,6 +576,20 @@ export class GovernanceService {
         END AS display_status
       FROM governance_activities ga
       LEFT JOIN documents d ON ga.related_document_id = d.id
+      LEFT JOIN audits a ON ga.related_audit_id = a.id
+      LEFT JOIN LATERAL (
+        SELECT entity_type, entity_id
+        FROM governance_activity_links
+        WHERE activity_id = ga.id AND relationship_type = 'primary'
+        LIMIT 1
+      ) primary_link ON TRUE
+      LEFT JOIN audits linked_audit ON primary_link.entity_type = 'audit' AND linked_audit.id = primary_link.entity_id
+      LEFT JOIN risks linked_risk ON primary_link.entity_type = 'risk' AND linked_risk.id = primary_link.entity_id
+      LEFT JOIN risk_deviations linked_deviation ON primary_link.entity_type = 'risk_deviation' AND linked_deviation.id = primary_link.entity_id
+      LEFT JOIN documents linked_document ON primary_link.entity_type = 'document' AND linked_document.id = primary_link.entity_id
+      LEFT JOIN frameworks linked_framework ON primary_link.entity_type = 'framework' AND linked_framework.id = primary_link.entity_id
+      LEFT JOIN framework_requirements linked_requirement ON primary_link.entity_type = 'framework_requirement' AND linked_requirement.id = primary_link.entity_id
+      LEFT JOIN frameworks linked_requirement_framework ON linked_requirement.framework_id = linked_requirement_framework.id
       WHERE 1=1
     `;
     const params: any[] = [];
@@ -605,13 +627,42 @@ export class GovernanceService {
     return res.rows[0];
   }
 
+  static async searchLinkableRecords(entityType: GovernanceActivityLinkEntityType, search?: string): Promise<Array<{ id: string; code: string; label: string }>> {
+    const term = `%${(search || '').trim()}%`;
+    const queries: Partial<Record<GovernanceActivityLinkEntityType, string>> = {
+      audit: `SELECT id, audit_code AS code, name AS label FROM audits WHERE audit_code ILIKE $1 OR name ILIKE $1 ORDER BY audit_code LIMIT 50`,
+      risk: `SELECT id, risk_code AS code, risk_name AS label FROM risks WHERE risk_code ILIKE $1 OR risk_name ILIKE $1 ORDER BY risk_code LIMIT 50`,
+      risk_deviation: `SELECT id, deviation_code AS code, system_name AS label FROM risk_deviations WHERE deviation_code ILIKE $1 OR system_name ILIKE $1 ORDER BY deviation_code LIMIT 50`,
+      document: `SELECT id, document_number AS code, title AS label FROM documents WHERE document_number ILIKE $1 OR title ILIKE $1 ORDER BY document_number LIMIT 50`,
+      framework: `SELECT id, code, name AS label FROM frameworks WHERE code ILIKE $1 OR name ILIKE $1 ORDER BY code LIMIT 50`,
+      framework_requirement: `SELECT fr.id, f.code || ' ' || fr.clause_number AS code, fr.title AS label FROM framework_requirements fr JOIN frameworks f ON f.id = fr.framework_id WHERE fr.clause_number ILIKE $1 OR fr.title ILIKE $1 OR f.code ILIKE $1 ORDER BY f.code, fr.clause_number LIMIT 50`
+    };
+    const sql = queries[entityType];
+    if (!sql) {
+      const error: any = new Error('Unsupported related record module');
+      error.statusCode = 400;
+      throw error;
+    }
+    return (await query<{ id: string; code: string; label: string }>(sql, [term])).rows;
+  }
+
+  private static async createActivityLinks(activityId: string, links: GovernanceActivityLink[], user?: any): Promise<void> {
+    if (links.filter((link) => link.relationship_type === 'primary').length > 1) {
+      throw new Error('An activity can have only one primary related record');
+    }
+    for (const link of links) {
+      await query(`INSERT INTO governance_activity_links (activity_id, entity_type, entity_id, relationship_type, created_by)
+        VALUES ($1, $2, $3, $4, $5)`, [activityId, link.entity_type, link.entity_id, link.relationship_type, user?.userId || null]);
+    }
+  }
+
   static async createActivity(data: Partial<GovernanceActivity>, user?: any, ip?: string): Promise<GovernanceActivity> {
     const res = await query<GovernanceActivity>(`
       INSERT INTO governance_activities (
         name, activity_type, description, owner_id, owner,
-        start_date, due_date, frequency, status, related_document_id, outcome, follow_up_information,
+        start_date, due_date, frequency, status, related_document_id, related_audit_id, outcome, follow_up_information,
         recurrence_series_id, occurrence_number, is_recurring
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, gen_random_uuid(), 1, $13)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, gen_random_uuid(), 1, $14)
       RETURNING *
     `, [
       data.name,
@@ -624,12 +675,15 @@ export class GovernanceService {
       data.frequency || 'annual',
       data.status || 'upcoming',
       data.related_document_id || null,
+      data.related_audit_id || null,
       data.outcome || null,
       data.follow_up_information || null,
       (data.frequency || 'annual') !== 'ad_hoc'
     ]);
 
     const created = res.rows[0];
+    const links = (data as any).related_links as GovernanceActivityLink[] | undefined;
+    if (links) await this.createActivityLinks(created.id, links, user);
 
     await logAuditTrail({
       userId: user?.userId,
@@ -655,6 +709,9 @@ export class GovernanceService {
         throw err;
       }
       const current = currentRes.rows[0];
+      const relatedAuditId = updates.related_audit_id === undefined
+        ? current.related_audit_id
+        : updates.related_audit_id || null;
 
       const res = await client.query<GovernanceActivity>(`
       UPDATE governance_activities SET
@@ -668,14 +725,15 @@ export class GovernanceService {
         frequency = COALESCE($8, frequency),
         status = COALESCE($9, status),
         related_document_id = COALESCE($10, related_document_id),
-        outcome = COALESCE($11, outcome),
-        follow_up_information = COALESCE($12, follow_up_information),
+        related_audit_id = $11,
+        outcome = COALESCE($12, outcome),
+        follow_up_information = COALESCE($13, follow_up_information),
         completion_date = CASE
           WHEN $9 = 'completed' AND status <> 'completed' THEN CURRENT_DATE
           ELSE completion_date
         END,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $13
+      WHERE id = $14
       RETURNING *
       `, [
       updates.name,
@@ -688,11 +746,23 @@ export class GovernanceService {
       updates.frequency,
       updates.status,
       updates.related_document_id,
+      relatedAuditId,
       updates.outcome,
       updates.follow_up_information,
       id
       ]);
       const updated = res.rows[0];
+      const links = (updates as any).related_links as GovernanceActivityLink[] | undefined;
+      if (links) {
+        if (links.filter((link) => link.relationship_type === 'primary').length > 1) {
+          throw new Error('An activity can have only one primary related record');
+        }
+        await client.query('DELETE FROM governance_activity_links WHERE activity_id = $1', [id]);
+        for (const link of links) {
+          await client.query(`INSERT INTO governance_activity_links (activity_id, entity_type, entity_id, relationship_type, created_by)
+            VALUES ($1, $2, $3, $4, $5)`, [id, link.entity_type, link.entity_id, link.relationship_type, user?.userId || null]);
+        }
+      }
       let createdOccurrence: GovernanceActivity | undefined;
 
       if (current.status !== 'completed' && updated.status === 'completed' && updated.is_recurring) {
@@ -700,17 +770,20 @@ export class GovernanceService {
         const nextRes = await client.query<GovernanceActivity>(`
           INSERT INTO governance_activities (
             name, activity_type, description, owner_id, owner, start_date, due_date,
-            frequency, status, related_document_id, recurrence_series_id,
+            frequency, status, related_document_id, related_audit_id, recurrence_series_id,
             previous_occurrence_id, occurrence_number, is_recurring
           )
           SELECT name, activity_type, description, owner_id, owner, $2::date,
-            $3::date, frequency, 'upcoming', related_document_id,
+            $3::date, frequency, 'upcoming', related_document_id, related_audit_id,
             recurrence_series_id, id, occurrence_number + 1, TRUE
           FROM governance_activities
           WHERE id = $1
           RETURNING *
         `, [id, updated.due_date, nextDueDate]);
         createdOccurrence = nextRes.rows[0];
+        await client.query(`INSERT INTO governance_activity_links (activity_id, entity_type, entity_id, relationship_type, created_by)
+          SELECT $2, entity_type, entity_id, relationship_type, created_by
+          FROM governance_activity_links WHERE activity_id = $1`, [id, createdOccurrence.id]);
       }
 
       return { current, updated, createdOccurrence };
