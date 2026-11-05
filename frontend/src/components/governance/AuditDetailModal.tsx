@@ -173,7 +173,7 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
       footer={
         <div className="flex items-center justify-between w-full">
           <div className="flex items-center gap-3 text-xs text-grc-400 font-mono">
-            <span>Target: {new Date(audit.target_completion_date).toLocaleDateString()}</span>
+            <span>Target: {audit.target_completion_date ? new Date(audit.target_completion_date).toLocaleDateString() : 'Not specified'}</span>
             <span>•</span>
             <span className="text-brand-400 font-bold">Progress: {dynamicProgress}%</span>
           </div>
@@ -260,11 +260,11 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
               </div>
               <div className="p-3.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1 font-medium">Start Date</span>
-                <span className="font-semibold text-white">{new Date(audit.start_date).toLocaleDateString()}</span>
+                <span className="font-semibold text-white">{audit.start_date ? new Date(audit.start_date).toLocaleDateString() : 'Not specified'}</span>
               </div>
               <div className="p-3.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1 font-medium">Target Completion</span>
-                <span className="font-semibold text-white">{new Date(audit.target_completion_date).toLocaleDateString()}</span>
+                <span className="font-semibold text-white">{audit.target_completion_date ? new Date(audit.target_completion_date).toLocaleDateString() : 'Not specified'}</span>
               </div>
             </div>
 
@@ -446,7 +446,7 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
 
                     <p className="text-xs text-grc-300 leading-relaxed">{f.description}</p>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 text-xs">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs">
                       <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
                         <span className="text-grc-400 font-semibold block mb-0.5">Auditor Recommendation:</span>
                         <p className="text-grc-200">{f.recommendation || '-'}</p>
@@ -455,7 +455,24 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
                         <span className="text-grc-400 font-semibold block mb-0.5">Remediation Plan & Owner:</span>
                         <p className="text-grc-200">{f.remediation_plan || 'Pending remediation plan'} ({f.responsible_owner})</p>
                       </div>
+                      <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
+                        <span className="text-grc-400 font-semibold block mb-0.5">Actions Done:</span>
+                        <p className="text-grc-200 whitespace-pre-wrap">{f.actions_done || '-'}</p>
+                      </div>
                     </div>
+
+                    {(f.governance_remarks || f.document_reference) && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
+                          <span className="text-grc-400 font-semibold block mb-0.5">Governance Remarks:</span>
+                          <p className="text-grc-200 whitespace-pre-wrap">{f.governance_remarks || '-'}</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
+                          <span className="text-grc-400 font-semibold block mb-0.5">Document Reference:</span>
+                          <p className="text-grc-200 whitespace-pre-wrap">{f.document_reference || '-'}</p>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Finding Evidence Attachment */}
                     {f.evidence_file_name && (

@@ -14,7 +14,9 @@ import {
   Trash2,
   Layers,
   ArrowRight,
-  Filter
+  Filter,
+  Download,
+  Upload
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
@@ -25,7 +27,8 @@ import { NewPolicyModal } from '../components/governance/NewPolicyModal';
 import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
 import { DocumentGovernanceRegister } from '../components/governance/DocumentGovernanceRegister';
 import { AuditDetailModal } from '../components/governance/AuditDetailModal';
-import { api } from '../services/api';
+import { AuditExcelImportModal } from '../components/governance/AuditExcelImportModal';
+import { api, downloadAuthenticatedFile } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, GovernanceActivityLinkEntityType, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -114,6 +117,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const [isFindingModalOpen, setIsFindingModalOpen] = useState(false);
   const [isEditFindingModalOpen, setIsEditFindingModalOpen] = useState(false);
   const [editingFinding, setEditingFinding] = useState<AuditFinding | null>(null);
+  const [isAuditExcelImportOpen, setIsAuditExcelImportOpen] = useState(false);
 
   const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
   const [isEditActivityModalOpen, setIsEditActivityModalOpen] = useState(false);
@@ -145,9 +149,12 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     severity: 'medium',
     recommendation: '',
     remediation_plan: '',
+    actions_done: '',
     responsible_owner: 'IT Operations',
     due_date: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],
-    status: 'open'
+    status: 'open',
+    governance_remarks: '',
+    document_reference: ''
   });
 
   const [activityForm, setActivityForm] = useState<any>({
@@ -286,9 +293,12 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       severity: finding.severity,
       recommendation: finding.recommendation,
       remediation_plan: finding.remediation_plan || '',
+      actions_done: finding.actions_done || '',
       responsible_owner: finding.responsible_owner,
       due_date: finding.due_date ? new Date(finding.due_date).toISOString().split('T')[0] : '',
-      status: finding.status
+      status: finding.status,
+      governance_remarks: finding.governance_remarks || '',
+      document_reference: finding.document_reference || ''
     });
     setIsEditFindingModalOpen(true);
   };
@@ -396,13 +406,27 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     }
   };
 
+  const handleAuditExcelDownload = async (kind: 'export' | 'template') => {
+    try {
+      await downloadAuthenticatedFile(
+        kind === 'export' ? api.getAuditExcelExportUrl() : api.getAuditExcelImportTemplateUrl(),
+        kind === 'export' ? 'governance-audit-register.xlsx' : 'governance-audit-import-template.xlsx'
+      );
+    } catch (err: any) {
+      console.error(`Failed to download audit ${kind}:`, err);
+      alert(err.message || 'Download failed.');
+    }
+  };
+
+  const canManageAudits = user?.role === 'admin' || user?.role === 'grc_user';
+
   const auditColumns: Column<Audit>[] = [
     { header: 'Audit Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.audit_code}</span>, sortable: true },
     { header: 'Audit Name', accessor: (r) => <div><p>{r.name}</p><p className="text-xs text-grc-400">{r.findings_count?.total || 0} finding{r.findings_count?.total === 1 ? '' : 's'}</p></div>, sortable: true },
     { header: 'Type', accessor: (r) => <StatusBadge status={r.audit_type} size="sm" />, sortable: true },
     { header: 'Auditor', accessor: 'auditor', sortable: true },
     { header: 'Audit Owner', accessor: 'audit_owner', sortable: true },
-    { header: 'Target Completion', accessor: (r) => new Date(r.target_completion_date).toLocaleDateString(), sortable: true },
+    { header: 'Target Completion', accessor: (r) => r.target_completion_date ? new Date(r.target_completion_date).toLocaleDateString() : 'Not specified', sortable: true },
     { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
     {
       header: 'Progress',
@@ -790,6 +814,19 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       {/* 2. Audit Register */}
       {activeTab === 'audits' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {canManageAudits && (
+              <button onClick={() => setIsAuditExcelImportOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-500/40 bg-brand-600/20 px-3 py-2 text-xs font-semibold text-brand-200 hover:bg-brand-600/30">
+                <Upload className="h-3.5 w-3.5" /> Import Excel
+              </button>
+            )}
+            <button onClick={() => handleAuditExcelDownload('export')} className="inline-flex items-center gap-1.5 rounded-xl border border-grc-700 bg-grc-800 px-3 py-2 text-xs font-semibold text-grc-200 hover:bg-grc-700">
+              <Download className="h-3.5 w-3.5" /> Export Excel
+            </button>
+            <button onClick={() => handleAuditExcelDownload('template')} className="inline-flex items-center gap-1.5 rounded-xl border border-grc-700 bg-grc-800 px-3 py-2 text-xs font-semibold text-grc-200 hover:bg-grc-700">
+              <Download className="h-3.5 w-3.5" /> Download Import Template
+            </button>
+          </div>
           <DataTable
             columns={auditColumns}
             data={audits}
@@ -797,6 +834,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             searchKeys={['audit_code', 'name', 'auditor', 'audit_owner', 'scope']}
             onRowClick={handleOpenAuditDetail}
           />
+          {canManageAudits && <AuditExcelImportModal isOpen={isAuditExcelImportOpen} onClose={() => setIsAuditExcelImportOpen(false)} onImported={loadData} />}
         </div>
       )}
 
@@ -834,9 +872,12 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               severity: 'medium',
               recommendation: '',
               remediation_plan: '',
+              actions_done: '',
               responsible_owner: 'IT Operations',
               due_date: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],
-              status: 'open'
+              status: 'open',
+              governance_remarks: '',
+              document_reference: ''
             });
             setIsFindingModalOpen(true);
           }}
@@ -1036,6 +1077,11 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             />
           </div>
 
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Actions Done</label>
+            <textarea rows={2} value={findingForm.actions_done} onChange={(e) => setFindingForm({ ...findingForm, actions_done: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Responsible Owner</label>
@@ -1072,6 +1118,17 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
                 <option value="pending_verification">Pending Verification</option>
                 <option value="closed">Closed</option>
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Governance Remarks</label>
+              <textarea rows={2} value={findingForm.governance_remarks} onChange={(e) => setFindingForm({ ...findingForm, governance_remarks: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Reference</label>
+              <textarea rows={2} value={findingForm.document_reference} onChange={(e) => setFindingForm({ ...findingForm, document_reference: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
             </div>
           </div>
 
@@ -1497,6 +1554,22 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               onChange={(e) => setFindingForm({ ...findingForm, remediation_plan: e.target.value })}
               className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
             />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Actions Done</label>
+            <textarea rows={2} value={findingForm.actions_done} onChange={(e) => setFindingForm({ ...findingForm, actions_done: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Governance Remarks</label>
+              <textarea rows={2} value={findingForm.governance_remarks} onChange={(e) => setFindingForm({ ...findingForm, governance_remarks: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+            </div>
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Document Reference</label>
+              <textarea rows={2} value={findingForm.document_reference} onChange={(e) => setFindingForm({ ...findingForm, document_reference: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

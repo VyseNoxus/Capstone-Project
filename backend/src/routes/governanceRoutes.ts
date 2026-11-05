@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { GovernanceController } from '../controllers/governanceController';
 import { authenticateJWT, requireRoles } from '../middleware/auth';
-import { upload } from '../middleware/upload';
+import { memoryUpload, upload, validateUploadedFile } from '../middleware/upload';
 
 const router = Router();
 
@@ -9,6 +9,10 @@ const router = Router();
 router.get('/dashboard-metrics', authenticateJWT, GovernanceController.getDashboardMetrics);
 
 // Audits
+router.get('/audits/export', authenticateJWT, GovernanceController.exportAuditExcel);
+router.get('/audits/import-template', authenticateJWT, GovernanceController.downloadAuditExcelTemplate);
+router.post('/audits/import/stage', authenticateJWT, requireRoles(['admin', 'grc_user']), memoryUpload.single('file'), validateUploadedFile, GovernanceController.stageAuditExcelImport);
+router.post('/audits/import/confirm', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.confirmAuditExcelImport);
 router.get('/audits', authenticateJWT, GovernanceController.listAudits);
 router.get('/audits/:id', authenticateJWT, GovernanceController.getAuditById);
 router.post('/audits', authenticateJWT, requireRoles(['admin', 'grc_user']), GovernanceController.createAudit);

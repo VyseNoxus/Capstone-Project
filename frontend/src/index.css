@@ -57,6 +57,31 @@
 .theme-text-secondary{ color: var(--text-secondary)         !important; }
 .theme-text-muted   { color: var(--text-muted)              !important; }
 
+.theme-feedback-success,
+.theme-feedback-error,
+.theme-feedback-info {
+  border-width: 1px;
+  border-style: solid;
+}
+
+.theme-feedback-success {
+  background-color: #ecfdf3;
+  border-color: #86efac;
+  color: #14532d;
+}
+
+.theme-feedback-error {
+  background-color: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.theme-feedback-info {
+  background-color: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
 .input {
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -115,6 +140,7 @@
 .light :is(.border-grc-800, .border-grc-800\/40, .border-grc-800\/50, .border-grc-800\/60, .border-grc-800\/70, .border-grc-800\/80, .border-grc-700, .border-grc-700\/40, .border-grc-700\/50, .border-grc-700\/60, .border-grc-700\/70, .border-grc-700\/80) { border-color: var(--border-color) !important; }
 .light .divide-grc-800 > :not([hidden]) ~ :not([hidden]) { border-color: var(--border-color) !important; }
 .light .text-white { color: var(--text-primary) !important; }
+.light .text-grc-100 { color: #334155 !important; }
 .light .text-grc-200, .light .text-grc-300 { color: var(--text-secondary) !important; }
 .light .text-grc-400, .light .text-grc-500 { color: var(--text-muted) !important; }
 
@@ -123,8 +149,8 @@
 .light :is(.border-blue-800, .border-blue-800\/40, .border-blue-500\/30, .border-blue-500\/50) { border-color: #93c5fd !important; }
 .light :is(.text-blue-300, .text-blue-400, .text-brand-300, .text-brand-400) { color: #1d4ed8 !important; }
 .light :is(.bg-emerald-950, .bg-emerald-950\/20, .bg-emerald-950\/30, .bg-emerald-500\/20) { background-color: #ecfdf3 !important; }
-.light :is(.border-emerald-800, .border-emerald-800\/40, .border-emerald-500\/30) { border-color: #86efac !important; }
-.light :is(.text-emerald-300, .text-emerald-400) { color: #166534 !important; }
+.light :is(.border-emerald-800, .border-emerald-800\/40, .border-emerald-500\/30, .border-emerald-500\/40) { border-color: #86efac !important; }
+.light :is(.text-emerald-200, .text-emerald-300, .text-emerald-400) { color: #166534 !important; }
 .light :is(.bg-amber-950, .bg-amber-950\/20, .bg-amber-950\/30, .bg-amber-500\/20) { background-color: #fff7ed !important; }
 .light :is(.border-amber-800, .border-amber-800\/40, .border-amber-500\/30) { border-color: #fcd34d !important; }
 .light :is(.text-amber-300, .text-amber-400) { color: #92400e !important; }
@@ -137,6 +163,12 @@
 .light :is(.bg-indigo-500\/10, .bg-indigo-500\/20, .bg-purple-500\/20) { background-color: #f5f3ff !important; }
 .light :is(.border-indigo-500\/20, .border-indigo-500\/30, .border-purple-500\/30) { border-color: #c4b5fd !important; }
 .light :is(.text-indigo-300, .text-indigo-400, .text-purple-300, .text-purple-400) { color: #5b21b6 !important; }
+
+.light .theme-feedback-success { background-color: #ecfdf3 !important; border-color: #86efac !important; color: #14532d !important; }
+.light .theme-feedback-error { background-color: #fef2f2 !important; border-color: #fca5a5 !important; color: #991b1b !important; }
+.light .theme-feedback-info { background-color: #eff6ff !important; border-color: #93c5fd !important; color: #1e3a8a !important; }
+.light .theme-feedback-success :is(.text-emerald-200, .text-emerald-300, .text-emerald-400) { color: #166534 !important; }
+.light .theme-feedback-error :is(.text-rose-200, .text-rose-300, .text-rose-400) { color: #b91c1c !important; }
 
 .light .theme-sidebar { background-color: #f8fafc; border-color: #e2e8f0; }
 .light .theme-header { background-color: #ffffff; border-color: #e2e8f0; }
@@ -223,6 +255,7 @@
 .light .status-badge.status-planned,
 .light .status-badge.status-upcoming { background-color: #e0f2fe !important; border-color: #67e8f9 !important; color: #0369a1 !important; }
 .light :is(.status-badge.status-draft, .status-badge.status-not_started, .status-badge.status-inactive, .status-badge.status-cancelled, .status-badge.status-not_applicable, .status-badge.status-unknown, .status-badge.status-not_linked) { background-color: #f1f5f9 !important; border-color: #cbd5e1 !important; color: #475569 !important; }
+.light .status-badge.status-na { background-color: #f1f5f9 !important; border-color: #cbd5e1 !important; color: #475569 !important; }
 .light .status-badge.status-planned,
 .light .status-badge.status-upcoming,
 .light .status-badge.status-identified { background-color: #eff6ff !important; border-color: #93c5fd !important; color: #1d4ed8 !important; }

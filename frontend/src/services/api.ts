@@ -60,6 +60,50 @@ const buildQueryString = (params?: Record<string, any>): string => {
   return queryString ? `?${queryString}` : '';
 };
 
+export type AuditExcelImportAction = 'create' | 'append' | 'skip';
+
+export interface AuditExcelImportFindingPreview {
+  rowNumber: number;
+  title: string;
+  issueDescription: string;
+  severity: string | null;
+  status: string | null;
+  actionParty: string | null;
+  dueDate: string | null;
+  actionsDone: string | null;
+  plannedActions: string | null;
+  governanceRemarks: string | null;
+  documentReference: string | null;
+  warnings: string[];
+  duplicateFindingIds: string[];
+}
+
+export interface AuditExcelImportGroup {
+  key: string;
+  auditName: string;
+  auditYear: number | null;
+  findings: AuditExcelImportFindingPreview[];
+  exactAudit?: { id: string; audit_code: string; name: string };
+  possibleAudits: Array<{ id: string; audit_code: string; name: string; audit_year: number | null }>;
+}
+
+export interface AuditExcelImportStage {
+  worksheets?: string[];
+  token?: string;
+  groups?: AuditExcelImportGroup[];
+}
+
+export interface AuditExcelImportDecision {
+  key: string;
+  action: AuditExcelImportAction;
+  auditId?: string;
+  findingRows?: Array<{ rowNumber: number; import: boolean }>;
+}
+
+export interface AuditExcelImportConfirmResult {
+  groups: Array<{ key: string; action: AuditExcelImportAction; imported: number; skipped: number }>;
+}
+
 export const api = {
   // Generic request passthrough (for components that need custom endpoints)
   request: <T = any>(method: string, endpoint: string, body?: any): Promise<T> => {
@@ -123,6 +167,16 @@ export const api = {
   createAudit: (data: any) => request<any>('/governance/audits', { method: 'POST', body: JSON.stringify(data) }),
   updateAudit: (id: string, data: any) => request<any>(`/governance/audits/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteAudit: (id: string) => request<any>(`/governance/audits/${id}`, { method: 'DELETE' }),
+  stageAuditExcelImport: (file: File, sheet?: string) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (sheet) formData.append('sheet', sheet);
+    return request<AuditExcelImportStage>('/governance/audits/import/stage', { method: 'POST', body: formData });
+  },
+  confirmAuditExcelImport: (token: string, decisions: AuditExcelImportDecision[]) =>
+    request<AuditExcelImportConfirmResult>('/governance/audits/import/confirm', { method: 'POST', body: JSON.stringify({ token, decisions }) }),
+  getAuditExcelExportUrl: () => `${API_BASE}/governance/audits/export`,
+  getAuditExcelImportTemplateUrl: () => `${API_BASE}/governance/audits/import-template`,
   createFinding: (auditId: string, data: any) => request<any>(`/governance/audits/${auditId}/findings`, { method: 'POST', body: JSON.stringify(data) }),
   updateFinding: (findingId: string, data: any) => request<any>(`/governance/findings/${findingId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFinding: (findingId: string) => request<any>(`/governance/findings/${findingId}`, { method: 'DELETE' }),

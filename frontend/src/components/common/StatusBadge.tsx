@@ -69,6 +69,9 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
     case 'critical':
       colorClasses = 'bg-rose-500/20 text-rose-300 border-rose-500/30 font-semibold';
       break;
+    case 'na':
+      colorClasses = 'bg-slate-500/20 text-slate-300 border-slate-500/30';
+      break;
 
     // Workflow Statuses
     case 'planned':

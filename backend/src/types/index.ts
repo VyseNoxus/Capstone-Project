@@ -82,7 +82,7 @@ export interface GrcDocument {
 
 export type AuditType = 'internal' | 'external' | 'regulatory' | 'third_party';
 export type AuditStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
-export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical' | 'na';
 export type FindingStatus = 'open' | 'remediation_in_progress' | 'pending_verification' | 'closed';
 
 export interface Audit {
@@ -122,7 +122,7 @@ export interface AuditFinding {
   finding_code: string;
   title: string;
   description: string;
-  severity: FindingSeverity;
+  severity: FindingSeverity | null;
   recommendation: string;
   remediation_plan?: string;
   owner_id?: string;
@@ -130,6 +130,9 @@ export interface AuditFinding {
   due_date: string;
   status: FindingStatus;
   supporting_evidence?: string;
+  actions_done?: string;
+  governance_remarks?: string;
+  document_reference?: string;
   closure_date?: string;
   created_at: string;
   updated_at: string;

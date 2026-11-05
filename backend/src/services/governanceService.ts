@@ -448,22 +448,25 @@ export class GovernanceService {
     const res = await query<AuditFinding>(`
       INSERT INTO audit_findings (
         audit_id, finding_code, title, description, severity, recommendation,
-        remediation_plan, owner_id, responsible_owner, due_date, status, supporting_evidence
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        remediation_plan, owner_id, responsible_owner, due_date, status, supporting_evidence, actions_done, governance_remarks, document_reference
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *
     `, [
       auditId,
       findingCode,
       data.title,
       data.description,
-      data.severity || 'medium',
+      data.severity ?? 'medium',
       data.recommendation,
       data.remediation_plan || null,
       data.owner_id || null,
       data.responsible_owner || 'Unassigned',
       data.due_date,
       status,
-      data.supporting_evidence || null
+      data.supporting_evidence || null,
+      data.actions_done || null,
+      data.governance_remarks || null,
+      data.document_reference || null
     ]);
 
     const created = res.rows[0];
@@ -516,9 +519,12 @@ export class GovernanceService {
         due_date = COALESCE($8, due_date),
         status = COALESCE($9, status),
         supporting_evidence = COALESCE($10, supporting_evidence),
-        closure_date = $11,
+        actions_done = COALESCE($11, actions_done),
+        governance_remarks = COALESCE($12, governance_remarks),
+        document_reference = COALESCE($13, document_reference),
+        closure_date = $14,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $12
+      WHERE id = $15
       RETURNING *
     `, [
       updates.title,
@@ -531,6 +537,9 @@ export class GovernanceService {
       updates.due_date,
       updates.status,
       updates.supporting_evidence,
+      updates.actions_done,
+      updates.governance_remarks,
+      updates.document_reference,
       closureDate,
       id
     ]);

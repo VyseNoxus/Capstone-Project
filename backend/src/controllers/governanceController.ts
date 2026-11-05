@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { GovernanceService } from '../services/governanceService';
+import { AuditExcelService } from '../services/auditExcelService';
 import { ComplianceService } from '../services/complianceService';
 import { AiService } from '../services/aiService';
 import { query } from '../db';
@@ -8,6 +9,25 @@ import path from 'path';
 import { extractFileContent, streamFileDownload } from '../services/fileStorageService';
 
 export class GovernanceController {
+  static async stageAuditExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.file?.buffer) { res.status(400).json({ error: 'Validation Error', message: 'An XLSX file is required.' }); return; }
+      res.json(await AuditExcelService.stageWorkbook(req.file.buffer, req.body.sheet || req.query.sheet as string | undefined));
+    } catch (error) { next(error); }
+  }
+
+  static async confirmAuditExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.json(await AuditExcelService.confirmImport(req.body.token, req.body.decisions || [], req.user, req.ip)); } catch (error) { next(error); }
+  }
+
+  static async exportAuditExcel(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { const workbook = await AuditExcelService.exportWorkbook(); res.attachment('governance-audit-register.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook); } catch (error) { next(error); }
+  }
+
+  static async downloadAuditExcelTemplate(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { const workbook = await AuditExcelService.templateWorkbook(); res.attachment('governance-audit-import-template.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(workbook); } catch (error) { next(error); }
+  }
+
   static async listDocumentGovernance(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const documents = await GovernanceService.listDocumentGovernance({ type: req.query.type as string, status: req.query.status as string, frameworkId: req.query.framework_id as string, search: req.query.search as string });

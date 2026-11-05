@@ -56,7 +56,7 @@ export interface GrcDocument {
 
 export type AuditType = 'internal' | 'external' | 'regulatory' | 'third_party';
 export type AuditStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
-export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical' | 'na';
 export type FindingStatus = 'open' | 'remediation_in_progress' | 'pending_verification' | 'closed';
 
 export interface Audit {
@@ -105,6 +105,9 @@ export interface AuditFinding {
   evidence_file_name?: string;
   evidence_file_path?: string;
   evidence_mime_type?: string;
+  actions_done?: string;
+  governance_remarks?: string;
+  document_reference?: string;
   closure_date?: string;
   created_at: string;
   updated_at: string;
