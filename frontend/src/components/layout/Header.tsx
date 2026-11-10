@@ -165,7 +165,8 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
         {/* Dark/Light Mode Toggle */}
         <button
           onClick={toggleTheme}
-          className="p-2.5 rounded-xl theme-bg-card border theme-border theme-text-secondary hover:theme-text-primary hover:theme-bg-hover transition-colors"
+          className="ui-button ui-button-icon ui-button-secondary"
+          aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
         >
           {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-indigo-400" />}

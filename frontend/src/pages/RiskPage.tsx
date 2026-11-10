@@ -434,7 +434,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
               e.stopPropagation();
               handleOpenEditRisk(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-warning"
             title="Edit Risk"
           >
             <Edit className="w-3.5 h-3.5" />
@@ -444,7 +444,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
               e.stopPropagation();
               handleDeleteRisk(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-danger"
             title="Delete Risk"
           >
             <Trash2 className="w-3.5 h-3.5" />

@@ -21,6 +21,7 @@ import {
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
 import { PolicyDraftingModal } from '../components/ai/PolicyDraftingModal';
 import { NewPolicyModal } from '../components/governance/NewPolicyModal';
@@ -423,7 +424,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const auditColumns: Column<Audit>[] = [
     { header: 'Audit Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.audit_code}</span>, sortable: true },
     { header: 'Audit Name', accessor: (r) => <div><p>{r.name}</p><p className="text-xs text-grc-400">{r.findings_count?.total || 0} finding{r.findings_count?.total === 1 ? '' : 's'}</p></div>, sortable: true },
-    { header: 'Type', accessor: (r) => <StatusBadge status={r.audit_type} size="sm" />, sortable: true },
+    { header: 'Type', accessor: (r) => <TagBadge value={r.audit_type} size="sm" />, sortable: true },
     { header: 'Auditor', accessor: 'auditor', sortable: true },
     { header: 'Audit Owner', accessor: 'audit_owner', sortable: true },
     { header: 'Target Completion', accessor: (r) => r.target_completion_date ? new Date(r.target_completion_date).toLocaleDateString() : 'Not specified', sortable: true },
@@ -448,7 +449,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               e.stopPropagation();
               handleOpenEditAudit(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-warning"
             title="Edit Audit"
           >
             <Edit className="w-3.5 h-3.5" />
@@ -458,7 +459,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               e.stopPropagation();
               handleDeleteAudit(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-danger"
             title="Delete Audit"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -539,7 +540,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       ), 
       sortable: true 
     },
-    { header: 'Document Type', accessor: (r) => <StatusBadge status={r.policy_type} size="sm" />, sortable: true },
+    { header: 'Document Type', accessor: (r) => <TagBadge value={r.policy_type} size="sm" />, sortable: true },
     { header: 'Owner', accessor: (r) => r.author_name || r.owner_name || 'GRC Lead', sortable: true },
     { header: 'Reviewer', accessor: (r) => r.reviewer_name || 'Sarah Jenkins', sortable: true },
     { header: 'Approver', accessor: (r) => r.approver_name || 'Alex Chen', sortable: true },
@@ -816,14 +817,14 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-end gap-2">
             {canManageAudits && (
-              <button onClick={() => setIsAuditExcelImportOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-500/40 bg-brand-600/20 px-3 py-2 text-xs font-semibold text-brand-200 hover:bg-brand-600/30">
+              <button onClick={() => setIsAuditExcelImportOpen(true)} className="ui-button ui-button-primary">
                 <Upload className="h-3.5 w-3.5" /> Import Excel
               </button>
             )}
-            <button onClick={() => handleAuditExcelDownload('export')} className="inline-flex items-center gap-1.5 rounded-xl border border-grc-700 bg-grc-800 px-3 py-2 text-xs font-semibold text-grc-200 hover:bg-grc-700">
+            <button onClick={() => handleAuditExcelDownload('export')} className="ui-button ui-button-secondary">
               <Download className="h-3.5 w-3.5" /> Export Excel
             </button>
-            <button onClick={() => handleAuditExcelDownload('template')} className="inline-flex items-center gap-1.5 rounded-xl border border-grc-700 bg-grc-800 px-3 py-2 text-xs font-semibold text-grc-200 hover:bg-grc-700">
+            <button onClick={() => handleAuditExcelDownload('template')} className="ui-button ui-button-secondary">
               <Download className="h-3.5 w-3.5" /> Download Import Template
             </button>
           </div>

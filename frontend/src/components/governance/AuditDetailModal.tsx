@@ -7,6 +7,7 @@ import {
 } from '../../types';
 import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
+import { TagBadge } from '../common/TagBadge';
 import { api, getAuthHeaders } from '../../services/api';
 import { 
   AlertCircle, 
@@ -252,7 +253,7 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1 font-medium">Audit Type</span>
-                <StatusBadge status={audit.audit_type} size="sm" />
+                <TagBadge value={audit.audit_type} size="sm" />
               </div>
               <div className="p-3.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1 font-medium">Audit Status</span>

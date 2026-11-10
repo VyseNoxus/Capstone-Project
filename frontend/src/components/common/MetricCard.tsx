@@ -55,7 +55,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       aria-pressed={onClick ? active : undefined}
-      className={`metric-card metric-${variant} p-5 rounded-xl border backdrop-blur-sm transition-all duration-200 shadow-sm ${variantStyles[variant]} ${active ? 'ring-2 ring-brand-400 border-brand-400/80' : ''} ${onClick ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+      className={`metric-card metric-${variant} ${active ? 'metric-active' : ''} p-5 rounded-xl border backdrop-blur-sm transition-all duration-200 shadow-sm ${variantStyles[variant]} ${active ? 'ring-2 ring-brand-400 border-brand-400/80' : ''} ${onClick ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
     >
       <div className="flex items-start justify-between">
         <div>

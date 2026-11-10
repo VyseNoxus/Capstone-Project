@@ -203,7 +203,7 @@ export const AuditExcelImportModal: React.FC<AuditExcelImportModalProps> = ({ is
                 </section>
               );
             })}
-            <div className="flex justify-end gap-2"><button type="button" onClick={reset} className="rounded-xl bg-grc-800 px-4 py-2 text-grc-300">Start over</button><button type="button" disabled={isLoading} onClick={confirmImport} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{isLoading && <Loader2 className="h-4 w-4 animate-spin" />} Confirm Import</button></div>
+            <div className="flex justify-end gap-2"><button type="button" onClick={reset} className="ui-button ui-button-secondary">Start over</button><button type="button" disabled={isLoading} onClick={confirmImport} className="ui-button ui-button-primary">{isLoading && <Loader2 className="h-4 w-4 animate-spin" />} Confirm Import</button></div>
           </>
         )}
 
@@ -211,7 +211,7 @@ export const AuditExcelImportModal: React.FC<AuditExcelImportModalProps> = ({ is
           <div className="theme-feedback-success space-y-4 rounded-xl p-5">
             <div className="flex items-center gap-2 font-semibold text-emerald-300"><CheckCircle2 className="h-5 w-5" /> Import complete</div>
             {summary.groups.map((group) => <p key={group.key} className="text-grc-300">{group.action}: {group.imported} finding{group.imported === 1 ? '' : 's'} imported, {group.skipped} skipped.</p>)}
-            <div className="flex justify-end"><button type="button" onClick={close} className="rounded-xl bg-brand-600 px-4 py-2 font-semibold text-white">Close</button></div>
+            <div className="flex justify-end"><button type="button" onClick={close} className="ui-button ui-button-primary">Close</button></div>
           </div>
         )}
       </div>

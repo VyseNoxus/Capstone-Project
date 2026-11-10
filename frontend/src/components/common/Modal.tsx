@@ -53,7 +53,7 @@ export const Modal: React.FC<ModalProps> = ({
 
       {/* Modal Card */}
       <div
-        className={`relative w-full ${maxWidthClasses[maxWidth]} theme-bg-card border theme-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] z-10 animate-in zoom-in-95 duration-150`}
+        className={`modal-surface relative w-full ${maxWidthClasses[maxWidth]} theme-bg-card border theme-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] z-10 animate-in zoom-in-95 duration-150`}
       >
         {/* Header */}
         <div className="px-6 py-4 border-b theme-border flex items-center justify-between theme-bg-secondary">
@@ -63,7 +63,9 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg theme-text-secondary hover:theme-text-primary hover:theme-bg-hover transition-colors"
+            aria-label="Close dialog"
+            title="Close dialog"
+            className="ui-button ui-button-icon ui-button-ghost"
           >
             <X className="w-5 h-5" />
           </button>

@@ -24,6 +24,7 @@ import {
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
 import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
 import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
@@ -412,7 +413,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
               e.stopPropagation();
               handleOpenEditFramework(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-warning"
             title="Edit Framework"
           >
             <Edit className="w-3.5 h-3.5" />
@@ -422,7 +423,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
               e.stopPropagation();
               handleDeleteFramework(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-danger"
             title="Delete Framework"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -850,7 +851,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-bold text-purple-400">{docLink.document_number}</span>
-                            <StatusBadge status={docLink.document_type} size="sm" />
+                            <TagBadge value={docLink.document_type} size="sm" />
                             <h5 className="font-bold text-white">{docLink.document_title}</h5>
                           </div>
                           <p className="text-grc-300">{docLink.relevant_section || 'Full Document Mapping'}</p>

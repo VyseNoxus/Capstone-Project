@@ -25,6 +25,7 @@ import { MetricCard } from '../components/common/MetricCard';
 import { GrcCalendar } from '../components/calendar/GrcCalendar';
 import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
 import { DiffViewer } from '../components/common/DiffViewer';
 import { api } from '../services/api';
@@ -229,7 +230,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
     },
     {
       header: 'Module',
-      accessor: (row) => <StatusBadge status={row.module} size="sm" />,
+      accessor: (row) => <TagBadge value={row.module} size="sm" />,
       sortable: true
     },
     {
@@ -452,7 +453,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <StatusBadge status={event.module} size="sm" />
+                          <TagBadge value={event.module} size="sm" />
                           <span className="text-xs px-2 py-0.5 rounded-md bg-grc-800 border border-grc-700 font-mono text-grc-300 uppercase">
                             {event.category || 'Milestone'}
                           </span>

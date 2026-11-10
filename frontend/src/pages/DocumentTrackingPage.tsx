@@ -20,6 +20,7 @@ import {
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
+import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
 import { FilePreviewModal } from '../components/common/FilePreviewModal';
 import { api } from '../services/api';
@@ -544,7 +545,7 @@ export const DocumentTrackingPage: React.FC = () => {
       sortable: true
     },
     { header: 'Document Title', accessor: 'title', sortable: true },
-    { header: 'Type', accessor: (r) => <StatusBadge status={r.document_type} size="sm" />, sortable: true },
+    { header: 'Type', accessor: (r) => <TagBadge value={r.document_type} size="sm" />, sortable: true },
     { header: 'Department', accessor: 'department', sortable: true },
     { header: 'Owner', accessor: 'owner_name', sortable: true },
     { header: 'Version', accessor: (r) => <span className="font-mono text-xs text-grc-400">v{r.version}</span> },
@@ -572,7 +573,7 @@ export const DocumentTrackingPage: React.FC = () => {
               e.stopPropagation();
               viewDocument(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs flex items-center gap-1 border border-grc-700"
+            className="ui-button ui-button-icon ui-button-secondary"
             title={r.repository_web_url ? 'Open repository document' : 'Preview document'}
           >
             <Eye className="w-3.5 h-3.5" />
@@ -582,7 +583,7 @@ export const DocumentTrackingPage: React.FC = () => {
               e.stopPropagation();
               handleOpenEditDoc(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs flex items-center gap-1 border border-grc-700"
+            className="ui-button ui-button-icon ui-button-warning"
             title="Edit Document"
           >
             <Edit className="w-3.5 h-3.5" />
@@ -592,7 +593,7 @@ export const DocumentTrackingPage: React.FC = () => {
               e.stopPropagation();
               handleDeleteDocument(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs flex items-center gap-1 border border-grc-700"
+            className="ui-button ui-button-icon ui-button-danger"
             title="Delete Document"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -602,7 +603,7 @@ export const DocumentTrackingPage: React.FC = () => {
               e.stopPropagation();
               handleOpenDocDetail(r);
             }}
-            className="p-1.5 rounded bg-grc-800 hover:bg-grc-700 text-grc-300 text-xs border border-grc-700"
+            className="ui-button ui-button-icon ui-button-secondary"
             title="View Details & Relationships"
           >
             <ChevronRight className="w-3.5 h-3.5" />
@@ -797,7 +798,7 @@ export const DocumentTrackingPage: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1">Document Type</span>
-                <StatusBadge status={selectedDoc.document_type} size="sm" />
+                <TagBadge value={selectedDoc.document_type} size="sm" />
               </div>
               <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1">Lifecycle Status</span>

@@ -157,7 +157,7 @@ export function DataTable<T extends { id?: string | number }>({
                   }}
                   tabIndex={onRowClick ? 0 : undefined}
                   role={onRowClick ? 'button' : undefined}
-                  className={`group transition-colors ${
+                  className={`data-table-row group transition-colors ${
                     onRowClick ? 'cursor-pointer hover:bg-grc-800/60 focus:outline-none focus:bg-grc-800/60' : 'hover:bg-grc-800/30'
                   }`}
                 >
@@ -187,7 +187,9 @@ export function DataTable<T extends { id?: string | number }>({
           <button
             onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
             disabled={currentPage === 1}
-            className="p-1.5 rounded-lg border border-grc-700 hover:bg-grc-800 text-grc-300 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            aria-label="Previous page"
+            title="Previous page"
+            className="ui-button ui-button-icon ui-button-secondary"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -197,7 +199,9 @@ export function DataTable<T extends { id?: string | number }>({
           <button
             onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
             disabled={currentPage === totalPages}
-            className="p-1.5 rounded-lg border border-grc-700 hover:bg-grc-800 text-grc-300 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            aria-label="Next page"
+            title="Next page"
+            className="ui-button ui-button-icon ui-button-secondary"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
