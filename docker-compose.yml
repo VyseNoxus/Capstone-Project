@@ -1,76 +1,160 @@
 services:
+
+  # ==========================================================================
   # PostgreSQL Database
+  # ==========================================================================
   database:
     image: postgres:16-alpine
     container_name: grc_postgres_vsc
     restart: unless-stopped
+
     environment:
       POSTGRES_DB: ${DB_NAME:-grc_platform}
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
     ports:
       - "${DB_PORT:-5433}:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/migrations:/docker-entrypoint-initdb.d
+
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-grc_platform}" ]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-grc_platform}"
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  # REST API Backend
+
+  # ==========================================================================
+  # Node / Express REST API Backend
+  # ==========================================================================
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
+
     container_name: grc_backend_vsc
     restart: unless-stopped
+
     depends_on:
       database:
         condition: service_healthy
+
     environment:
-      NODE_ENV: production
+
+      # ----------------------------------------------------------------------
+      # Server
+      # ----------------------------------------------------------------------
+      NODE_ENV: ${NODE_ENV:-development}
       PORT: 5000
+
+      # ----------------------------------------------------------------------
+      # PostgreSQL
+      #
+      # IMPORTANT:
+      # Containers communicate using Docker service names.
+      # Therefore DB_HOST must be "database", not localhost.
+      # ----------------------------------------------------------------------
       DB_HOST: database
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-grc_platform}
       DB_USER: ${DB_USER:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+      # ----------------------------------------------------------------------
+      # Authentication
+      # ----------------------------------------------------------------------
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+
+      # ----------------------------------------------------------------------
+      # CORS
+      # ----------------------------------------------------------------------
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+
+      # ----------------------------------------------------------------------
+      # Development / Demo
+      # ----------------------------------------------------------------------
       DEMO_MODE: ${DEMO_MODE:-false}
+      DEFAULT_SEED_PASSWORD: ${DEFAULT_SEED_PASSWORD:-}
+
+      # ----------------------------------------------------------------------
+      # Database Startup Behaviour
+      # ----------------------------------------------------------------------
       AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
       AUTO_SEED: ${AUTO_SEED:-false}
-      DEFAULT_SEED_PASSWORD: ${DEFAULT_SEED_PASSWORD:-}
+
+      # ----------------------------------------------------------------------
+      # Optional AI
+      # ----------------------------------------------------------------------
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o}
+
     ports:
       - "5000:5000"
+
     volumes:
       - uploads_data:/app/uploads
+
     healthcheck:
-      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/health" ]
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://127.0.0.1:5000/health"
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # React Frontend (Nginx Production Container)
+
+  # ==========================================================================
+  # React Frontend - Nginx Container
+  # ==========================================================================
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+
+      # Vite environment variables must be available at BUILD TIME.
       args:
-        VITE_MS_CLIENT_ID: ${VITE_MS_CLIENT_ID:-179c8bab-3a3f-423c-aaf6-884f4163b5ec}
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:5000}
+
+        VITE_APP_ENV: ${VITE_APP_ENV:-DEVELOPMENT}
+
+        VITE_DEMO_MODE: ${VITE_DEMO_MODE:-false}
+
+        VITE_MS_CLIENT_ID: ${VITE_MS_CLIENT_ID:-}
+
         VITE_MS_REDIRECT_URI: ${VITE_MS_REDIRECT_URI:-http://localhost:3000/auth-redirect.html}
+
     container_name: grc_frontend_vsc
     restart: unless-stopped
+
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+
     ports:
       - "3000:80"
 
+
+# ============================================================================
+# Persistent Docker Volumes
+# ============================================================================
+
 volumes:
+
   postgres_data:
     driver: local
+
   uploads_data:
     driver: local
