@@ -134,7 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <h1 className="font-bold text-lg text-white tracking-tight flex items-center gap-1.5">
-              Antigravity <span className="text-xs px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-400 font-mono border border-brand-500/30">GRC</span>
+              GRC Platform <span className="text-xs px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-400 font-mono border border-brand-500/30">GRC</span>
             </h1>
             <p className="text-xs text-grc-400">Enterprise Cybersecurity Platform</p>
           </div>
