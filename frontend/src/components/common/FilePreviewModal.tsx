@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DOMPurify from 'dompurify';
 import { Modal } from './Modal';
-import { FileText, Download, AlertTriangle, Loader, FileImage, Eye, EyeOff } from 'lucide-react';
+import { FileText, Download, AlertTriangle, Loader } from 'lucide-react';
 import { downloadAuthenticatedFile } from '../../services/api';
 
 interface FilePreviewModalProps {

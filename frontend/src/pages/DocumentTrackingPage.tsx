@@ -1,15 +1,13 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { 
-  FileText, 
-  Plus, 
-  Upload, 
-  Clock, 
-  AlertCircle, 
-  CheckCircle2, 
-  Download, 
-  Eye, 
-  ChevronRight, 
-  Edit, 
+import {
+  FileText,
+  Upload,
+  Clock,
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  ChevronRight,
+  Edit,
   Trash2,
   ExternalLink,
   ShieldCheck,
@@ -24,7 +22,7 @@ import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
 import { FilePreviewModal } from '../components/common/FilePreviewModal';
 import { api } from '../services/api';
-import { GrcDocument, DocumentType, DocumentStatus } from '../types';
+import { GrcDocument, DocumentType } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { isMicrosoftAuthConfigured, microsoftAuthInstance } from '../services/microsoftAuth';
 import { MicrosoftGraphDocumentProvider, RepositoryConflictError } from '../services/repository/MicrosoftGraphDocumentProvider';
@@ -77,7 +75,6 @@ export const DocumentTrackingPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [editFormError, setEditFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [lifecycleNotice, setLifecycleNotice] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     title: '',
@@ -285,7 +282,6 @@ export const DocumentTrackingPage: React.FC = () => {
           // The file is registered even when deterministic extraction cannot read it.
         }
       }
-      const metadataDetected = Boolean(analysis?.effectiveDate && analysis?.reviewCycleValue && analysis?.reviewCycleUnit && analysis?.nextReviewDate && documentType !== 'unclassified');
       const formData = new FormData();
       formData.append('title', item.name.replace(/\.[^.]+$/, ''));
       formData.append('document_type', documentType);
@@ -915,11 +911,6 @@ export const DocumentTrackingPage: React.FC = () => {
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{formError}</span>
-            </div>
-          )}
-          {lifecycleNotice && (
-            <div className="p-3 rounded-xl bg-brand-600/10 border border-brand-500/30 text-brand-100 text-xs">
-              {lifecycleNotice}
             </div>
           )}
 

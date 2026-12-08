@@ -30,7 +30,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'sm', c
   };
 
   return (
-    <span className={`semantic-badge badge-${variants[normalized] || 'neutral'} inline-flex items-center rounded-full border font-semibold ${sizeClasses[size]} ${className}`}>
+    <span className={`semantic-badge badge-${variants[normalized] || 'neutral'} inline-flex items-center whitespace-nowrap rounded-full border font-semibold ${sizeClasses[size]} ${className}`}>
       {formatLabel(status)}
     </span>
   );

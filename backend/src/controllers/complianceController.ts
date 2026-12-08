@@ -70,8 +70,7 @@ export class ComplianceController {
       const framework = await ComplianceService.createFramework(
         { name, version, description, category, authority_body, status },
         clauses,
-        req.user,
-        req.ip
+        req.user
       );
       res.status(201).json(framework);
     } catch (err) {
@@ -93,7 +92,7 @@ export class ComplianceController {
   static async updateAssessment(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params; // requirement_id
-      const assessment = await ComplianceService.updateAssessment(id, req.body, req.user, req.ip);
+      const assessment = await ComplianceService.updateAssessment(id, req.body, req.user);
       res.json(assessment);
     } catch (err) {
       next(err);
@@ -109,7 +108,7 @@ export class ComplianceController {
         res.status(400).json({ error: 'Validation Error', message: 'document_id is required' });
         return;
       }
-      const link = await ComplianceService.linkDocument(id, document_id, relevant_section, relationship_type, req.user, req.ip);
+      const link = await ComplianceService.linkDocument(id, document_id, relevant_section, relationship_type, req.user);
       res.status(201).json(link);
     } catch (err) {
       next(err);
@@ -119,7 +118,7 @@ export class ComplianceController {
   static async unlinkDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id, docId } = req.params;
-      await ComplianceService.unlinkDocument(id, docId, req.user, req.ip);
+      await ComplianceService.unlinkDocument(id, docId, req.user);
       res.json({ message: 'Document unlinked successfully' });
     } catch (err) {
       next(err);
@@ -153,7 +152,7 @@ export class ComplianceController {
         evidenceData.file_size = file.size;
       }
 
-      const evidence = await ComplianceService.addEvidence(evidenceData, req.user, req.ip);
+      const evidence = await ComplianceService.addEvidence(evidenceData, req.user);
       res.status(201).json(evidence);
     } catch (err) {
       next(err);
@@ -163,7 +162,7 @@ export class ComplianceController {
   static async deleteEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params; // evidence_id
-      await ComplianceService.deleteEvidence(id, req.user, req.ip);
+      await ComplianceService.deleteEvidence(id, req.user);
       res.json({ message: 'Evidence deleted successfully' });
     } catch (err) {
       next(err);
@@ -179,7 +178,7 @@ export class ComplianceController {
         res.status(400).json({ error: 'Validation Error', message: 'gap_description, recommended_remediation, and due_date are required' });
         return;
       }
-      const gap = await ComplianceService.addGap({ ...data, requirement_id: id }, req.user, req.ip);
+      const gap = await ComplianceService.addGap({ ...data, requirement_id: id }, req.user);
       res.status(201).json(gap);
     } catch (err) {
       next(err);
@@ -189,7 +188,7 @@ export class ComplianceController {
   static async updateGap(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params; // gap_id
-      const gap = await ComplianceService.updateGap(id, req.body, req.user, req.ip);
+      const gap = await ComplianceService.updateGap(id, req.body, req.user);
       res.json(gap);
     } catch (err) {
       next(err);
@@ -225,8 +224,7 @@ export class ComplianceController {
       const framework = await ComplianceService.createFramework(
         { code, name, version: version || '1.0', description, status: 'in_assessment' },
         clauses,
-        req.user,
-        req.ip
+        req.user
       );
 
       res.status(201).json(framework);
@@ -238,7 +236,7 @@ export class ComplianceController {
   static async updateFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      const framework = await ComplianceService.updateFramework(id, req.body, req.user, req.ip);
+      const framework = await ComplianceService.updateFramework(id, req.body, req.user);
       res.json(framework);
     } catch (err) {
       next(err);
@@ -248,7 +246,7 @@ export class ComplianceController {
   static async deleteFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await ComplianceService.deleteFramework(id, req.user, req.ip);
+      await ComplianceService.deleteFramework(id, req.user);
       res.json({ message: 'Framework deleted successfully' });
     } catch (err) {
       next(err);
@@ -257,7 +255,7 @@ export class ComplianceController {
 
   static async verifyFramework(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(await ComplianceService.verifyFramework(req.params.id, req.user, req.ip));
+      res.json(await ComplianceService.verifyFramework(req.params.id, req.user));
     } catch (err) {
       next(err);
     }
@@ -265,7 +263,7 @@ export class ComplianceController {
 
   static async updateFrameworkLifecycle(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const framework = await ComplianceService.updateFrameworkLifecycle(req.params.id, req.body.lifecycle_status, req.body.supersedes_framework_id, req.user, req.ip);
+      const framework = await ComplianceService.updateFrameworkLifecycle(req.params.id, req.body.lifecycle_status, req.body.supersedes_framework_id, req.user);
       res.json(framework);
     } catch (err) {
       next(err);
@@ -275,7 +273,7 @@ export class ComplianceController {
   static async deleteGap(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await ComplianceService.deleteGap(id, req.user, req.ip);
+      await ComplianceService.deleteGap(id, req.user);
       res.json({ message: 'Gap record deleted successfully' });
     } catch (err) {
       next(err);

@@ -520,7 +520,7 @@ INSERT INTO risk_deviations (
 ) VALUES
 (
     'fd111111-1111-1111-1111-111111111111',
-    'DEV-2026-001',
+    'EXC-2026-001',
     'Legacy Settlement Oracle DB 11g',
     'Financial Operations',
     '33333333-3333-3333-3333-333333333333',
@@ -540,7 +540,7 @@ INSERT INTO risk_deviations (
 ),
 (
     'fd222222-2222-2222-2222-222222222222',
-    'DEV-2026-002',
+    'EXC-2026-002',
     'Analytics Staging ElasticSearch Cluster',
     'Data Analytics',
     '33333333-3333-3333-3333-333333333333',

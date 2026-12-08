@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from '../common/Modal';
-import { Sparkles, FileText, Check, AlertCircle, RefreshCw, Layers } from 'lucide-react';
+import { Sparkles, Check, AlertCircle, RefreshCw, Layers } from 'lucide-react';
 import { api } from '../../services/api';
 
 interface FrameworkExtractionModalProps {

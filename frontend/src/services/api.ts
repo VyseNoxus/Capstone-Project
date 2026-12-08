@@ -202,8 +202,6 @@ export const api = {
   deleteDocumentGovernanceMapping: (mappingId: string) => request<void>(`/governance/document-governance/mappings/${mappingId}`, { method: 'DELETE' }),
 
   getPolicyDrafts: () => request<{ drafts: any[]; policies: any[] }>('/governance/policy-drafts'),
-  getPolicies: () => request<{ drafts: any[]; policies: any[] }>('/governance/policy-drafts'),
-  getPolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`),
   getPolicy: (id: string) => request<any>(`/governance/policy-drafts/${id}`),
   createPolicyDraft: (data: any) => {
     const isForm = data instanceof FormData;
@@ -219,10 +217,8 @@ export const api = {
       body: isForm ? data : JSON.stringify(data)
     });
   },
-  updatePolicyDraft: (id: string, data: any) => request<any>(`/governance/policy-drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   updatePolicy: (id: string, data: any) => request<any>(`/governance/policy-drafts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deletePolicyDraft: (id: string) => request<any>(`/governance/policy-drafts/${id}`, { method: 'DELETE' }),
-  deletePolicy: (id: string) => request<any>(`/governance/policy-drafts/${id}`, { method: 'DELETE' }),
   submitPolicyForReview: (id: string) => request<any>(`/governance/policy-drafts/${id}/submit`, { method: 'POST' }),
   requestPolicyChanges: (id: string, comments: string) => request<any>(`/governance/policy-drafts/${id}/request-changes`, {
     method: 'POST',
@@ -300,6 +296,22 @@ export const api = {
     body: JSON.stringify({ factor_calculation_method })
   }),
 
+  // Risk Assessments (assessment exercises)
+  getRiskAssessmentExercises: (params?: { status?: string; search?: string }) =>
+    request<{ assessments: any[] }>(`/risk/assessment-exercises${buildQueryString(params)}`),
+  getRiskAssessmentExercise: (id: string) => request<any>(`/risk/assessment-exercises/${id}`),
+  createRiskAssessmentExercise: (data: any) => request<any>('/risk/assessment-exercises', { method: 'POST', body: JSON.stringify(data) }),
+  updateRiskAssessmentExercise: (id: string, data: any) => request<any>(`/risk/assessment-exercises/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteRiskAssessmentExercise: (id: string) => request<any>(`/risk/assessment-exercises/${id}`, { method: 'DELETE' }),
+
+  // Risk Items
+  getRiskItems: (params?: { status?: string; assessment_id?: string; severity?: string; search?: string }) =>
+    request<{ items: any[] }>(`/risk/items${buildQueryString(params)}`),
+  createRiskItem: (data: any) => request<any>('/risk/items', { method: 'POST', body: JSON.stringify(data) }),
+  updateRiskItem: (id: string, data: any) => request<any>(`/risk/items/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteRiskItem: (id: string) => request<any>(`/risk/items/${id}`, { method: 'DELETE' }),
+
+  // Risk Exceptions (API path keeps the original 'deviations' name)
   getDeviations: (params?: { search?: string; status?: string; business_unit?: string }) => {
     return request<{ deviations: any[] }>(`/risk/deviations${buildQueryString(params)}`);
   },

@@ -18,14 +18,14 @@ export class DocumentController {
     try {
       const { drive_id, root_item_id } = req.body;
       if (!drive_id || !root_item_id) { res.status(400).json({ error: 'Validation Error', message: 'drive_id and root_item_id are required' }); return; }
-      await DocumentService.establishRepositoryBaseline(drive_id, root_item_id, req.user, req.ip);
+      await DocumentService.establishRepositoryBaseline(drive_id, root_item_id, req.user);
       res.status(204).send();
     } catch (error) { next(error); }
   }
 
   static async reconcileRepositoryDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(await DocumentService.reconcileRepositoryDocument(req.body, req.user, req.ip));
+      res.json(await DocumentService.reconcileRepositoryDocument(req.body, req.user));
     } catch (error) { next(error); }
   }
 
@@ -33,7 +33,7 @@ export class DocumentController {
     try {
       const { drive_id, present_item_ids } = req.body;
       if (!drive_id || !Array.isArray(present_item_ids)) { res.status(400).json({ error: 'Validation Error', message: 'drive_id and present_item_ids are required' }); return; }
-      res.json(await DocumentService.markMissingRepositoryDocuments(drive_id, present_item_ids, req.user, req.ip));
+      res.json(await DocumentService.markMissingRepositoryDocuments(drive_id, present_item_ids, req.user));
     } catch (error) { next(error); }
   }
 
@@ -160,7 +160,7 @@ export class DocumentController {
         docData.file_mime_type = file.mimetype;
       }
 
-      const doc = await DocumentService.createDocument(docData, req.user, req.ip);
+      const doc = await DocumentService.createDocument(docData, req.user);
       res.status(201).json(doc);
     } catch (err) {
       next(err);
@@ -183,7 +183,7 @@ export class DocumentController {
         updates.file_mime_type = file.mimetype;
       }
 
-      const doc = await DocumentService.updateDocument(id, updates, req.user, req.ip);
+      const doc = await DocumentService.updateDocument(id, updates, req.user);
       res.json(doc);
     } catch (err) {
       next(err);
@@ -193,7 +193,7 @@ export class DocumentController {
   static async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await DocumentService.deleteDocument(id, req.user, req.ip);
+      await DocumentService.deleteDocument(id, req.user);
       res.json({ message: 'Document deleted successfully' });
     } catch (err) {
       next(err);

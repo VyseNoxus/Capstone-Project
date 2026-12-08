@@ -1,25 +1,19 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Calendar as CalendarIcon, 
-  Bell, 
-  History, 
-  ShieldCheck, 
-  AlertTriangle, 
-  ClipboardCheck, 
-  FileText,
+import {
+  Calendar as CalendarIcon,
+  Bell,
+  History,
+  ClipboardCheck,
   AlertCircle,
   Clock,
   ExternalLink,
   Search,
-  Filter,
   Eye,
   ChevronLeft,
   ChevronRight,
   Maximize2,
   CalendarDays,
-  User,
-  CheckCircle2,
-  ArrowRight
+  User
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { GrcCalendar } from '../components/calendar/GrcCalendar';
@@ -469,7 +463,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
 
             {/* Activities List */}
             <div className="space-y-3">
-              {upcomingActivities.length === 0 ? (
+              {isLoading ? (
+                <div className="p-12 text-center text-grc-400 text-xs border border-dashed border-grc-700 rounded-2xl">
+                  Loading GRC activities...
+                </div>
+              ) : upcomingActivities.length === 0 ? (
                 <div className="p-12 text-center text-grc-400 text-xs border border-dashed border-grc-700 rounded-2xl">
                   No upcoming activities match your current filter.
                 </div>
@@ -810,8 +808,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
                 <span className="font-semibold text-white">{selectedAuditLog.user_name} ({selectedAuditLog.user_role})</span>
               </div>
               <div className="p-3 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="text-grc-400 block mb-1">IP Address</span>
-                <span className="font-mono text-grc-300">{selectedAuditLog.ip_address || '127.0.0.1'}</span>
+                <span className="text-grc-400 block mb-1">Affected Record</span>
+                <span className="font-semibold text-white break-words">{selectedAuditLog.record_name || selectedAuditLog.record_id || '-'}</span>
               </div>
             </div>
 

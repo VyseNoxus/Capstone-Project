@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { toLocalDateKey, apiDateKey } from '../../utils/dateKey';
 import { CalendarEvent } from '../../types';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, ExternalLink, Filter, ShieldCheck, AlertTriangle, ClipboardCheck, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Filter, ShieldCheck, AlertTriangle, ClipboardCheck, FileText } from 'lucide-react';
 import { Modal } from '../common/Modal';
 
 interface GrcCalendarProps {

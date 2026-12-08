@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { RiskController } from '../controllers/riskController';
+import { RiskProgrammeController } from '../controllers/riskProgrammeController';
 import { authenticateJWT, requireRoles } from '../middleware/auth';
 
 const router = Router();
@@ -38,7 +39,20 @@ router.put('/registers/:id/assessment', authenticateJWT, requireRoles(['admin', 
 router.put('/registers/:id/treatment', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateTreatment);
 router.post('/registers/:id/remarks', authenticateJWT, RiskController.addRemark);
 
-// Deviations
+// Risk Assessments (assessment exercises conducted in the organisation)
+router.get('/assessment-exercises', authenticateJWT, RiskProgrammeController.listAssessments);
+router.get('/assessment-exercises/:id', authenticateJWT, RiskProgrammeController.getAssessment);
+router.post('/assessment-exercises', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskProgrammeController.createAssessment);
+router.put('/assessment-exercises/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskProgrammeController.updateAssessment);
+router.delete('/assessment-exercises/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskProgrammeController.deleteAssessment);
+
+// Risk Items (open/closed)
+router.get('/items', authenticateJWT, RiskProgrammeController.listItems);
+router.post('/items', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskProgrammeController.createItem);
+router.put('/items/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskProgrammeController.updateItem);
+router.delete('/items/:id', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskProgrammeController.deleteItem);
+
+// Risk Exceptions (API path keeps the original 'deviations' name)
 router.get('/deviations', authenticateJWT, RiskController.listDeviations);
 router.post('/deviations', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.createDeviation);
 router.put('/deviations/:id', authenticateJWT, requireRoles(['admin', 'grc_user', 'bu_user']), RiskController.updateDeviation);

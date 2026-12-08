@@ -8,7 +8,6 @@ import { Response } from 'express';
 // ============================================================================
 
 const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.doc', '.xlsx', '.xls', '.txt', '.md', '.csv', '.png', '.jpg', '.jpeg'];
-const ALLOWED_MIME_PREFIXES = ['application/', 'text/', 'image/'];
 
 // ---------------------------------------------------------------------------
 // MIME type detection

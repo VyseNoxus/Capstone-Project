@@ -1,18 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Bell, 
-  Sun, 
-  Moon, 
-  ShieldCheck, 
-  AlertCircle, 
-  Clock, 
-  X, 
+import {
+  Bell,
+  Sun,
+  Moon,
+  AlertCircle,
+  Clock,
+  X,
   ExternalLink,
-  CheckCircle2,
-  Database
+  CheckCircle2
 } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 
 interface HeaderProps {
@@ -23,7 +20,6 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) => {
   const { theme, toggleTheme } = useTheme();
-  const { user } = useAuth();
   
   const [notifications, setNotifications] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>({ total: 0, critical: 0, warning: 0, overdue_items: 0, due_soon_items: 0 });

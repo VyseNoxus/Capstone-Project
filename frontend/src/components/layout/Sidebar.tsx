@@ -1,29 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { 
-  Home, 
-  ShieldCheck, 
-  AlertTriangle, 
-  ClipboardCheck, 
-  FileText, 
-  LogOut, 
-  User as UserIcon,
-  Layers,
+import {
+  Home,
+  ShieldCheck,
+  AlertTriangle,
+  ClipboardCheck,
+  FileText,
+  LogOut,
   ChevronRight,
   ChevronDown,
   Sparkles
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { UserRole } from '../../types';
+import { UserRole, RiskView } from '../../types';
 import { api } from '../../services/api';
 
 interface SidebarProps {
   currentTab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
   governanceView: 'dashboard' | 'activities' | 'audits' | 'drafting';
-  riskView: 'dashboard' | 'register' | 'deviations' | 'scoring';
+  riskView: RiskView;
   complianceView: 'dashboard' | 'library' | 'controls' | 'evidence';
   onSelectTab: (tab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
   onSelectGovernanceView: (view: 'dashboard' | 'activities' | 'audits' | 'drafting') => void;
-  onSelectRiskView: (view: 'dashboard' | 'register' | 'deviations' | 'scoring') => void;
+  onSelectRiskView: (view: RiskView) => void;
   onSelectComplianceView: (view: 'dashboard' | 'library' | 'controls' | 'evidence') => void;
 }
 
@@ -39,18 +37,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { user, logout, switchRoleForDemo } = useAuth();
   const [expandedModule, setExpandedModule] = useState<'governance' | 'risk' | 'compliance' | null>(null);
-  const [counts, setCounts] = useState({ audits: 0, activities: 0, policies: 0, risks: 0, deviations: 0, frameworks: 0 });
+  const [counts, setCounts] = useState({ audits: 0, activities: 0, policies: 0, risks: 0, deviations: 0, riskAssessments: 0, riskItems: 0, frameworks: 0 });
 
   useEffect(() => {
     const loadCounts = async () => {
       try {
-        const [auditsRes, activitiesRes, policiesRes, risksRes, deviationsRes, frameworksRes] = await Promise.all([
+        const [auditsRes, activitiesRes, policiesRes, risksRes, deviationsRes, frameworksRes, riskAssessmentsRes, riskItemsRes] = await Promise.all([
           api.getAudits(),
           api.getActivities(),
           api.getPolicyDrafts(),
           api.getRisks(),
           api.getDeviations(),
-          api.getFrameworks()
+          api.getFrameworks(),
+          api.getRiskAssessmentExercises(),
+          api.getRiskItems({ status: 'open_all' })
         ]);
         setCounts({
           audits: auditsRes.audits?.length || 0,
@@ -58,6 +58,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           policies: policiesRes.drafts?.length || 0,
           risks: risksRes.risks?.length || 0,
           deviations: deviationsRes.deviations?.length || 0,
+          riskAssessments: riskAssessmentsRes.assessments?.length || 0,
+          riskItems: riskItemsRes.items?.length || 0,
           frameworks: frameworksRes.frameworks?.length || 0
         });
       } catch (error) {
@@ -92,12 +94,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: AlertTriangle,
       children: [
         { id: 'dashboard' as const, label: 'Dashboard' },
-        { id: 'register' as const, label: 'Risk Register', count: counts.risks },
-        { id: 'deviations' as const, label: 'Risk Deviations', count: counts.deviations },
+        { id: 'assessments' as const, label: 'Risk Assessments', count: counts.riskAssessments },
+        { id: 'register' as const, label: 'Enterprise Risk Register', count: counts.risks },
+        { id: 'items' as const, label: 'Risk Items', count: counts.riskItems },
+        { id: 'exceptions' as const, label: 'Risk Exceptions', count: counts.deviations },
         { id: 'scoring' as const, label: 'Scoring Matrix' }
       ],
       activeView: riskView,
-      onSelectView: (view: string) => onSelectRiskView(view as 'dashboard' | 'register' | 'deviations' | 'scoring')
+      onSelectView: (view: string) => onSelectRiskView(view as RiskView)
     },
     {
       id: 'compliance' as const,

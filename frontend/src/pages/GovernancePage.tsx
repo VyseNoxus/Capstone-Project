@@ -1,20 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, 
-  Plus, 
-  FileText, 
-  Calendar, 
-  CheckCircle2, 
-  AlertCircle, 
-  Clock, 
-  ChevronRight, 
+import {
+  ShieldCheck,
+  Plus,
+  FileText,
+  Calendar,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  ChevronRight,
   Sparkles,
-  ExternalLink,
   Edit,
   Trash2,
-  Layers,
-  ArrowRight,
-  Filter,
   Download,
   Upload
 } from 'lucide-react';
@@ -43,7 +39,7 @@ interface GovernancePageProps {
 const RELATED_MODULES: Array<{ value: GovernanceActivityLinkEntityType; label: string }> = [
   { value: 'audit', label: 'Audit Register' },
   { value: 'risk', label: 'Risk Register' },
-  { value: 'risk_deviation', label: 'Risk Deviations' },
+  { value: 'risk_deviation', label: 'Risk Exceptions' },
   { value: 'document', label: 'Document Governance' },
   { value: 'framework', label: 'Compliance Frameworks' },
   { value: 'framework_requirement', label: 'Framework Requirements' }
@@ -107,7 +103,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [audits, setAudits] = useState<Audit[]>([]);
   const [activities, setActivities] = useState<GovernanceActivity[]>([]);
-  const [policyDrafts, setPolicyDrafts] = useState<PolicyDraft[]>([]);
   const [selectedSeverity, setSelectedSeverity] = useState<'all' | 'critical' | 'high' | 'medium' | 'low'>('all');
   
   const [selectedAudit, setSelectedAudit] = useState<Audit | null>(null);
@@ -174,16 +169,14 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
 
   const loadData = async () => {
     try {
-      const [dashRes, auditsRes, actRes, draftsRes] = await Promise.all([
+      const [dashRes, auditsRes, actRes] = await Promise.all([
         api.getGovernanceDashboard(),
         api.getAudits(),
-        api.getActivities(),
-        api.getPolicyDrafts()
+        api.getActivities()
       ]);
       setDashboardData(dashRes);
       setAudits(auditsRes.audits || []);
       setActivities(actRes.activities || []);
-      setPolicyDrafts(draftsRes.drafts || []);
     } catch (err) {
       console.error('Failed to load governance data:', err);
     }
@@ -521,73 +514,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             }}
             className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
             title="Delete Activity"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )
-    }
-  ];
-
-  const policyDraftColumns: Column<PolicyDraft>[] = [
-    { 
-      header: 'Policy Title', 
-      accessor: (r) => (
-        <div className="flex flex-col">
-          <span className="font-bold text-white hover:text-brand-400 transition-colors cursor-pointer">{r.title}</span>
-          <span className="text-[10px] text-grc-400 font-mono">{r.document_number || 'POL-DRAFT'}</span>
-        </div>
-      ), 
-      sortable: true 
-    },
-    { header: 'Document Type', accessor: (r) => <TagBadge value={r.policy_type} size="sm" />, sortable: true },
-    { header: 'Owner', accessor: (r) => r.author_name || r.owner_name || 'GRC Lead', sortable: true },
-    { header: 'Reviewer', accessor: (r) => r.reviewer_name || 'Sarah Jenkins', sortable: true },
-    { header: 'Approver', accessor: (r) => r.approver_name || 'Alex Chen', sortable: true },
-    { 
-      header: 'Version', 
-      accessor: (r) => (
-        <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-grc-800 text-grc-300">
-          v{r.version}
-        </span>
-      ), 
-      sortable: true 
-    },
-    { header: 'Status', accessor: (r) => <StatusBadge status={r.status} size="sm" />, sortable: true },
-    { 
-      header: 'Last Updated', 
-      accessor: (r) => new Date(r.updated_at).toLocaleDateString(), 
-      sortable: true 
-    },
-    { 
-      header: 'Next Review Date', 
-      accessor: (r) => (
-        <span className="font-mono text-xs text-amber-400/90">
-          {r.next_review_date ? new Date(r.next_review_date).toLocaleDateString() : 'Annual'}
-        </span>
-      ), 
-      sortable: true 
-    },
-    {
-      header: 'Actions',
-      accessor: (r) => (
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button
-            onClick={() => {
-              setSelectedPolicyId(r.id);
-              setIsPolicyDetailOpen(true);
-            }}
-            className="px-2 py-1 rounded bg-brand-600/20 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-brand-500/30 transition-all"
-            title="Open Policy Detail View"
-          >
-            <ExternalLink className="w-3 h-3" /> Open
-          </button>
-          <button
-            onClick={() => {
-              handleDeletePolicyDraft(r);
-            }}
-            className="p-1 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700 transition-all"
-            title="Delete Policy Record"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>

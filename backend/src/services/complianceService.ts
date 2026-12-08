@@ -11,15 +11,13 @@ import {
   Evidence,
   ComplianceGap,
   ComplianceStatus,
-  FrameworkLifecycleStatus,
-  FrameworkSourceType
+  FrameworkLifecycleStatus
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
 import { selectFrameworkParser } from './frameworkParserService';
 import { extractPdfText } from './pdfExtractionService';
 
 export class ComplianceService {
-  private static readonly frameworkSourceTypes: FrameworkSourceType[] = ['builtin', 'organisation', 'imported'];
   private static readonly lifecycleStatuses: FrameworkLifecycleStatus[] = ['draft', 'active', 'superseded', 'archived'];
 
   // =========================================================================
@@ -353,7 +351,7 @@ export class ComplianceService {
     return result.rows;
   }
 
-  static async createFramework(data: Partial<Framework>, clauses?: Partial<FrameworkRequirement>[], user?: any, ip?: string): Promise<Framework> {
+  static async createFramework(data: Partial<Framework>, clauses?: Partial<FrameworkRequirement>[], user?: any): Promise<Framework> {
     return await withTransaction(async (client) => {
       if (!data.name?.trim()) {
         const err: any = new Error('Framework name is required');
@@ -477,8 +475,7 @@ export class ComplianceService {
         module: 'compliance',
         recordId: framework.id,
         recordName: `${framework.code} - ${framework.name}`,
-        newValue: framework,
-        ipAddress: ip
+        newValue: framework
       });
 
       return framework;
@@ -609,8 +606,7 @@ export class ComplianceService {
       business_unit?: string;
       comments?: string;
     },
-    user?: any,
-    ip?: string
+    user?: any
   ): Promise<ComplianceAssessment> {
     await this.assertAssessable(requirementId);
     return await withTransaction(async (client) => {
@@ -688,8 +684,7 @@ export class ComplianceService {
         recordId: requirementId,
         recordName: `Assessment on Requirement ${requirementId}`,
         previousValue: current,
-        newValue: updatedAssessment,
-        ipAddress: ip
+        newValue: updatedAssessment
       });
 
       return updatedAssessment;
@@ -702,8 +697,7 @@ export class ComplianceService {
     documentId: string,
     relevantSection?: string,
     relationshipType: string = 'mandates_control',
-    user?: any,
-    ip?: string
+    user?: any
   ): Promise<any> {
     const res = await query(`
       INSERT INTO requirement_document_links (requirement_id, document_id, relevant_section, relationship_type)
@@ -722,14 +716,13 @@ export class ComplianceService {
       module: 'compliance',
       recordId: requirementId,
       recordName: `Requirement ${requirementId} <-> Document ${documentId}`,
-      newValue: res.rows[0],
-      ipAddress: ip
+      newValue: res.rows[0]
     });
 
     return res.rows[0];
   }
 
-  static async unlinkDocument(requirementId: string, documentId: string, user?: any, ip?: string): Promise<void> {
+  static async unlinkDocument(requirementId: string, documentId: string, user?: any): Promise<void> {
     await query('DELETE FROM requirement_document_links WHERE requirement_id = $1 AND document_id = $2', [requirementId, documentId]);
 
     await logAuditTrail({
@@ -739,13 +732,12 @@ export class ComplianceService {
       action: 'UNLINK_DOCUMENT_FROM_REQUIREMENT',
       module: 'compliance',
       recordId: requirementId,
-      recordName: `Requirement ${requirementId} <-> Document ${documentId}`,
-      ipAddress: ip
+      recordName: `Requirement ${requirementId} <-> Document ${documentId}`
     });
   }
 
   // Operational Evidence
-  static async addEvidence(data: Partial<Evidence>, user?: any, ip?: string): Promise<Evidence> {
+  static async addEvidence(data: Partial<Evidence>, user?: any): Promise<Evidence> {
     await this.assertAssessable(data.requirement_id);
     const res = await query<Evidence>(`
       INSERT INTO evidence (requirement_id, name, description, owner_id, owner, evidence_date, file_path, file_name, file_size, external_link)
@@ -774,14 +766,13 @@ export class ComplianceService {
       module: 'compliance',
       recordId: created.id,
       recordName: created.name,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
 
     return created;
   }
 
-  static async deleteEvidence(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteEvidence(id: string, user?: any): Promise<void> {
     const currentRes = await query<Evidence>('SELECT * FROM evidence WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Evidence record not found');
@@ -800,13 +791,12 @@ export class ComplianceService {
       module: 'compliance',
       recordId: id,
       recordName: current.name,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 
   // Compliance Gaps
-  static async addGap(data: Partial<ComplianceGap>, user?: any, ip?: string): Promise<ComplianceGap> {
+  static async addGap(data: Partial<ComplianceGap>, user?: any): Promise<ComplianceGap> {
     await this.assertAssessable(data.requirement_id);
     const res = await query<ComplianceGap>(`
       INSERT INTO compliance_gaps (requirement_id, gap_description, severity, recommended_remediation, status, due_date, remediation_owner)
@@ -832,14 +822,13 @@ export class ComplianceService {
       module: 'compliance',
       recordId: created.id,
       recordName: created.gap_description.substring(0, 50),
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
 
     return created;
   }
 
-  static async updateGap(id: string, updates: Partial<ComplianceGap>, user?: any, ip?: string): Promise<ComplianceGap> {
+  static async updateGap(id: string, updates: Partial<ComplianceGap>, user?: any): Promise<ComplianceGap> {
     const currentRes = await query<ComplianceGap>('SELECT * FROM compliance_gaps WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Gap not found');
@@ -884,14 +873,13 @@ export class ComplianceService {
       recordId: id,
       recordName: updated.gap_description.substring(0, 50),
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async deleteGap(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteGap(id: string, user?: any): Promise<void> {
     const currentRes = await query<ComplianceGap>('SELECT * FROM compliance_gaps WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Gap record not found');
@@ -910,12 +898,11 @@ export class ComplianceService {
       module: 'compliance',
       recordId: id,
       recordName: current.gap_description.substring(0, 50),
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 
-  static async updateFramework(id: string, updates: Partial<Framework>, user?: any, ip?: string): Promise<Framework> {
+  static async updateFramework(id: string, updates: Partial<Framework>, user?: any): Promise<Framework> {
     const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Framework not found');
@@ -958,14 +945,13 @@ export class ComplianceService {
       recordId: id,
       recordName: updated.name,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async verifyFramework(id: string, user?: any, ip?: string): Promise<Framework> {
+  static async verifyFramework(id: string, user?: any): Promise<Framework> {
     const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Framework not found');
@@ -994,12 +980,12 @@ export class ComplianceService {
     await logAuditTrail({
       userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system',
       action: 'VERIFY_AND_PROMOTE_FRAMEWORK', module: 'compliance', recordId: id,
-      recordName: `${verified.code} - ${verified.name}`, previousValue: current, newValue: verified, ipAddress: ip
+      recordName: `${verified.code} - ${verified.name}`, previousValue: current, newValue: verified
     });
     return verified;
   }
 
-  static async updateFrameworkLifecycle(id: string, lifecycleStatus: FrameworkLifecycleStatus, supersedesFrameworkId?: string, user?: any, ip?: string): Promise<Framework> {
+  static async updateFrameworkLifecycle(id: string, lifecycleStatus: FrameworkLifecycleStatus, supersedesFrameworkId?: string, user?: any): Promise<Framework> {
     if (!this.lifecycleStatuses.includes(lifecycleStatus)) {
       const err: any = new Error('Invalid framework lifecycle status.');
       err.statusCode = 422;
@@ -1038,12 +1024,12 @@ export class ComplianceService {
     await logAuditTrail({
       userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system',
       action: `FRAMEWORK_${lifecycleStatus.toUpperCase()}`, module: 'compliance', recordId: id,
-      recordName: `${updated.code} - ${updated.name}`, previousValue: current, newValue: updated, ipAddress: ip
+      recordName: `${updated.code} - ${updated.name}`, previousValue: current, newValue: updated
     });
     return updated;
   }
 
-  static async deleteFramework(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteFramework(id: string, user?: any): Promise<void> {
     const currentRes = await query<Framework>('SELECT * FROM frameworks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Framework not found');
@@ -1085,8 +1071,7 @@ export class ComplianceService {
       recordId: id,
       recordName: current.name,
       previousValue: current,
-      newValue: null,
-      ipAddress: ip
+      newValue: null
     });
   }
 

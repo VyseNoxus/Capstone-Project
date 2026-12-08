@@ -2,34 +2,29 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
 import { FilePreviewModal } from '../common/FilePreviewModal';
 import { StatusBadge } from '../common/StatusBadge';
-import { 
-  FileText, 
-  CheckCircle2, 
-  Clock, 
-  User, 
-  Calendar, 
-  Download, 
-  Edit3, 
-  Save, 
-  Send, 
-  Check, 
-  X, 
-  Sparkles, 
-  RotateCcw, 
-  Layers, 
-  History, 
-  GitCommit, 
-  AlertTriangle, 
-  Plus, 
+import {
+  FileText,
+  CheckCircle2,
+  User,
+  Calendar,
+  Download,
+  Edit3,
+  Save,
+  Send,
+  Check,
+  X,
+  Sparkles,
+  RotateCcw,
+  Layers,
+  History,
+  GitCommit,
+  AlertTriangle,
+  Plus,
   Trash2,
-  GitCompare,
-  Wand2,
-  ExternalLink,
-  MessageSquare
+  Wand2
 } from 'lucide-react';
 import { api, downloadAuthenticatedFile } from '../../services/api';
-import { Policy, PolicyVersion, PolicyMapping, PolicyActivity } from '../../types';
-import { useAuth } from '../../contexts/AuthContext';
+import { Policy } from '../../types';
 
 interface PolicyDetailModalProps {
   policyId: string | null;
@@ -46,7 +41,6 @@ export const PolicyDetailModal: React.FC<PolicyDetailModalProps> = ({
   onPolicyUpdated,
   onDeletePolicy
 }) => {
-  const { user } = useAuth();
 
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [activeTab, setActiveTab] = useState<'content' | 'review' | 'mapping' | 'versions' | 'activity'>('content');

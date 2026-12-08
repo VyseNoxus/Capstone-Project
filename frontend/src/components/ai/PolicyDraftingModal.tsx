@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from '../common/Modal';
-import { Sparkles, Check, AlertCircle, RefreshCw, Send, Wand2, BookOpen, FileText } from 'lucide-react';
+import { Sparkles, AlertCircle, RefreshCw, Send, Wand2, BookOpen } from 'lucide-react';
 import { api } from '../../services/api';
 
 interface PolicyDraftingModalProps {
@@ -26,7 +26,6 @@ export const PolicyDraftingModal: React.FC<PolicyDraftingModalProps> = ({
   const [generatedContent, setGeneratedContent] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [activeAiTool, setActiveAiTool] = useState<string | null>(null);
-  const [aiInstruction, setAiInstruction] = useState('');
   const [aiSuggestions, setAiSuggestions] = useState<{ heading: string; suggestion: string }[]>([]);
 
   const handleGenerate = async () => {
@@ -50,15 +49,13 @@ export const PolicyDraftingModal: React.FC<PolicyDraftingModalProps> = ({
     }
   };
 
-  const handleRewrite = async (mode: 'clearer' | 'formal' | 'custom') => {
+  const handleRewrite = async (mode: 'clearer' | 'formal') => {
     if (!generatedContent) return;
     try {
       setActiveAiTool('rewrite');
       const instruction = mode === 'clearer' 
         ? 'Suggest clearer policy wording, simplify complex sentences, and remove passive voice.'
-        : mode === 'formal'
-        ? 'Make text more authoritative, compliant, and legally structured.'
-        : aiInstruction;
+        : 'Make text more authoritative, compliant, and legally structured.';
 
       const res = await api.aiRewriteText(generatedContent, instruction);
       if (res.result) {

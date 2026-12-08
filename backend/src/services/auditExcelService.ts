@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import crypto from 'crypto';
 import { query, withTransaction } from '../db';
 import { logAuditTrail } from '../middleware/audit';
-import { AuditFinding, FindingSeverity, FindingStatus } from '../types';
+import { FindingSeverity, FindingStatus } from '../types';
 
 type ImportAction = 'create' | 'append' | 'skip';
 
@@ -192,11 +192,11 @@ export class AuditExcelService {
     return { token, groups };
   }
 
-  static async confirmImport(token: string, decisions: Array<{ key: string; action: ImportAction; auditId?: string; findingRows?: Array<{ rowNumber: number; import: boolean }> }>, user?: any, ip?: string): Promise<{ groups: Array<{ key: string; action: ImportAction; imported: number; skipped: number }> }> {
+  static async confirmImport(token: string, decisions: Array<{ key: string; action: ImportAction; auditId?: string; findingRows?: Array<{ rowNumber: number; import: boolean }> }>, user?: any): Promise<{ groups: Array<{ key: string; action: ImportAction; imported: number; skipped: number }> }> {
     cleanupStages();
     const stage = stagedImports.get(token);
     if (!stage) { const error: any = new Error('Import preview has expired or is invalid.'); error.statusCode = 404; throw error; }
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'AUDIT_IMPORT_STARTED', module: 'governance', recordName: 'Audit register Excel import', newValue: { groupCount: decisions.length }, ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'AUDIT_IMPORT_STARTED', module: 'governance', recordName: 'Audit register Excel import', newValue: { groupCount: decisions.length } });
     const results: Array<{ key: string; action: ImportAction; imported: number; skipped: number }> = [];
     for (const decision of decisions) {
       const group = stage.groups.find(candidate => candidate.key === decision.key);
@@ -234,11 +234,11 @@ export class AuditExcelService {
         }
         return { auditId: auditId! };
       });
-      await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: decision.action === 'create' ? 'AUDIT_IMPORT_CREATED_AUDIT' : 'AUDIT_IMPORT_APPENDED_AUDIT', module: 'governance', recordId: result.auditId, recordName: group.auditName, newValue: { importedFindings: selectedRows.length }, ipAddress: ip });
+      await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: decision.action === 'create' ? 'AUDIT_IMPORT_CREATED_AUDIT' : 'AUDIT_IMPORT_APPENDED_AUDIT', module: 'governance', recordId: result.auditId, recordName: group.auditName, newValue: { importedFindings: selectedRows.length } });
       results.push({ key: group.key, action: decision.action, imported: selectedRows.length, skipped });
     }
     stagedImports.delete(token);
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'AUDIT_IMPORT_COMPLETED', module: 'governance', recordName: 'Audit register Excel import', newValue: { groups: results }, ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'AUDIT_IMPORT_COMPLETED', module: 'governance', recordName: 'Audit register Excel import', newValue: { groups: results } });
     return { groups: results };
   }
 

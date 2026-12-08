@@ -408,6 +408,60 @@ export interface RiskComment {
   created_at: string;
 }
 
+export type RiskAssessmentExerciseStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
+
+/** An assessment exercise conducted in the organisation (Risk Assessments tab). */
+export interface RiskAssessmentExercise {
+  id: string;
+  assessment_code: string;
+  title: string;
+  assessment_type: 'periodic' | 'project' | 'third_party' | 'change' | 'regulatory' | 'ad_hoc';
+  scope?: string | null;
+  methodology?: string | null;
+  business_unit?: string | null;
+  lead_assessor: string;
+  start_date: string;
+  target_end_date?: string | null;
+  completed_date?: string | null;
+  status: RiskAssessmentExerciseStatus;
+  summary?: string | null;
+  item_count?: number;
+  open_item_count?: number;
+  linked_risk_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type RiskItemStatus = 'open' | 'in_progress' | 'closed';
+
+/** An open/closed risk item (Risk Items tab). */
+export interface RiskItem {
+  id: string;
+  item_code: string;
+  title: string;
+  description?: string | null;
+  assessment_id?: string | null;
+  assessment_code?: string | null;
+  assessment_title?: string | null;
+  risk_id?: string | null;
+  risk_code?: string | null;
+  risk_name?: string | null;
+  source: 'risk_assessment' | 'audit' | 'incident' | 'vulnerability' | 'third_party' | 'self_identified';
+  severity: RiskRating;
+  owner: string;
+  business_unit?: string | null;
+  action_plan?: string | null;
+  identified_date: string;
+  due_date?: string | null;
+  status: RiskItemStatus;
+  closed_date?: string | null;
+  closure_notes?: string | null;
+  is_overdue?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Risk Exception (stored in risk_deviations; the API and table keep the original name). */
 export interface RiskDeviation {
   id: string;
   deviation_code: string;
@@ -629,7 +683,7 @@ export interface CalendarEvent {
   end_date?: string;
   owner?: string;
   module: 'governance' | 'risk' | 'compliance' | 'documents';
-  category: string; // e.g. 'audit_start', 'audit_due', 'activity_due', 'risk_remediation', 'deviation_expiry', 'compliance_gap', 'document_review', 'finding_due'
+  category: string; // e.g. 'audit_start', 'audit_due', 'activity_due', 'risk_remediation', 'exception_expiry', 'risk_item_due', 'risk_assessment_due', 'compliance_gap', 'document_review', 'finding_due'
   status?: string;
   severity?: 'low' | 'medium' | 'high' | 'critical';
   record_id: string;

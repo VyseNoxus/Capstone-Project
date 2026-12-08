@@ -337,7 +337,7 @@ All demo accounts share the password: **`Password123!`**
 |---|---|---|---|---|
 | `admin` | `admin@grc.local` | Alex Chen | Chief Information Security Officer | Full system access, user management, all CRUD operations |
 | `grc_user` | `grc@grc.local` | Sarah Jenkins | Senior GRC Manager | Create/edit all registers, assessments, policy drafts, publish policies |
-| `bu_user` | `bu@grc.local` | David Kumar | Lead Cloud Solutions Architect | Submit deviations, add BU remarks, upload evidence, limited edits |
+| `bu_user` | `bu@grc.local` | David Kumar | Lead Cloud Solutions Architect | Submit risk exceptions and risk items, add BU remarks, upload evidence, limited edits |
 | `viewer` | `viewer@grc.local` | Rachel Wong | Lead IT Compliance Auditor | Read-only access across all modules; can view audit trail |
 
 ### RBAC Enforcement
@@ -364,7 +364,7 @@ The Login page and sidebar footer include a **1-click persona switcher** to inst
 The Home module is the executive overview and serves as the GRC command centre.
 
 #### GRC Calendar
-- Aggregates upcoming events from **all five modules**: audit kickoffs/deadlines, governance activities, risk remediation dates, deviation expiry dates, compliance gap due dates, and document review dates.
+- Aggregates upcoming events from **all five modules**: audit kickoffs/deadlines, governance activities, risk remediation dates, risk item and risk assessment due dates, risk exception expiry dates, compliance gap due dates, and document review dates.
 - Events are color-coded by module for quick visual scanning.
 - Clicking any event navigates directly to the relevant record.
 
@@ -381,12 +381,13 @@ A tamper-evident log of every write operation in the system:
 | Field | Description |
 |---|---|
 | Timestamp | Server-side UTC timestamp |
-| User | Acting user name and role |
-| IP Address | Client IP captured from request |
+| User | Acting user account (user ID, name and role) |
 | Action | `CREATE`, `UPDATE`, or `DELETE` |
 | Entity | Table and record affected |
 | Previous State | JSON snapshot before the change |
 | Updated State | JSON snapshot after the change |
+
+Entries are attributed to the user account, not the network address: client IP addresses are not recorded. When sign-in moves to Microsoft Entra ID, network, device and location details for each session come from the Entra sign-in logs, which can be matched to audit entries by account and time.
 
 ---
 
@@ -431,10 +432,17 @@ Draft  ->  Under Review  ->  Pending Approval  ->  Approved
 #### 5x5 Risk Heat Map
 - Interactive grid: **Likelihood (1-5)** on Y-axis x **Impact (1-5)** on X-axis
 - Each cell is color-coded (green to yellow to orange to red) by rating
-- Click any cell to filter the risk register to matching risks
+- Click any cell to filter the Enterprise Risk Register to matching risks
 - Shows risk count distributions and trend analysis
 
-#### Risk Register
+#### Risk Assessments
+Past and ongoing risk assessment exercises conducted in the organisation (e.g. an annual IT risk assessment or a project assessment):
+- Code (`RA-YYYY-NNN`), type, scope, methodology, business unit, lead assessor
+- Start, target end and completion dates; status Planned → In Progress → Under Review → Completed (or Cancelled)
+- Summary cards for ongoing, past-target-date and completed assessments
+- Detail view lists the risk items the assessment raised, with a **Raise Risk Item** action
+
+#### Enterprise Risk Register
 Each risk entry (identified by a **GAR number**) shows:
 - System name, owner, department
 - Three dedicated tabs:
@@ -454,11 +462,18 @@ Authorized users (`admin`, `grc_user`) can define and activate custom matrices:
 
 The active matrix drives all risk score calculations platform-wide.
 
-#### Risk Deviation Register
-Formal technical exemption tracking:
+#### Risk Items
+Open and closed risk items (issues, weaknesses, observations):
+- Code (`RI-YYYY-NNN`), severity, owner, business unit, source (risk assessment, audit, incident, vulnerability, third party, self-identified)
+- Optional links to the risk assessment that raised it and to an Enterprise Risk Register entry
+- Target closure date with overdue flagging; open items appear in the shared GRC calendar
+- Closing an item requires a closed date and closure notes; reopening clears the closure record
+
+#### Risk Exceptions
+Formal, time-bound exceptions to policy or control requirements (codes `EXC-YYYY-NNN`; stored in the `risk_deviations` table):
 - Business justification
 - Compensating controls description
-- Risk deviation period (start/expiry dates)
+- Exception period (start/expiry dates)
 - Approval status and approver
 
 ---
@@ -576,10 +591,19 @@ All endpoints are prefixed with `/api`. Every endpoint except `/health` and `/ap
 | `PUT` | `/api/risk/registers/:id/assessment` | grc_user | Update assessment tab |
 | `PUT` | `/api/risk/registers/:id/treatment` | bu_user | Update treatment tab |
 | `POST` | `/api/risk/registers/:id/remarks` | viewer | Add remark |
-| `GET` | `/api/risk/deviations` | viewer | List deviations |
-| `POST` | `/api/risk/deviations` | bu_user | Create deviation |
-| `PUT` | `/api/risk/deviations/:id` | bu_user | Update deviation |
-| `DELETE` | `/api/risk/deviations/:id` | bu_user | Delete deviation |
+| `GET` | `/api/risk/assessment-exercises` | viewer | List risk assessments |
+| `GET` | `/api/risk/assessment-exercises/:id` | viewer | Risk assessment with its risk items |
+| `POST` | `/api/risk/assessment-exercises` | grc_user | Create risk assessment |
+| `PUT` | `/api/risk/assessment-exercises/:id` | grc_user | Update risk assessment |
+| `DELETE` | `/api/risk/assessment-exercises/:id` | grc_user | Delete risk assessment (its items are kept, unlinked) |
+| `GET` | `/api/risk/items` | viewer | List risk items (`status=open_all` for open + in progress) |
+| `POST` | `/api/risk/items` | bu_user | Create risk item |
+| `PUT` | `/api/risk/items/:id` | bu_user | Update / close / reopen risk item |
+| `DELETE` | `/api/risk/items/:id` | grc_user | Delete risk item |
+| `GET` | `/api/risk/deviations` | viewer | List risk exceptions |
+| `POST` | `/api/risk/deviations` | bu_user | Create risk exception |
+| `PUT` | `/api/risk/deviations/:id` | bu_user | Update risk exception |
+| `DELETE` | `/api/risk/deviations/:id` | bu_user | Delete risk exception |
 
 ### Compliance
 
@@ -645,7 +669,9 @@ Migrations are executed automatically on server startup when `AUTO_MIGRATE=true`
 | `risk_assessments` | Inherent/current scores per risk |
 | `risk_treatments` | Treatment plans per risk |
 | `risk_remarks` | Discussion thread per risk |
-| `risk_deviations` | Formal exemption records |
+| `risk_deviations` | Risk exceptions (formal, time-bound exemption records) |
+| `risk_assessment_exercises` | Risk assessments conducted in the organisation |
+| `risk_items` | Open/closed risk items, linked to assessments and register risks |
 | `compliance_frameworks` | Framework metadata (CCoP, ISO 27001) |
 | `compliance_requirements` | Individual clauses/controls per framework |
 | `compliance_assessments` | Assessment status per requirement |
@@ -684,7 +710,7 @@ When seeded, the platform contains:
 - **Risk register** with 10+ risks across different GAR numbers, ratings, and treatment stages
 - **Governance activities** with scheduled recurrence
 - **Sample policy documents** in the document tracking register
-- **Risk deviations** with expiry dates spanning past and future periods
+- **Risk exceptions** with expiry dates spanning past and future periods
 
 ---
 

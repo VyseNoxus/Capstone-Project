@@ -1,30 +1,23 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  Audit, 
-  AuditFinding, 
-  FindingSeverity, 
-  FindingStatus 
+import {
+  Audit,
+  AuditFinding
 } from '../../types';
 import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
 import { TagBadge } from '../common/TagBadge';
 import { api, getAuthHeaders } from '../../services/api';
-import { 
-  AlertCircle, 
-  Plus, 
-  Edit, 
-  Trash2, 
-  Clock, 
-  FileText, 
-  Upload, 
-  History as HistoryIcon, 
-  CheckCircle2, 
-  Filter, 
-  Search, 
-  Download, 
-  ExternalLink,
+import {
+  AlertCircle,
+  Plus,
+  Edit,
+  Trash2,
+  FileText,
+  Upload,
+  History as HistoryIcon,
+  Search,
+  Download,
   ShieldCheck,
-  Calendar,
   User,
   Layers,
   Paperclip

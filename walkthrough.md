@@ -90,7 +90,7 @@ We have completed the full-stack UX, workflow, and architectural overhaul across
   - **Impact Sub-Factors**: Confidentiality (1-5), Integrity (1-5), Availability (1-5).
   - Continuous floating-point average for Likelihood and Impact.
   - Calculated fields (Likelihood, Impact, Inherent Score, Current Score) are strictly **read-only** in UI.
-- **Configurable Matrices & Methods** ([MatrixEditorModal.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/components/risk/MatrixEditorModal.tsx)):
+- **Configurable Matrices & Methods** ([ScoringMatrixConfiguration.tsx](frontend/src/components/risk/ScoringMatrixConfiguration.tsx)):
   - Calculation methods: **Equal Average** vs. **Weighted Average**.
   - Customizable factor weights, descriptions, categories, and active status.
 - **Integrated Scenario Creation** ([RiskPage.tsx](file:///c:/Users/Vyse/Capstone-Project/frontend/src/pages/RiskPage.tsx)):

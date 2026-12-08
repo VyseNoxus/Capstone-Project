@@ -30,7 +30,7 @@ export class ControlService {
     return `CTL-${result.rows[0].allocated.padStart(3, '0')}`;
   }
 
-  private static async log(user: any, ip: string | undefined, action: string, recordId: string, recordName: string, previousValue?: any, newValue?: any): Promise<void> {
+  private static async log(user: any, action: string, recordId: string, recordName: string, previousValue?: any, newValue?: any): Promise<void> {
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
@@ -40,8 +40,7 @@ export class ControlService {
       recordId,
       recordName,
       previousValue,
-      newValue,
-      ipAddress: ip
+      newValue
     });
   }
 
@@ -118,7 +117,7 @@ export class ControlService {
     return { ...control.rows[0], mappings: mappings.rows, evidence: evidence.rows, tests: tests.rows, risks: risks.rows, history: history.rows };
   }
 
-  static async createControl(data: any, user: any, ip?: string): Promise<any> {
+  static async createControl(data: any, user: any): Promise<any> {
     if (!data.control_name) throw Object.assign(new Error('Control name is required'), { statusCode: 400 });
     const code = data.control_code || await this.nextControlCode();
     const result = await query(`
@@ -128,11 +127,11 @@ export class ControlService {
     `, [code, data.control_name, data.description || null, data.control_objective || null, data.control_category || null,
       data.control_type || null, data.implementation_status || 'not_implemented', data.control_owner_id || null,
       data.business_owner_id || null, data.test_frequency || null, data.next_test_date || null, user?.userId || null]);
-    await this.log(user, ip, 'CREATE_CONTROL', result.rows[0].id, code, undefined, result.rows[0]);
+    await this.log(user, 'CREATE_CONTROL', result.rows[0].id, code, undefined, result.rows[0]);
     return result.rows[0];
   }
 
-  static async updateControl(id: string, data: any, user: any, ip?: string): Promise<any> {
+  static async updateControl(id: string, data: any, user: any): Promise<any> {
     const before = await query('SELECT * FROM controls WHERE id = $1', [id]);
     if (!before.rows[0]) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
     const allowed = ['control_name', 'description', 'control_objective', 'control_category', 'control_type', 'implementation_status', 'control_owner_id', 'business_owner_id', 'test_frequency', 'next_test_date', 'is_active'];
@@ -142,28 +141,28 @@ export class ControlService {
     const assignments = fields.map((field, index) => `${field} = $${index + 1}`);
     values.push(user?.userId || null, id);
     const result = await query(`UPDATE controls SET ${assignments.join(', ')}, updated_by = $${values.length - 1}, updated_at = CURRENT_TIMESTAMP WHERE id = $${values.length} RETURNING *`, values);
-    await this.log(user, ip, 'UPDATE_CONTROL', id, result.rows[0].control_code, before.rows[0], result.rows[0]);
+    await this.log(user, 'UPDATE_CONTROL', id, result.rows[0].control_code, before.rows[0], result.rows[0]);
     return result.rows[0];
   }
 
-  static async addRequirementLink(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+  static async addRequirementLink(controlId: string, data: any, user: any): Promise<any> {
     const result = await query(`INSERT INTO control_requirement_links (control_id, framework_requirement_id, mapping_status, mapping_source, confidence, reason, created_by)
       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (control_id, framework_requirement_id) DO UPDATE
       SET mapping_status = EXCLUDED.mapping_status, mapping_source = EXCLUDED.mapping_source, confidence = EXCLUDED.confidence, reason = EXCLUDED.reason
       RETURNING *`, [controlId, data.framework_requirement_id, data.mapping_status || 'approved', data.mapping_source || 'manual', data.confidence || null, data.reason || null, user?.userId || null]);
-    await this.log(user, ip, 'MAP_CONTROL_REQUIREMENT', controlId, 'Control framework mapping', undefined, result.rows[0]);
+    await this.log(user, 'MAP_CONTROL_REQUIREMENT', controlId, 'Control framework mapping', undefined, result.rows[0]);
     return result.rows[0];
   }
 
-  static async removeRequirementLink(controlId: string, requirementId: string, user: any, ip?: string): Promise<void> {
+  static async removeRequirementLink(controlId: string, requirementId: string, user: any): Promise<void> {
     await query('DELETE FROM control_requirement_links WHERE control_id = $1 AND framework_requirement_id = $2', [controlId, requirementId]);
-    await this.log(user, ip, 'UNMAP_CONTROL_REQUIREMENT', controlId, 'Control framework mapping', { framework_requirement_id: requirementId });
+    await this.log(user, 'UNMAP_CONTROL_REQUIREMENT', controlId, 'Control framework mapping', { framework_requirement_id: requirementId });
   }
 
-  static async addRiskLink(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+  static async addRiskLink(controlId: string, data: any, user: any): Promise<any> {
     const result = await query(`INSERT INTO control_risk_links (control_id, risk_id, relationship_note, created_by) VALUES ($1,$2,$3,$4)
       ON CONFLICT (control_id, risk_id) DO UPDATE SET relationship_note = EXCLUDED.relationship_note RETURNING *`, [controlId, data.risk_id, data.relationship_note || null, user?.userId || null]);
-    await this.log(user, ip, 'LINK_CONTROL_RISK', controlId, 'Control risk link', undefined, result.rows[0]);
+    await this.log(user, 'LINK_CONTROL_RISK', controlId, 'Control risk link', undefined, result.rows[0]);
     return result.rows[0];
   }
 
@@ -192,7 +191,7 @@ export class ControlService {
     return { evidence: rows.rows, metrics };
   }
 
-  static async createEvidence(data: any, user: any, ip?: string): Promise<any> {
+  static async createEvidence(data: any, user: any): Promise<any> {
     if (!data.name) throw Object.assign(new Error('Evidence name is required'), { statusCode: 400 });
     await ComplianceService.assertAssessable(data.requirement_id || undefined);
     const sourceType = data.document_id ? 'document' : (data.source_type || 'manual');
@@ -203,18 +202,18 @@ export class ControlService {
         data.evidence_date || null, data.evidence_type || null, sourceType, data.document_id || null, data.collection_date || null,
         data.valid_from || null, data.valid_until || null, data.next_refresh_date || null, data.refresh_frequency || null, data.external_link || null, user?.userId || null]);
     const evidence = result.rows[0];
-    await this.log(user, ip, 'CREATE_EVIDENCE', evidence.id, evidence.name, undefined, evidence);
+    await this.log(user, 'CREATE_EVIDENCE', evidence.id, evidence.name, undefined, evidence);
     return evidence;
   }
 
-  static async linkEvidence(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+  static async linkEvidence(controlId: string, data: any, user: any): Promise<any> {
     const result = await query(`INSERT INTO control_evidence_links (control_id, evidence_id, evidence_purpose, linked_by) VALUES ($1,$2,$3,$4)
       ON CONFLICT (control_id, evidence_id) DO UPDATE SET evidence_purpose = EXCLUDED.evidence_purpose RETURNING *`, [controlId, data.evidence_id, data.evidence_purpose || null, user?.userId || null]);
-    await this.log(user, ip, 'LINK_CONTROL_EVIDENCE', controlId, 'Control evidence link', undefined, result.rows[0]);
+    await this.log(user, 'LINK_CONTROL_EVIDENCE', controlId, 'Control evidence link', undefined, result.rows[0]);
     return result.rows[0];
   }
 
-  static async createTest(controlId: string, data: any, user: any, ip?: string): Promise<any> {
+  static async createTest(controlId: string, data: any, user: any): Promise<any> {
     const result = await query(`INSERT INTO control_tests (control_id, test_type, test_period_start, test_period_end, tester_id, test_date,
       design_effectiveness, operating_effectiveness, overall_result, test_procedure, sample_size, notes, next_test_date)
       VALUES ($1,$2,$3,$4,$5,COALESCE($6,CURRENT_DATE),$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
@@ -226,7 +225,7 @@ export class ControlService {
       await query('INSERT INTO control_test_evidence_links (control_test_id, evidence_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [test.id, evidenceId]);
     }
     await query(`UPDATE controls SET last_test_date = $1, next_test_date = COALESCE($2, next_test_date), updated_at = CURRENT_TIMESTAMP WHERE id = $3`, [test.test_date, test.next_test_date, controlId]);
-    await this.log(user, ip, 'PERFORM_CONTROL_TEST', controlId, 'Control test', undefined, test);
+    await this.log(user, 'PERFORM_CONTROL_TEST', controlId, 'Control test', undefined, test);
     return test;
   }
 

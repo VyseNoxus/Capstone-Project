@@ -349,6 +349,67 @@ export interface RiskScoringMatrix {
   matrix_grid?: string[][];
 }
 
+/** Risk Management sub-views (sidebar order). */
+export const RISK_VIEWS = ['dashboard', 'assessments', 'register', 'items', 'exceptions', 'scoring'] as const;
+export type RiskView = typeof RISK_VIEWS[number];
+
+export type RiskAssessmentExerciseStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
+export type RiskAssessmentType = 'periodic' | 'project' | 'third_party' | 'change' | 'regulatory' | 'ad_hoc';
+
+/** An assessment exercise conducted in the organisation (Risk Assessments tab). */
+export interface RiskAssessmentExercise {
+  id: string;
+  assessment_code: string;
+  title: string;
+  assessment_type: RiskAssessmentType;
+  scope?: string | null;
+  methodology?: string | null;
+  business_unit?: string | null;
+  lead_assessor: string;
+  start_date: string;
+  target_end_date?: string | null;
+  completed_date?: string | null;
+  status: RiskAssessmentExerciseStatus;
+  summary?: string | null;
+  item_count?: number;
+  open_item_count?: number;
+  linked_risk_count?: number;
+  items?: RiskItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type RiskItemStatus = 'open' | 'in_progress' | 'closed';
+export type RiskItemSource = 'risk_assessment' | 'audit' | 'incident' | 'vulnerability' | 'third_party' | 'self_identified';
+
+/** An open/closed risk item (Risk Items tab). */
+export interface RiskItem {
+  id: string;
+  item_code: string;
+  title: string;
+  description?: string | null;
+  assessment_id?: string | null;
+  assessment_code?: string | null;
+  assessment_title?: string | null;
+  risk_id?: string | null;
+  risk_code?: string | null;
+  risk_name?: string | null;
+  source: RiskItemSource;
+  severity: RiskRating;
+  owner: string;
+  business_unit?: string | null;
+  action_plan?: string | null;
+  identified_date: string;
+  due_date?: string | null;
+  status: RiskItemStatus;
+  closed_date?: string | null;
+  closure_notes?: string | null;
+  is_overdue?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Risk Exception (stored as risk_deviations; the API and table keep the original name). */
 export interface RiskDeviation {
   id: string;
   deviation_code: string;
@@ -508,6 +569,5 @@ export interface AuditTrailLog {
   record_name?: string;
   previous_value?: any;
   new_value?: any;
-  ip_address?: string;
   created_at: string;
 }

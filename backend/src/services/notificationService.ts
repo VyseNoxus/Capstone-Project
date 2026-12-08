@@ -1,5 +1,4 @@
 import { query } from '../db';
-import { Notification } from '../types';
 import { calculateDocumentStatus } from '../utils/dateForecast';
 
 export class NotificationService {

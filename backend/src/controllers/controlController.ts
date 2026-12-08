@@ -11,11 +11,11 @@ export class ControlController {
   }
 
   static async createControl(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.status(201).json(await ControlService.createControl(req.body, req.user, req.ip)); } catch (error) { next(error); }
+    try { res.status(201).json(await ControlService.createControl(req.body, req.user)); } catch (error) { next(error); }
   }
 
   static async updateControl(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.json(await ControlService.updateControl(req.params.id, req.body, req.user, req.ip)); } catch (error) { next(error); }
+    try { res.json(await ControlService.updateControl(req.params.id, req.body, req.user)); } catch (error) { next(error); }
   }
 
   static async addRequirementLink(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -24,13 +24,13 @@ export class ControlController {
         res.status(400).json({ error: 'Validation Error', message: 'framework_requirement_id is required' });
         return;
       }
-      res.status(201).json(await ControlService.addRequirementLink(req.params.id, req.body, req.user, req.ip));
+      res.status(201).json(await ControlService.addRequirementLink(req.params.id, req.body, req.user));
     } catch (error) { next(error); }
   }
 
   static async removeRequirementLink(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      await ControlService.removeRequirementLink(req.params.id, req.params.requirementId, req.user, req.ip);
+      await ControlService.removeRequirementLink(req.params.id, req.params.requirementId, req.user);
       res.status(204).send();
     } catch (error) { next(error); }
   }
@@ -41,7 +41,7 @@ export class ControlController {
         res.status(400).json({ error: 'Validation Error', message: 'risk_id is required' });
         return;
       }
-      res.status(201).json(await ControlService.addRiskLink(req.params.id, req.body, req.user, req.ip));
+      res.status(201).json(await ControlService.addRiskLink(req.params.id, req.body, req.user));
     } catch (error) { next(error); }
   }
 
@@ -50,7 +50,7 @@ export class ControlController {
   }
 
   static async createEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.status(201).json(await ControlService.createEvidence(req.body, req.user, req.ip)); } catch (error) { next(error); }
+    try { res.status(201).json(await ControlService.createEvidence(req.body, req.user)); } catch (error) { next(error); }
   }
 
   static async linkEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -59,11 +59,11 @@ export class ControlController {
         res.status(400).json({ error: 'Validation Error', message: 'evidence_id is required' });
         return;
       }
-      res.status(201).json(await ControlService.linkEvidence(req.params.id, req.body, req.user, req.ip));
+      res.status(201).json(await ControlService.linkEvidence(req.params.id, req.body, req.user));
     } catch (error) { next(error); }
   }
 
   static async createTest(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.status(201).json(await ControlService.createTest(req.params.id, req.body, req.user, req.ip)); } catch (error) { next(error); }
+    try { res.status(201).json(await ControlService.createTest(req.params.id, req.body, req.user)); } catch (error) { next(error); }
   }
 }

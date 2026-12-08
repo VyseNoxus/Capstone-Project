@@ -1,20 +1,17 @@
 import React, { useState, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { api } from '../../services/api';
-import { 
-  Upload, 
-  FileText, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Trash2, 
-  Plus, 
-  Edit, 
-  Search, 
-  ArrowLeft, 
-  Sparkles,
+import {
+  Upload,
+  FileText,
+  AlertTriangle,
+  CheckCircle2,
+  Trash2,
+  Plus,
+  Search,
+  ArrowLeft,
   Layers,
   Database,
-  Info,
   ChevronDown,
   ChevronRight
 } from 'lucide-react';

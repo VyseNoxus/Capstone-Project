@@ -99,7 +99,7 @@ export class AiService {
       },
       {
         heading: '5. Compliance, Exceptions & Enforcement',
-        content: `Any inability to comply with the mandatory requirements stipulated in this ${params.policy_type} requires a formal Risk Deviation submission in the GRC platform, subject to CISO approval and compensating control validation.\n\nViolations of this policy may result in disciplinary action up to and including termination of employment and civil or criminal prosecution under the Cybersecurity Act.`
+        content: `Any inability to comply with the mandatory requirements stipulated in this ${params.policy_type} requires a formal Risk Exception submission in the GRC platform, subject to CISO approval and compensating control validation.\n\nViolations of this policy may result in disciplinary action up to and including termination of employment and civil or criminal prosecution under the Cybersecurity Act.`
       },
       {
         heading: '6. Review Cycle',

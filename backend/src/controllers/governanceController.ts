@@ -4,7 +4,6 @@ import { AuditExcelService } from '../services/auditExcelService';
 import { ComplianceService } from '../services/complianceService';
 import { AiService } from '../services/aiService';
 import { query } from '../db';
-import fs from 'fs';
 import path from 'path';
 import { extractFileContent, streamFileDownload } from '../services/fileStorageService';
 
@@ -17,7 +16,7 @@ export class GovernanceController {
   }
 
   static async confirmAuditExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.json(await AuditExcelService.confirmImport(req.body.token, req.body.decisions || [], req.user, req.ip)); } catch (error) { next(error); }
+    try { res.json(await AuditExcelService.confirmImport(req.body.token, req.body.decisions || [], req.user)); } catch (error) { next(error); }
   }
 
   static async exportAuditExcel(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -41,24 +40,24 @@ export class GovernanceController {
 
   static async updateDocumentGovernance(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await GovernanceService.updateDocumentGovernance(req.params.documentId, req.body.governance_status, req.body.comments, req.user, req.ip);
+      const result = await GovernanceService.updateDocumentGovernance(req.params.documentId, req.body.governance_status, req.body.comments, req.user);
       res.json(result);
     } catch (error) { next(error); }
   }
 
   static async addDocumentMapping(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const mapping = await GovernanceService.addDocumentMapping(req.params.documentId, req.body.requirement_id, req.body, req.user, req.ip);
+      const mapping = await GovernanceService.addDocumentMapping(req.params.documentId, req.body.requirement_id, req.body, req.user);
       res.status(201).json(mapping);
     } catch (error) { next(error); }
   }
 
   static async updateDocumentMapping(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.json(await GovernanceService.updateDocumentMapping(req.params.mappingId, req.body.status, req.user, req.ip)); } catch (error) { next(error); }
+    try { res.json(await GovernanceService.updateDocumentMapping(req.params.mappingId, req.body.status, req.user)); } catch (error) { next(error); }
   }
 
   static async deleteDocumentMapping(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { await GovernanceService.deleteDocumentMapping(req.params.mappingId, req.user, req.ip); res.status(204).send(); } catch (error) { next(error); }
+    try { await GovernanceService.deleteDocumentMapping(req.params.mappingId, req.user); res.status(204).send(); } catch (error) { next(error); }
   }
 
   static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -97,7 +96,7 @@ export class GovernanceController {
 
   static async createAudit(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const audit = await GovernanceService.createAudit(req.body, req.user, req.ip);
+      const audit = await GovernanceService.createAudit(req.body, req.user);
       res.status(201).json(audit);
     } catch (err) {
       next(err);
@@ -107,7 +106,7 @@ export class GovernanceController {
   static async updateAudit(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      const audit = await GovernanceService.updateAudit(id, req.body, req.user, req.ip);
+      const audit = await GovernanceService.updateAudit(id, req.body, req.user);
       res.json(audit);
     } catch (err) {
       next(err);
@@ -118,7 +117,7 @@ export class GovernanceController {
   static async createFinding(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { auditId } = req.params;
-      const finding = await GovernanceService.createFinding(auditId, req.body, req.user, req.ip);
+      const finding = await GovernanceService.createFinding(auditId, req.body, req.user);
       res.status(201).json(finding);
     } catch (err) {
       next(err);
@@ -128,7 +127,7 @@ export class GovernanceController {
   static async updateFinding(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { findingId } = req.params;
-      const finding = await GovernanceService.updateFinding(findingId, req.body, req.user, req.ip);
+      const finding = await GovernanceService.updateFinding(findingId, req.body, req.user);
       res.json(finding);
     } catch (err) {
       next(err);
@@ -172,7 +171,7 @@ export class GovernanceController {
 
   static async createActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const activity = await GovernanceService.createActivity(req.body, req.user, req.ip);
+      const activity = await GovernanceService.createActivity(req.body, req.user);
       res.status(201).json(activity);
     } catch (err) {
       next(err);
@@ -182,7 +181,7 @@ export class GovernanceController {
   static async updateActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      const activity = await GovernanceService.updateActivity(id, req.body, req.user, req.ip);
+      const activity = await GovernanceService.updateActivity(id, req.body, req.user);
       res.json(activity);
     } catch (err) {
       next(err);
@@ -218,7 +217,7 @@ export class GovernanceController {
         payload.file_size = req.file.size;
         payload.file_mime_type = req.file.mimetype;
       }
-      const policy = await GovernanceService.createPolicyDraft(payload, req.user, req.ip);
+      const policy = await GovernanceService.createPolicyDraft(payload, req.user);
       res.status(201).json(policy);
     } catch (err) {
       next(err);
@@ -228,7 +227,7 @@ export class GovernanceController {
   static async updatePolicyDraft(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      const policy = await GovernanceService.updatePolicyDraft(id, req.body, req.user, req.ip);
+      const policy = await GovernanceService.updatePolicyDraft(id, req.body, req.user);
       res.json(policy);
     } catch (err) {
       next(err);
@@ -238,7 +237,7 @@ export class GovernanceController {
   static async submitForReview(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      const policy = await GovernanceService.submitPolicyForReview(id, req.user, req.ip);
+      const policy = await GovernanceService.submitPolicyForReview(id, req.user);
       res.json(policy);
     } catch (err) {
       next(err);
@@ -249,7 +248,7 @@ export class GovernanceController {
     try {
       const { id } = req.params;
       const { comments } = req.body;
-      const policy = await GovernanceService.requestPolicyChanges(id, comments || 'Changes requested', req.user, req.ip);
+      const policy = await GovernanceService.requestPolicyChanges(id, comments || 'Changes requested', req.user);
       res.json(policy);
     } catch (err) {
       next(err);
@@ -260,7 +259,7 @@ export class GovernanceController {
     try {
       const { id } = req.params;
       const { comments } = req.body;
-      const result = await GovernanceService.approvePolicy(id, comments, req.user, req.ip);
+      const result = await GovernanceService.approvePolicy(id, comments, req.user);
       res.json(result);
     } catch (err) {
       next(err);
@@ -271,7 +270,7 @@ export class GovernanceController {
     try {
       const { id } = req.params;
       const { comments } = req.body;
-      const policy = await GovernanceService.rejectPolicy(id, comments || 'Rejected', req.user, req.ip);
+      const policy = await GovernanceService.rejectPolicy(id, comments || 'Rejected', req.user);
       res.json(policy);
     } catch (err) {
       next(err);
@@ -282,7 +281,7 @@ export class GovernanceController {
     try {
       const { id } = req.params;
       const { change_summary } = req.body;
-      const policy = await GovernanceService.startNewRevision(id, change_summary, req.user, req.ip);
+      const policy = await GovernanceService.startNewRevision(id, change_summary, req.user);
       res.json(policy);
     } catch (err) {
       next(err);
@@ -293,7 +292,7 @@ export class GovernanceController {
     try {
       const { id } = req.params;
       const { document_number } = req.body;
-      const result = await GovernanceService.approvePolicy(id, `Published as ${document_number || 'active policy'}`, req.user, req.ip);
+      const result = await GovernanceService.approvePolicy(id, `Published as ${document_number || 'active policy'}`, req.user);
       res.json(result);
     } catch (err) {
       next(err);
@@ -336,7 +335,7 @@ export class GovernanceController {
   static async deleteFinding(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await GovernanceService.deleteFinding(id, req.user, req.ip);
+      await GovernanceService.deleteFinding(id, req.user);
       res.json({ message: 'Finding deleted successfully' });
     } catch (err) {
       next(err);
@@ -346,7 +345,7 @@ export class GovernanceController {
   static async deleteActivity(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await GovernanceService.deleteActivity(id, req.user, req.ip);
+      await GovernanceService.deleteActivity(id, req.user);
       res.json({ message: 'Governance activity deleted successfully' });
     } catch (err) {
       next(err);
@@ -453,7 +452,7 @@ export class GovernanceController {
   static async deleteAudit(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await GovernanceService.deleteAudit(id, req.user, req.ip);
+      await GovernanceService.deleteAudit(id, req.user);
       res.json({ message: 'Audit deleted successfully' });
     } catch (err) {
       next(err);
@@ -463,7 +462,7 @@ export class GovernanceController {
   static async deletePolicyDraft(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      await GovernanceService.deletePolicyDraft(id, req.user, req.ip);
+      await GovernanceService.deletePolicyDraft(id, req.user);
       res.json({ message: 'Policy deleted successfully and ID freed' });
     } catch (err) {
       next(err);

@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../db';
-import { GrcDocument, DocumentStatus, DocumentType } from '../types';
+import { GrcDocument, DocumentType } from '../types';
 import { calculateDocumentStatus } from '../utils/dateForecast';
 import { logAuditTrail } from '../middleware/audit';
 import { extractFileContent } from './fileStorageService';
@@ -23,7 +23,7 @@ export class DocumentService {
     return { established: Boolean(result.rows[0]?.baseline_established_at) };
   }
 
-  static async establishRepositoryBaseline(driveId: string, rootItemId: string, user?: any, ip?: string): Promise<void> {
+  static async establishRepositoryBaseline(driveId: string, rootItemId: string, user?: any): Promise<void> {
     await query(
       `INSERT INTO repository_configurations (storage_provider, repository_drive_id, repository_root_item_id, baseline_established_at)
        VALUES ('onedrive', $1, $2, CURRENT_TIMESTAMP)
@@ -31,7 +31,7 @@ export class DocumentService {
        DO UPDATE SET baseline_established_at = COALESCE(repository_configurations.baseline_established_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP`,
       [driveId, rootItemId]
     );
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'REPOSITORY_BASELINE_ESTABLISHED', module: 'documents', recordName: driveId, ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'REPOSITORY_BASELINE_ESTABLISHED', module: 'documents', recordName: driveId });
   }
 
   static async reconcileRepositoryDocument(data: {
@@ -46,7 +46,7 @@ export class DocumentService {
     etag?: string;
     contentEtag?: string;
     baseline: boolean;
-  }, user?: any, ip?: string): Promise<{ changed: boolean; documentId?: string }> {
+  }, user?: any): Promise<{ changed: boolean; documentId?: string }> {
     const existing = await query<GrcDocument>(
       `SELECT * FROM documents WHERE storage_provider = 'onedrive' AND repository_drive_id = $1 AND repository_item_id = $2`,
       [data.driveId, data.itemId]
@@ -64,19 +64,19 @@ export class DocumentService {
           [data.title, data.fileName, data.fileSize || null, data.fileMimeType || null, data.webUrl || null, data.path || null, data.etag || null, data.contentEtag || null, metadataStatus, data.baseline || current.is_repository_baseline || false, current.id]
     );
     if (data.baseline || contentChanged || renamed) {
-      await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: contentChanged ? 'REPOSITORY_DOCUMENT_CHANGED' : 'REPOSITORY_DOCUMENT_RENAMED', module: 'documents', recordId: current.id, recordName: data.fileName, previousValue: current, newValue: { ...data, metadata_status: metadataStatus }, ipAddress: ip });
+      await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: contentChanged ? 'REPOSITORY_DOCUMENT_CHANGED' : 'REPOSITORY_DOCUMENT_RENAMED', module: 'documents', recordId: current.id, recordName: data.fileName, previousValue: current, newValue: { ...data, metadata_status: metadataStatus } });
     }
     return { changed: contentChanged, documentId: current.id };
   }
 
-  static async markMissingRepositoryDocuments(driveId: string, presentItemIds: string[], user?: any, ip?: string): Promise<{ missingCount: number }> {
+  static async markMissingRepositoryDocuments(driveId: string, presentItemIds: string[], user?: any): Promise<{ missingCount: number }> {
     const missing = await query<GrcDocument>(
       `UPDATE documents SET repository_status = 'missing', updated_at = CURRENT_TIMESTAMP
        WHERE storage_provider = 'onedrive' AND repository_drive_id = $1 AND repository_status = 'available'
        AND NOT (repository_item_id = ANY($2::text[])) RETURNING *`,
       [driveId, presentItemIds]
     );
-    await Promise.all(missing.rows.map((document) => logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'REPOSITORY_DOCUMENT_MISSING', module: 'documents', recordId: document.id, recordName: document.file_name, previousValue: document, ipAddress: ip })));
+    await Promise.all(missing.rows.map((document) => logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'REPOSITORY_DOCUMENT_MISSING', module: 'documents', recordId: document.id, recordName: document.file_name, previousValue: document })));
     return { missingCount: missing.rows.length };
   }
 
@@ -244,7 +244,7 @@ export class DocumentService {
     repository_etag?: string;
     repository_content_etag?: string;
     is_repository_baseline?: boolean;
-  }, user?: any, ip?: string): Promise<GrcDocument> {
+  }, user?: any): Promise<GrcDocument> {
     const status = calculateDocumentStatus(data.end_date);
 
     const prefix = DOC_TYPE_PREFIXES[data.document_type?.toLowerCase()] || 'DOC';
@@ -346,8 +346,7 @@ export class DocumentService {
       module: 'documents',
       recordId: created.id,
       recordName: created.document_number,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
     if (created.storage_provider === 'onedrive') {
       await logAuditTrail({
@@ -358,15 +357,14 @@ export class DocumentService {
         module: 'documents',
         recordId: created.id,
         recordName: created.file_name || created.document_number,
-        newValue: created,
-        ipAddress: ip
+        newValue: created
       });
     }
 
     return created;
   }
 
-  static async updateDocument(id: string, updates: Partial<GrcDocument>, user?: any, ip?: string): Promise<GrcDocument> {
+  static async updateDocument(id: string, updates: Partial<GrcDocument>, user?: any): Promise<GrcDocument> {
     const currentRes = await query<GrcDocument>('SELECT * FROM documents WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Document not found');
@@ -476,8 +474,7 @@ export class DocumentService {
       recordId: id,
       recordName: updated.document_number,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
     if (updates.metadata_status === 'manual' && current.metadata_status === 'review_required') {
       await logAuditTrail({
@@ -489,15 +486,14 @@ export class DocumentService {
         recordId: id,
         recordName: updated.file_name || updated.document_number,
         previousValue: current,
-        newValue: updated,
-        ipAddress: ip
+        newValue: updated
       });
     }
 
     return updated;
   }
 
-  static async deleteDocument(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteDocument(id: string, user?: any): Promise<void> {
     const currentRes = await query<GrcDocument>('SELECT * FROM documents WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Document not found');
@@ -520,8 +516,7 @@ export class DocumentService {
       module: 'documents',
       recordId: id,
       recordName: current.document_number,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 }

@@ -4,13 +4,16 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-import path from 'path';
 import apiRouter from './routes';
 import { errorHandler } from './middleware/errorHandler';
-import { uploadsDir } from './middleware/upload';
 import { checkDbHealth } from './db';
 
 const app = express();
+
+// Requests arrive through the nginx proxy in the frontend container. Trust that one hop so
+// req.ip (used by the rate limiters) is the real client address from X-Forwarded-For,
+// not nginx's internal address shared by every user.
+app.set('trust proxy', 1);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || (process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : ''))
   .split(',').map(origin => origin.trim()).filter(Boolean);
 

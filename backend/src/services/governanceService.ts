@@ -4,6 +4,22 @@ import { logAuditTrail } from '../middleware/audit';
 import { calculateDocumentStatus } from '../utils/dateForecast';
 import { calculateNextOccurrenceDate } from '../utils/governanceRecurrence';
 
+
+const policyNotFound = () => Object.assign(new Error('Policy not found'), { statusCode: 404 });
+
+/** Record a policy workflow step in the central audit trail (Home > Application Audit Trail). */
+const logPolicyWorkflow = (action: string, policy: PolicyDraft, user: any, details?: Record<string, unknown>) =>
+  logAuditTrail({
+    userId: user?.userId,
+    userName: user?.fullName || 'System',
+    userRole: user?.role || 'system',
+    action,
+    module: 'governance',
+    recordId: policy.id,
+    recordName: `${policy.document_number || 'Draft'} - ${policy.title}`,
+    newValue: { status: policy.status, version: policy.version, ...details },
+  });
+
 export class GovernanceService {
   static async listDocumentGovernance(filters?: { type?: string; status?: string; frameworkId?: string; search?: string }): Promise<any[]> {
     const params: any[] = [];
@@ -50,7 +66,7 @@ export class GovernanceService {
     return { ...documentRes.rows[0], mappings: mappings.rows, versions: policyHistory.rows };
   }
 
-  static async updateDocumentGovernance(documentId: string, governanceStatus: string, comments: string | undefined, user?: any, ip?: string): Promise<any> {
+  static async updateDocumentGovernance(documentId: string, governanceStatus: string, comments: string | undefined, user?: any): Promise<any> {
     const allowed = ['draft', 'under_review', 'pending_approval', 'approved', 'rejected', 'superseded', 'archived'];
     if (!allowed.includes(governanceStatus)) { const error: any = new Error('Invalid governance status'); error.statusCode = 400; throw error; }
     const currentResult = await query(`SELECT * FROM document_governance WHERE document_id = $1`, [documentId]);
@@ -76,7 +92,7 @@ export class GovernanceService {
         ${timestampColumn ? `${timestampColumn} = CURRENT_TIMESTAMP,` : ''} approval_comments = COALESCE(EXCLUDED.approval_comments, document_governance.approval_comments),
         approver_id = CASE WHEN EXCLUDED.governance_status = 'approved' THEN EXCLUDED.approver_id ELSE document_governance.approver_id END,
         updated_at = CURRENT_TIMESTAMP RETURNING *`, [documentId, governanceStatus, comments || null, user?.userId || null]);
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_GOVERNANCE_${governanceStatus.toUpperCase()}`, module: 'governance', recordId: documentId, recordName: documentId, previousValue: currentResult.rows[0], newValue: result.rows[0], ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_GOVERNANCE_${governanceStatus.toUpperCase()}`, module: 'governance', recordId: documentId, recordName: documentId, previousValue: currentResult.rows[0], newValue: result.rows[0] });
     if (governanceStatus === 'approved' || governanceStatus === 'rejected') {
       await query(`INSERT INTO notifications (user_id, title, message, module, item_id, item_type, severity)
         VALUES ($1, $2, $3, 'governance', $4, 'document', $5)`, [
@@ -90,7 +106,7 @@ export class GovernanceService {
     return result.rows[0];
   }
 
-  static async addDocumentMapping(documentId: string, requirementId: string, data: { mapping_source?: string; confidence?: number; reason?: string; relevant_section?: string }, user?: any, ip?: string): Promise<any> {
+  static async addDocumentMapping(documentId: string, requirementId: string, data: { mapping_source?: string; confidence?: number; reason?: string; relevant_section?: string }, user?: any): Promise<any> {
     const source = data.mapping_source === 'ai_suggested' ? 'ai_suggested' : 'manual';
     const status = source === 'ai_suggested' ? 'suggested' : 'approved';
     const reviewerId = status === 'approved' ? user?.userId || null : null;
@@ -100,20 +116,20 @@ export class GovernanceService {
       ON CONFLICT (requirement_id, document_id) DO UPDATE SET mapping_status = EXCLUDED.mapping_status, mapping_source = EXCLUDED.mapping_source,
         confidence = EXCLUDED.confidence, reason = EXCLUDED.reason, relevant_section = EXCLUDED.relevant_section, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at
       RETURNING *`, [requirementId, documentId, data.relevant_section || null, status, source, data.confidence || null, data.reason || null, user?.userId || null, reviewerId]);
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: source === 'ai_suggested' ? 'DOCUMENT_MAPPING_SUGGESTED' : 'DOCUMENT_MAPPING_ADDED', module: 'governance', recordId: documentId, recordName: documentId, newValue: result.rows[0], ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: source === 'ai_suggested' ? 'DOCUMENT_MAPPING_SUGGESTED' : 'DOCUMENT_MAPPING_ADDED', module: 'governance', recordId: documentId, recordName: documentId, newValue: result.rows[0] });
     return result.rows[0];
   }
 
-  static async updateDocumentMapping(mappingId: string, status: 'approved' | 'rejected', user?: any, ip?: string): Promise<any> {
+  static async updateDocumentMapping(mappingId: string, status: 'approved' | 'rejected', user?: any): Promise<any> {
     const result = await query(`UPDATE requirement_document_links SET mapping_status = $1, reviewed_by = $2, reviewed_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING *`, [status, user?.userId || null, mappingId]);
     if (!result.rows[0]) throw new Error('Mapping not found');
-    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_MAPPING_${status.toUpperCase()}`, module: 'governance', recordId: result.rows[0].document_id, recordName: result.rows[0].document_id, newValue: result.rows[0], ipAddress: ip });
+    await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: `DOCUMENT_MAPPING_${status.toUpperCase()}`, module: 'governance', recordId: result.rows[0].document_id, recordName: result.rows[0].document_id, newValue: result.rows[0] });
     return result.rows[0];
   }
 
-  static async deleteDocumentMapping(mappingId: string, user?: any, ip?: string): Promise<void> {
+  static async deleteDocumentMapping(mappingId: string, user?: any): Promise<void> {
     const result = await query(`DELETE FROM requirement_document_links WHERE id = $1 RETURNING *`, [mappingId]);
-    if (result.rows[0]) await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'DOCUMENT_MAPPING_REMOVED', module: 'governance', recordId: result.rows[0].document_id, recordName: result.rows[0].document_id, previousValue: result.rows[0], ipAddress: ip });
+    if (result.rows[0]) await logAuditTrail({ userId: user?.userId, userName: user?.fullName || 'System', userRole: user?.role || 'system', action: 'DOCUMENT_MAPPING_REMOVED', module: 'governance', recordId: result.rows[0].document_id, recordName: result.rows[0].document_id, previousValue: result.rows[0] });
   }
 
   // =========================================================================
@@ -305,7 +321,7 @@ export class GovernanceService {
     };
   }
 
-  static async createAudit(data: Partial<Audit>, user?: any, ip?: string): Promise<Audit> {
+  static async createAudit(data: Partial<Audit>, user?: any): Promise<Audit> {
     return await withTransaction(async (client) => {
       const year = new Date().getFullYear();
       const sequenceKey = `audit:${year}`;
@@ -352,15 +368,14 @@ export class GovernanceService {
         module: 'governance',
         recordId: created.id,
         recordName: created.audit_code,
-        newValue: created,
-        ipAddress: ip
+        newValue: created
       });
 
       return created;
     });
   }
 
-  static async updateAudit(id: string, updates: Partial<Audit>, user?: any, ip?: string): Promise<Audit> {
+  static async updateAudit(id: string, updates: Partial<Audit>, user?: any): Promise<Audit> {
     const currentRes = await query<Audit>('SELECT * FROM audits WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Audit not found');
@@ -412,14 +427,13 @@ export class GovernanceService {
       recordId: id,
       recordName: updated.audit_code,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async createFinding(auditId: string, data: Partial<AuditFinding>, user?: any, ip?: string): Promise<AuditFinding> {
+  static async createFinding(auditId: string, data: Partial<AuditFinding>, user?: any): Promise<AuditFinding> {
     const validStatuses = ['open', 'remediation_in_progress', 'pending_verification', 'closed'];
     const status = data.status || 'open';
     if (!validStatuses.includes(status)) {
@@ -479,14 +493,13 @@ export class GovernanceService {
       module: 'governance',
       recordId: created.id,
       recordName: `${created.finding_code}: ${created.title}`,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
 
     return created;
   }
 
-  static async updateFinding(id: string, updates: Partial<AuditFinding>, user?: any, ip?: string): Promise<AuditFinding> {
+  static async updateFinding(id: string, updates: Partial<AuditFinding>, user?: any): Promise<AuditFinding> {
     const currentRes = await query<AuditFinding>('SELECT * FROM audit_findings WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Finding not found');
@@ -555,8 +568,7 @@ export class GovernanceService {
       recordId: id,
       recordName: updated.finding_code,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
@@ -665,7 +677,7 @@ export class GovernanceService {
     }
   }
 
-  static async createActivity(data: Partial<GovernanceActivity>, user?: any, ip?: string): Promise<GovernanceActivity> {
+  static async createActivity(data: Partial<GovernanceActivity>, user?: any): Promise<GovernanceActivity> {
     const res = await query<GovernanceActivity>(`
       INSERT INTO governance_activities (
         name, activity_type, description, owner_id, owner,
@@ -702,14 +714,13 @@ export class GovernanceService {
       module: 'governance',
       recordId: created.id,
       recordName: created.name,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
 
     return created;
   }
 
-  static async updateActivity(id: string, updates: Partial<GovernanceActivity>, user?: any, ip?: string): Promise<GovernanceActivity> {
+  static async updateActivity(id: string, updates: Partial<GovernanceActivity>, user?: any): Promise<GovernanceActivity> {
     const { current, updated, createdOccurrence } = await withTransaction(async (client) => {
       const currentRes = await client.query<GovernanceActivity>('SELECT * FROM governance_activities WHERE id = $1 FOR UPDATE', [id]);
       if (currentRes.rows.length === 0) {
@@ -807,8 +818,7 @@ export class GovernanceService {
       recordId: id,
       recordName: updated.name,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     if (createdOccurrence) {
@@ -820,8 +830,7 @@ export class GovernanceService {
         module: 'governance',
         recordId: createdOccurrence.id,
         recordName: createdOccurrence.name,
-        newValue: createdOccurrence,
-        ipAddress: ip
+        newValue: createdOccurrence
       });
     }
 
@@ -894,7 +903,7 @@ export class GovernanceService {
     };
   }
 
-  static async createPolicyDraft(data: Partial<PolicyDraft> & { creation_mode?: string }, user?: any, ip?: string): Promise<PolicyDraft> {
+  static async createPolicyDraft(data: Partial<PolicyDraft> & { creation_mode?: string }, user?: any): Promise<PolicyDraft> {
     return await withTransaction(async (client) => {
       // Auto-assign document number if not supplied
       let docNumber = data.document_number?.trim();
@@ -1002,15 +1011,14 @@ export class GovernanceService {
         module: 'governance',
         recordId: created.id,
         recordName: `${created.document_number} - ${created.title}`,
-        newValue: created,
-        ipAddress: ip
+        newValue: created
       });
 
       return created;
     });
   }
 
-  static async updatePolicyDraft(id: string, updates: Partial<PolicyDraft>, user?: any, ip?: string): Promise<PolicyDraft> {
+  static async updatePolicyDraft(id: string, updates: Partial<PolicyDraft>, user?: any): Promise<PolicyDraft> {
     const currentRes = await query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Policy draft not found');
@@ -1092,14 +1100,13 @@ export class GovernanceService {
       recordId: id,
       recordName: updated.title,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async submitPolicyForReview(id: string, user?: any, ip?: string): Promise<PolicyDraft> {
+  static async submitPolicyForReview(id: string, user?: any): Promise<PolicyDraft> {
     const res = await query<PolicyDraft>(`
       UPDATE policy_drafts SET
         status = 'under_review',
@@ -1108,7 +1115,7 @@ export class GovernanceService {
       WHERE id = $1
       RETURNING *
     `, [id]);
-    if (res.rows.length === 0) throw new Error('Policy not found');
+    if (res.rows.length === 0) throw policyNotFound();
     const policy = res.rows[0];
 
     await query(`
@@ -1122,10 +1129,11 @@ export class GovernanceService {
       `Policy submitted for review to ${policy.reviewer_name || 'Assigned Reviewer'}`
     ]);
 
+    await logPolicyWorkflow('SUBMIT_POLICY_FOR_REVIEW', policy, user);
     return policy;
   }
 
-  static async requestPolicyChanges(id: string, comments: string, user?: any, ip?: string): Promise<PolicyDraft> {
+  static async requestPolicyChanges(id: string, comments: string, user?: any): Promise<PolicyDraft> {
     const res = await query<PolicyDraft>(`
       UPDATE policy_drafts SET
         status = 'draft',
@@ -1137,7 +1145,7 @@ export class GovernanceService {
       WHERE id = $2
       RETURNING *
     `, [comments, id]);
-    if (res.rows.length === 0) throw new Error('Policy not found');
+    if (res.rows.length === 0) throw policyNotFound();
 
     await query(`
       INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
@@ -1150,13 +1158,14 @@ export class GovernanceService {
       `Changes requested by reviewer: ${comments}`
     ]);
 
+    await logPolicyWorkflow('REQUEST_POLICY_CHANGES', res.rows[0], user, { comments });
     return res.rows[0];
   }
 
-  static async approvePolicy(id: string, comments?: string, user?: any, ip?: string): Promise<{ draft: PolicyDraft; document: GrcDocument }> {
+  static async approvePolicy(id: string, comments?: string, user?: any): Promise<{ draft: PolicyDraft; document: GrcDocument }> {
     return await withTransaction(async (client) => {
       const draftRes = await client.query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1 FOR UPDATE', [id]);
-      if (draftRes.rows.length === 0) throw new Error('Policy not found');
+      if (draftRes.rows.length === 0) throw policyNotFound();
       const draft = draftRes.rows[0];
 
       const docNumber = draft.document_number || `POL-CYBER-${Date.now().toString().slice(-4)}`;
@@ -1304,15 +1313,14 @@ export class GovernanceService {
         module: 'governance',
         recordId: id,
         recordName: `${approvedDraft.document_number} - ${approvedDraft.title}`,
-        newValue: { draft: approvedDraft, document },
-        ipAddress: ip
+        newValue: { draft: approvedDraft, document }
       });
 
       return { draft: approvedDraft, document };
     });
   }
 
-  static async rejectPolicy(id: string, comments: string, user?: any, ip?: string): Promise<PolicyDraft> {
+  static async rejectPolicy(id: string, comments: string, user?: any): Promise<PolicyDraft> {
     const res = await query<PolicyDraft>(`
       UPDATE policy_drafts SET
         status = 'draft',
@@ -1323,7 +1331,7 @@ export class GovernanceService {
       WHERE id = $2
       RETURNING *
     `, [comments, id]);
-    if (res.rows.length === 0) throw new Error('Policy not found');
+    if (res.rows.length === 0) throw policyNotFound();
 
     await query(`
       INSERT INTO policy_activities (policy_id, action, user_id, user_name, details)
@@ -1336,14 +1344,17 @@ export class GovernanceService {
       `Policy rejected by approver: ${comments}`
     ]);
 
+    await logPolicyWorkflow('REJECT_POLICY', res.rows[0], user, { comments });
     return res.rows[0];
   }
 
-  static async startNewRevision(id: string, changeSummary: string, user?: any, ip?: string): Promise<PolicyDraft> {
-    return await withTransaction(async (client) => {
+  static async startNewRevision(id: string, changeSummary: string, user?: any): Promise<PolicyDraft> {
+    let previousVersion = '';
+    const revised = await withTransaction(async (client) => {
       const currentRes = await client.query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1 FOR UPDATE', [id]);
-      if (currentRes.rows.length === 0) throw new Error('Policy not found');
+      if (currentRes.rows.length === 0) throw policyNotFound();
       const current = currentRes.rows[0];
+      previousVersion = current.version;
 
       // Calculate next version, e.g. 1.0 -> 1.1 or 2.0
       const verParts = current.version.split('.');
@@ -1393,6 +1404,8 @@ export class GovernanceService {
 
       return res.rows[0];
     });
+    await logPolicyWorkflow('START_POLICY_REVISION', revised, user, { previous_version: previousVersion, change_summary: changeSummary });
+    return revised;
   }
 
   // =========================================================================
@@ -1476,7 +1489,7 @@ export class GovernanceService {
     return res.rows;
   }
 
-  static async deleteAudit(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteAudit(id: string, user?: any): Promise<void> {
     const currentRes = await query<Audit>('SELECT * FROM audits WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Audit record not found');
@@ -1495,12 +1508,11 @@ export class GovernanceService {
       module: 'governance',
       recordId: id,
       recordName: current.audit_code,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 
-  static async deleteFinding(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteFinding(id: string, user?: any): Promise<void> {
     const currentRes = await query<AuditFinding>('SELECT * FROM audit_findings WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Finding record not found');
@@ -1519,12 +1531,11 @@ export class GovernanceService {
       module: 'governance',
       recordId: id,
       recordName: current.finding_code,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 
-  static async deleteActivity(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteActivity(id: string, user?: any): Promise<void> {
     const currentRes = await query<GovernanceActivity>('SELECT * FROM governance_activities WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Governance activity not found');
@@ -1543,12 +1554,11 @@ export class GovernanceService {
       module: 'governance',
       recordId: id,
       recordName: current.name,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 
-  static async deletePolicyDraft(id: string, user?: any, ip?: string): Promise<void> {
+  static async deletePolicyDraft(id: string, user?: any): Promise<void> {
     const currentRes = await query<PolicyDraft>('SELECT * FROM policy_drafts WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Policy draft not found');
@@ -1577,8 +1587,7 @@ export class GovernanceService {
       module: 'governance',
       recordId: id,
       recordName: `${current.document_number || ''} - ${current.title}`,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 }

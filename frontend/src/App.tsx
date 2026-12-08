@@ -10,11 +10,11 @@ import { RiskPage } from './pages/RiskPage';
 import { CompliancePage } from './pages/CompliancePage';
 import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
 import { ControlsPage } from './pages/ControlsPage';
+import { RISK_VIEWS, RiskView } from './types';
 import { ShieldCheck } from 'lucide-react';
 
 type ModuleTab = 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
 type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
-type RiskView = 'dashboard' | 'register' | 'deviations' | 'scoring';
 type ComplianceView = 'dashboard' | 'library' | 'controls' | 'evidence';
 
 const isOneOf = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T =>
@@ -25,7 +25,7 @@ const MainApp: React.FC = () => {
   const { theme } = useTheme();
   const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'governance', 'risk', 'compliance', 'documents'], 'home'));
   const [governanceView, setGovernanceView] = useState<GovernanceView>(() => isOneOf(sessionStorage.getItem('grc_governance_view'), ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
-  const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), ['dashboard', 'register', 'deviations', 'scoring'], 'dashboard'));
+  const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), RISK_VIEWS, 'dashboard'));
   const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library', 'controls', 'evidence'], 'dashboard'));
 
   useEffect(() => { sessionStorage.setItem('grc_current_tab', currentTab); }, [currentTab]);
@@ -59,7 +59,7 @@ const MainApp: React.FC = () => {
     },
     risk: {
       title: 'Enterprise Risk Management',
-      subtitle: '5x5 risk heat map, configurable scoring matrix, treatment workflows, remarks history, and risk deviations'
+      subtitle: '5x5 risk heat map, configurable scoring matrix, treatment workflows, remarks history, risk assessments, risk items, and risk exceptions'
     },
     compliance: {
       title: 'Regulatory & Framework Compliance',

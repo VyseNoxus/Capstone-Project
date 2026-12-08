@@ -1,19 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  AlertTriangle, 
-  Plus, 
-  Settings, 
-  TrendingDown, 
-  TrendingUp, 
-  Minus, 
-  MessageSquare, 
-  FileCheck, 
-  Check, 
-  X, 
-  ExternalLink,
+import {
+  AlertTriangle,
+  Plus,
+  TrendingDown,
+  TrendingUp,
+  Check,
   ChevronRight,
   ShieldAlert,
-  Send,
   Edit,
   Trash2
 } from 'lucide-react';
@@ -25,17 +18,18 @@ import { RiskHeatMap } from '../components/risk/RiskHeatMap';
 import { ScoringMatrixConfiguration } from '../components/risk/ScoringMatrixConfiguration';
 import { RiskDetailModal } from '../components/risk/RiskDetailModal';
 import { api } from '../services/api';
-import { Risk, RiskDeviation, RiskScoringMatrix, RiskScoringFactor } from '../types';
+import { Risk, RiskDeviation, RiskScoringMatrix, RiskScoringFactor, RiskView } from '../types';
+import { RiskAssessmentsTab } from '../components/risk/RiskAssessmentsTab';
+import { RiskItemsTab } from '../components/risk/RiskItemsTab';
 import { useAuth } from '../contexts/AuthContext';
 
-type RiskTab = 'dashboard' | 'register' | 'deviations' | 'scoring';
 
 interface RiskPageProps {
-  activeTab: RiskTab;
-  onSelectTab: (tab: RiskTab) => void;
+  activeTab: RiskView;
+  onSelectTab: (tab: RiskView) => void;
 }
 
-export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) => {
+export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
   const { user } = useAuth();
 
   const [dashboardData, setDashboardData] = useState<any>(null);
@@ -48,7 +42,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
 
   const [selectedCell, setSelectedCell] = useState<{ likelihood: number; impact: number } | null>(null);
   const [selectedRisk, setSelectedRisk] = useState<Risk | null>(null);
-  const [riskDetailTab, setRiskDetailTab] = useState<'assessment' | 'treatment' | 'remarks'>('assessment');
 
   const [isNewRiskModalOpen, setIsNewRiskModalOpen] = useState(false);
   const [isNewDeviationModalOpen, setIsNewDeviationModalOpen] = useState(false);
@@ -97,10 +90,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
       status: 'not_started'
     }
   });
-
-  // Remarks Form
-  const [newRemarkText, setNewRemarkText] = useState('');
-  const [newRemarkType, setNewRemarkType] = useState<'c_and_g' | 'bu'>('c_and_g');
 
   // New Deviation Form
   const [deviationForm, setDeviationForm] = useState<any>({
@@ -220,7 +209,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     try {
       const fullRisk = await api.getRisk(risk.id);
       setSelectedRisk(fullRisk);
-      setRiskDetailTab('assessment');
     } catch (err) {
       console.error('Failed to load full risk detail:', err);
     }
@@ -245,19 +233,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     }
   };
 
-  const handleAddRemark = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRisk || !newRemarkText.trim()) return;
-    try {
-      await api.addRiskRemark(selectedRisk.id, newRemarkType, newRemarkText);
-      setNewRemarkText('');
-      const updated = await api.getRisk(selectedRisk.id);
-      setSelectedRisk(updated);
-    } catch (err) {
-      console.error('Failed to add remark:', err);
-    }
-  };
-
   const handleCreateDeviation = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -266,7 +241,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
       loadRiskData();
     } catch (err) {
       console.error('Failed to create deviation:', err);
-      alert(err instanceof Error ? err.message : 'Failed to create deviation');
+      alert(err instanceof Error ? err.message : 'Failed to create risk exception');
     }
   };
 
@@ -382,13 +357,13 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
   };
 
   const handleDeleteDeviation = async (dev: RiskDeviation) => {
-    if (!window.confirm(`Are you sure you want to delete deviation "${dev.deviation_code} - ${dev.system_name}"?`)) return;
+    if (!window.confirm(`Are you sure you want to delete risk exception "${dev.deviation_code} - ${dev.system_name}"?`)) return;
     try {
       await api.deleteDeviation(dev.id);
       loadRiskData();
     } catch (err) {
       console.error('Failed to delete deviation:', err);
-      alert('Failed to delete deviation');
+      alert('Failed to delete risk exception');
     }
   };
 
@@ -461,7 +436,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
   ];
 
   const deviationColumns: Column<RiskDeviation>[] = [
-    { header: 'Deviation Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.deviation_code}</span>, sortable: true },
+    { header: 'Exception Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.deviation_code}</span>, sortable: true },
     { header: 'System', accessor: 'system_name', sortable: true },
     { header: 'Business Unit', accessor: 'business_unit', sortable: true },
     { header: 'Requestor', accessor: 'requestor_name', sortable: true },
@@ -480,7 +455,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
               handleOpenEditDeviation(r);
             }}
             className="p-1.5 rounded bg-grc-800 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
-            title="Edit Deviation"
+            title="Edit Exception"
           >
             <Edit className="w-3.5 h-3.5" />
           </button>
@@ -490,7 +465,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
               handleDeleteDeviation(r);
             }}
             className="p-1.5 rounded bg-grc-800 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
-            title="Delete Deviation"
+            title="Delete Exception"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -502,14 +477,26 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* Page actions */}
-      {activeTab !== 'scoring' && <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
+      {(activeTab === 'dashboard' || activeTab === 'register' || activeTab === 'exceptions') && <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
+        <div>
+          <h3 className="font-bold text-base text-white">
+            {activeTab === 'exceptions' ? 'Risk Exceptions' : activeTab === 'register' ? 'Enterprise Risk Register' : 'Risk Dashboard'}
+          </h3>
+          <p className="text-xs text-grc-400">
+            {activeTab === 'exceptions'
+              ? 'Approved, time-bound exceptions to policy or control requirements, with compensating measures.'
+              : activeTab === 'register'
+              ? 'All enterprise risk scenarios with inherent and current ratings, owners and treatment.'
+              : 'Heat map and rating breakdown of active enterprise risks.'}
+          </p>
+        </div>
         <div className="flex items-center gap-2">
-          {activeTab === 'deviations' ? (
+          {activeTab === 'exceptions' ? (
             <button
               onClick={() => setIsNewDeviationModalOpen(true)}
               className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
             >
-              <Plus className="w-4 h-4" /> Raise Risk Deviation
+              <Plus className="w-4 h-4" /> Raise Risk Exception
             </button>
           ) : (
             <button
@@ -613,7 +600,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
           <div className="space-y-4 pt-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-white">
-                {selectedCell ? `Filtered Risks for Likelihood ${selectedCell.likelihood} × Impact ${selectedCell.impact}` : 'Active Risk Register Overview'}
+                {selectedCell ? `Filtered Risks for Likelihood ${selectedCell.likelihood} × Impact ${selectedCell.impact}` : 'Enterprise Risk Register Overview'}
               </h3>
               {selectedCell && (
                 <button
@@ -636,7 +623,10 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
         </div>
       )}
 
-      {/* 2. Full Risk Register */}
+      {activeTab === 'assessments' && <RiskAssessmentsTab risks={risks} />}
+      {activeTab === 'items' && <RiskItemsTab risks={risks} />}
+
+      {/* Enterprise Risk Register */}
       {activeTab === 'register' && (
         <div className="space-y-4">
           <DataTable
@@ -649,13 +639,13 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
         </div>
       )}
 
-      {/* 3. Risk Deviations */}
-      {activeTab === 'deviations' && (
+      {/* Risk Exceptions (stored as risk_deviations) */}
+      {activeTab === 'exceptions' && (
         <div className="space-y-4">
           <DataTable
             columns={deviationColumns}
             data={deviations}
-            searchPlaceholder="Search deviations by code, system, BU, requestor..."
+            searchPlaceholder="Search exceptions by code, system, BU, requestor..."
             searchKeys={['deviation_code', 'system_name', 'business_unit', 'requestor_name', 'description']}
           />
         </div>
@@ -953,22 +943,22 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
         </form>
       </Modal>
 
-      {/* New Risk Deviation Modal */}
+      {/* New Risk Exception Modal */}
       <Modal
         isOpen={isNewDeviationModalOpen}
         onClose={() => setIsNewDeviationModalOpen(false)}
-        title="Raise Risk Deviation Request"
+        title="Raise Risk Exception Request"
         subtitle="Submit technical exemption request with compensating measures"
         maxWidth="2xl"
       >
         <form onSubmit={handleCreateDeviation} className="space-y-4 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Deviation Code</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Exception Code</label>
               <input
                 type="text"
                 readOnly
-                value="Generated when the deviation is submitted"
+                value="Generated when the exception is submitted"
                 className="w-full p-2.5 bg-grc-900/70 border border-grc-700 rounded-xl text-grc-400 font-mono cursor-not-allowed"
               />
             </div>
@@ -1220,14 +1210,14 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
         </form>
       </Modal>
 
-      {/* Edit Deviation Modal */}
+      {/* Edit Risk Exception Modal */}
       <Modal
         isOpen={isEditDeviationModalOpen && !!editingDeviation}
         onClose={() => {
           setIsEditDeviationModalOpen(false);
           setEditingDeviation(null);
         }}
-        title={`Edit Risk Deviation: ${editingDeviation?.deviation_code || ''}`}
+        title={`Edit Risk Exception: ${editingDeviation?.deviation_code || ''}`}
         subtitle="Update justification, approval status, compensating measures, and expiration"
         maxWidth="2xl"
       >
@@ -1256,7 +1246,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
           </div>
 
           <div>
-            <label className="block font-semibold text-grc-300 uppercase mb-1">Deviation Reason / Policy Exception</label>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">Exception Reason / Policy Requirement Not Met</label>
             <textarea
               rows={2}
               required

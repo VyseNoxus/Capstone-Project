@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../db';
-import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskRating, RiskScoringFactor, FactorCalculationMethod } from '../types';
+import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskScoringFactor, FactorCalculationMethod } from '../types';
 import { calculateRiskScoreAndRating, calculateSubFactorAverage } from '../utils/riskMatrixEngine';
 import { logAuditTrail } from '../middleware/audit';
 
@@ -259,7 +259,7 @@ export class RiskService {
       progress_percent?: number;
       status?: any;
     };
-  }, user?: any, ip?: string): Promise<Risk> {
+  }, user?: any): Promise<Risk> {
     return await withTransaction(async (client) => {
       // 1. Get active scoring matrix
       const matrixRes = await client.query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices WHERE is_active = true LIMIT 1');
@@ -403,15 +403,14 @@ export class RiskService {
         module: 'risk',
         recordId: createdRisk.id,
         recordName: `${createdRisk.risk_code} - ${createdRisk.risk_name}`,
-        newValue: createdRisk,
-        ipAddress: ip
+        newValue: createdRisk
       });
 
       return createdRisk;
     });
   }
 
-  static async updateRisk(id: string, updates: Partial<Risk>, user?: any, ip?: string): Promise<Risk> {
+  static async updateRisk(id: string, updates: Partial<Risk>, user?: any): Promise<Risk> {
     const currentRes = await query<Risk>('SELECT * FROM risks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Risk not found');
@@ -460,14 +459,13 @@ export class RiskService {
       recordId: id,
       recordName: updated.risk_code,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async updateAssessment(riskId: string, data: Partial<RiskAssessment>, user?: any, ip?: string): Promise<RiskAssessment> {
+  static async updateAssessment(riskId: string, data: Partial<RiskAssessment>, user?: any): Promise<RiskAssessment> {
     const matrixRes = await query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices WHERE is_active = true LIMIT 1');
     const matrix = matrixRes.rows[0] || null;
 
@@ -612,14 +610,13 @@ export class RiskService {
       recordId: riskId,
       recordName: `Assessment for Risk ${riskId}`,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async updateTreatment(riskId: string, data: Partial<RiskTreatment>, user?: any, ip?: string): Promise<RiskTreatment> {
+  static async updateTreatment(riskId: string, data: Partial<RiskTreatment>, user?: any): Promise<RiskTreatment> {
     const currentRes = await query<RiskTreatment>('SELECT * FROM risk_treatments WHERE risk_id = $1', [riskId]);
     const current = currentRes.rows[0];
 
@@ -693,14 +690,13 @@ export class RiskService {
       recordId: riskId,
       recordName: `Treatment for Risk ${riskId}`,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async addRemark(riskId: string, commentType: 'c_and_g' | 'bu', commentText: string, user: any, ip?: string): Promise<RiskComment> {
+  static async addRemark(riskId: string, commentType: 'c_and_g' | 'bu', commentText: string, user: any): Promise<RiskComment> {
     const res = await query<RiskComment>(`
       INSERT INTO risk_comments (risk_id, user_id, user_name, comment_type, comment_text)
       VALUES ($1, $2, $3, $4, $5)
@@ -723,8 +719,7 @@ export class RiskService {
       module: 'risk',
       recordId: riskId,
       recordName: `Remark on Risk ${riskId} (${commentType.toUpperCase()})`,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
 
     return created;
@@ -772,7 +767,7 @@ export class RiskService {
     return res.rows;
   }
 
-  static async createFactor(matrixId: string, data: Partial<RiskScoringFactor>, user?: any, ip?: string): Promise<RiskScoringFactor> {
+  static async createFactor(matrixId: string, data: Partial<RiskScoringFactor>, user?: any): Promise<RiskScoringFactor> {
     const factorKey = (data.factor_key || data.name || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
     const res = await query<RiskScoringFactor>(`
       INSERT INTO risk_scoring_factors (matrix_id, factor_key, name, category, description, weight, is_enabled, sort_order)
@@ -797,13 +792,12 @@ export class RiskService {
       module: 'risk',
       recordId: created.id,
       recordName: created.name,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
     return created;
   }
 
-  static async updateFactor(factorId: string, data: Partial<RiskScoringFactor>, user?: any, ip?: string): Promise<RiskScoringFactor> {
+  static async updateFactor(factorId: string, data: Partial<RiskScoringFactor>, user?: any): Promise<RiskScoringFactor> {
     const res = await query<RiskScoringFactor>(`
       UPDATE risk_scoring_factors SET
         name = COALESCE($1, name),
@@ -833,13 +827,12 @@ export class RiskService {
       module: 'risk',
       recordId: factorId,
       recordName: updated?.name,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
     return updated;
   }
 
-  static async deleteFactor(factorId: string, user?: any, ip?: string): Promise<void> {
+  static async deleteFactor(factorId: string, user?: any): Promise<void> {
     await query('DELETE FROM risk_scoring_factors WHERE id = $1', [factorId]);
     await logAuditTrail({
       userId: user?.userId,
@@ -847,12 +840,11 @@ export class RiskService {
       userRole: user?.role || 'system',
       action: 'DELETE_RISK_FACTOR',
       module: 'risk',
-      recordId: factorId,
-      ipAddress: ip
+      recordId: factorId
     });
   }
 
-  static async updateCalculationMethod(matrixId: string, method: FactorCalculationMethod, user?: any, ip?: string): Promise<RiskScoringMatrix> {
+  static async updateCalculationMethod(matrixId: string, method: FactorCalculationMethod, user?: any): Promise<RiskScoringMatrix> {
     const res = await query<RiskScoringMatrix>(`
       UPDATE risk_scoring_matrices SET
         factor_calculation_method = $1,
@@ -868,13 +860,12 @@ export class RiskService {
       action: 'UPDATE_FACTOR_CALCULATION_METHOD',
       module: 'risk',
       recordId: matrixId,
-      newValue: { factor_calculation_method: method },
-      ipAddress: ip
+      newValue: { factor_calculation_method: method }
     });
     return updated;
   }
 
-  static async saveMatrix(data: Partial<RiskScoringMatrix>, user?: any, ip?: string): Promise<RiskScoringMatrix> {
+  static async saveMatrix(data: Partial<RiskScoringMatrix>, user?: any): Promise<RiskScoringMatrix> {
     return await withTransaction(async (client) => {
       if (data.is_active) {
         await client.query('UPDATE risk_scoring_matrices SET is_active = false');
@@ -939,8 +930,7 @@ export class RiskService {
         module: 'risk',
         recordId: saved.id,
         recordName: saved.name,
-        newValue: saved,
-        ipAddress: ip
+        newValue: saved
       });
 
       return saved;
@@ -948,7 +938,7 @@ export class RiskService {
   }
 
   // =========================================================================
-  // 4. RISK DEVIATIONS
+  // 4. RISK EXCEPTIONS (table and API keep the original 'deviation' name)
   // =========================================================================
   static async listDeviations(filters?: { search?: string; status?: string; business_unit?: string }): Promise<RiskDeviation[]> {
     const isClean = (v?: string) => Boolean(v && v !== 'all' && v !== 'undefined' && v !== 'null' && v.trim() !== '');
@@ -1001,7 +991,7 @@ export class RiskService {
     return res.rows;
   }
 
-  static async createDeviation(data: Partial<RiskDeviation>, user?: any, ip?: string): Promise<RiskDeviation> {
+  static async createDeviation(data: Partial<RiskDeviation>, user?: any): Promise<RiskDeviation> {
     const created = await withTransaction(async (client) => {
       const year = new Date().getFullYear();
       const sequenceKey = `deviation:${year}`;
@@ -1013,7 +1003,7 @@ export class RiskService {
           updated_at = CURRENT_TIMESTAMP
         RETURNING next_value
       `, [sequenceKey]);
-      const deviationCode = `DEV-${year}-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
+      const deviationCode = `EXC-${year}-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
       const riskIds = [...new Set((data.risk_ids || (data.related_risk_id ? [data.related_risk_id] : [])).filter(Boolean))];
       if (riskIds.length > 0) {
         const risks = await client.query('SELECT id FROM risks WHERE id = ANY($1::uuid[])', [riskIds]);
@@ -1068,18 +1058,17 @@ export class RiskService {
       module: 'risk',
       recordId: created.id,
       recordName: created.deviation_code,
-      newValue: created,
-      ipAddress: ip
+      newValue: created
     });
 
     return created;
   }
 
-  static async updateDeviation(id: string, updates: Partial<RiskDeviation>, user?: any, ip?: string): Promise<RiskDeviation> {
+  static async updateDeviation(id: string, updates: Partial<RiskDeviation>, user?: any): Promise<RiskDeviation> {
     const { current, updated } = await withTransaction(async (client) => {
       const currentRes = await client.query<RiskDeviation>('SELECT * FROM risk_deviations WHERE id = $1 FOR UPDATE', [id]);
       if (currentRes.rows.length === 0) {
-        const err: any = new Error('Deviation not found');
+        const err: any = new Error('Risk exception not found');
         err.statusCode = 404;
         throw err;
       }
@@ -1163,14 +1152,13 @@ export class RiskService {
       recordId: id,
       recordName: updated.deviation_code,
       previousValue: current,
-      newValue: updated,
-      ipAddress: ip
+      newValue: updated
     });
 
     return updated;
   }
 
-  static async deleteRisk(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteRisk(id: string, user?: any): Promise<void> {
     const currentRes = await query<Risk>('SELECT * FROM risks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Risk record not found');
@@ -1189,15 +1177,14 @@ export class RiskService {
       module: 'risk',
       recordId: id,
       recordName: current.risk_code,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 
-  static async deleteDeviation(id: string, user?: any, ip?: string): Promise<void> {
+  static async deleteDeviation(id: string, user?: any): Promise<void> {
     const currentRes = await query<RiskDeviation>('SELECT * FROM risk_deviations WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
-      const err: any = new Error('Risk deviation not found');
+      const err: any = new Error('Risk exception not found');
       err.statusCode = 404;
       throw err;
     }
@@ -1213,8 +1200,7 @@ export class RiskService {
       module: 'risk',
       recordId: id,
       recordName: current.deviation_code,
-      previousValue: current,
-      ipAddress: ip
+      previousValue: current
     });
   }
 }

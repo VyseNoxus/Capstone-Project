@@ -3,19 +3,15 @@ import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
 import { Risk, RiskScoringFactor, RiskScoringMatrix } from '../../types';
 import { api } from '../../services/api';
-import { 
-  ShieldAlert, 
-  Edit, 
-  Send, 
-  Plus, 
-  Sliders, 
-  CheckCircle2, 
-  Clock, 
-  MessageSquare, 
-  Check, 
-  Layers, 
-  AlertTriangle,
-  Info
+import {
+  Edit,
+  Send,
+  Plus,
+  Sliders,
+  CheckCircle2,
+  Clock,
+  MessageSquare,
+  Check
 } from 'lucide-react';
 
 interface RiskDetailModalProps {

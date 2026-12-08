@@ -72,7 +72,7 @@ When `DEMO_MODE=true` **and** `NODE_ENV=development` (as in `.env.dev`), the bac
 |---|---|---|
 | `admin@grc.local` | Administrator | Full system and configuration access |
 | `grc@grc.local` | GRC Manager | Manage governance, risk and compliance records |
-| `bu@grc.local` | Business Unit Lead | Assigned records, remarks, evidence, risk deviations |
+| `bu@grc.local` | Business Unit Lead | Assigned records, remarks, evidence, risk items, risk exceptions |
 | `viewer@grc.local` | Internal Auditor (Viewer) | Read-only oversight |
 
 Password: the value of `DEFAULT_SEED_PASSWORD` (`Password123!` in `.env.dev`).
@@ -98,8 +98,10 @@ Roles are enforced on the backend API routes, not only by hiding UI controls. Th
 
 ### Risk Management
 - **Dashboard** with a 5×5 heat map.
-- **Risk Register** — inherent and current (post-control) assessments, treatment and remediation, remarks history.
-- **Risk Deviations** — system-specific exceptions.
+- **Risk Assessments** — past and ongoing risk assessment exercises (scope, lead assessor, timeline, outcome) and the risk items each raised.
+- **Enterprise Risk Register** — inherent and current (post-control) assessments, treatment and remediation, remarks history.
+- **Risk Items** — open and closed risk items from assessments, audits, incidents and other sources; closing an item requires closure notes.
+- **Risk Exceptions** — approved, time-bound exceptions to policy or control requirements, with compensating measures.
 - **Scoring Matrix** — configurable likelihood/impact levels, factors (e.g. discoverability, exploitability, reproducibility; confidentiality, integrity, availability), aggregation method and rating thresholds. Scores are always system-calculated.
 
 ### Compliance

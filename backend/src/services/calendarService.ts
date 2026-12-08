@@ -129,7 +129,7 @@ export class CalendarService {
       });
     }
 
-    // 5. RISK: Deviations Expiry
+    // 5. RISK: Exception expiry (risk exceptions are stored in risk_deviations)
     const deviationsRes = await query(`
       SELECT id, deviation_code, system_name, expiry_date, status, risk_rating, requestor_name
       FROM risk_deviations
@@ -141,19 +141,67 @@ export class CalendarService {
         const dateStr = d.expiry_date.toISOString ? d.expiry_date.toISOString().split('T')[0] : d.expiry_date;
         events.push({
           id: `deviation-expiry-${d.id}`,
-          title: `[Deviation Expiry] ${d.deviation_code}: ${d.system_name}`,
-          description: `Approved risk deviation expires on this date. Rating: ${d.risk_rating}`,
+          title: `[Exception Expiry] ${d.deviation_code}: ${d.system_name}`,
+          description: `Approved risk exception expires on this date. Rating: ${d.risk_rating}`,
           date: dateStr,
           due_date: dateStr,
           owner: d.requestor_name || 'Requestor',
           module: 'risk',
-          category: 'deviation_expiry',
+          category: 'exception_expiry',
           status: d.status,
           severity: d.risk_rating || 'medium',
           record_id: d.id,
           link_url: `/risk/deviations`
         });
       }
+    }
+
+    // 5b. RISK: Open risk items and ongoing risk assessments
+    const toDateStr = (value: any) => (value?.toISOString ? value.toISOString().split('T')[0] : value);
+    const riskItemsRes = await query(`
+      SELECT id, item_code, title, due_date, status, severity, owner
+      FROM risk_items
+      WHERE status <> 'closed' AND due_date IS NOT NULL
+    `);
+    for (const item of riskItemsRes.rows) {
+      const dateStr = toDateStr(item.due_date);
+      events.push({
+        id: `risk-item-due-${item.id}`,
+        title: `[Risk Item Due] ${item.item_code}: ${item.title}`,
+        description: `Open risk item due for closure. Severity: ${item.severity}`,
+        date: dateStr,
+        due_date: dateStr,
+        owner: item.owner,
+        module: 'risk',
+        category: 'risk_item_due',
+        status: item.status,
+        severity: item.severity,
+        record_id: item.id,
+        link_url: '/risk/items'
+      });
+    }
+
+    const exercisesRes = await query(`
+      SELECT id, assessment_code, title, target_end_date, status, lead_assessor
+      FROM risk_assessment_exercises
+      WHERE status IN ('planned', 'in_progress', 'under_review') AND target_end_date IS NOT NULL
+    `);
+    for (const exercise of exercisesRes.rows) {
+      const dateStr = toDateStr(exercise.target_end_date);
+      events.push({
+        id: `risk-assessment-due-${exercise.id}`,
+        title: `[Risk Assessment Due] ${exercise.assessment_code}: ${exercise.title}`,
+        description: `Target completion date for the risk assessment. Status: ${exercise.status}`,
+        date: dateStr,
+        due_date: dateStr,
+        owner: exercise.lead_assessor,
+        module: 'risk',
+        category: 'risk_assessment_due',
+        status: exercise.status,
+        severity: 'medium',
+        record_id: exercise.id,
+        link_url: '/risk/assessments'
+      });
     }
 
     // 6. COMPLIANCE: Gaps Remediation
