@@ -1,5 +1,6 @@
 import { query } from '../db';
 import { logAuditTrail } from '../middleware/audit';
+import { ComplianceService } from './complianceService';
 
 const isActiveFilter = (value?: string) => value && value !== 'all' && value !== 'undefined' && value !== 'null';
 
@@ -193,6 +194,7 @@ export class ControlService {
 
   static async createEvidence(data: any, user: any, ip?: string): Promise<any> {
     if (!data.name) throw Object.assign(new Error('Evidence name is required'), { statusCode: 400 });
+    await ComplianceService.assertAssessable(data.requirement_id || undefined);
     const sourceType = data.document_id ? 'document' : (data.source_type || 'manual');
     const result = await query(`INSERT INTO evidence (requirement_id, name, description, owner_id, owner, evidence_date, evidence_type, source_type,
       document_id, collection_date, valid_from, valid_until, next_refresh_date, refresh_frequency, external_link, updated_by)

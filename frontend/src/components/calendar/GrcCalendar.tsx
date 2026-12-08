@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { toLocalDateKey, apiDateKey } from '../../utils/dateKey';
 import { CalendarEvent } from '../../types';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, ExternalLink, Filter, ShieldCheck, AlertTriangle, ClipboardCheck, FileText } from 'lucide-react';
 import { Modal } from '../common/Modal';
@@ -49,32 +50,32 @@ export const GrcCalendar: React.FC<GrcCalendarProps> = ({ events, onNavigateToRe
       events: CalendarEvent[];
     }> = [];
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = toLocalDateKey(new Date());
 
     // Previous month padding
     for (let i = firstDayOfMonth - 1; i >= 0; i--) {
       const dayNum = daysInPrevMonth - i;
       const d = new Date(currentYear, currentMonth - 1, dayNum);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = toLocalDateKey(d);
       days.push({
         dateStr,
         dayNumber: dayNum,
         isCurrentMonth: false,
         isToday: dateStr === todayStr,
-        events: filteredEvents.filter(e => e.date === dateStr)
+        events: filteredEvents.filter(e => apiDateKey(e.date) === dateStr)
       });
     }
 
     // Current month days
     for (let i = 1; i <= daysInMonth; i++) {
       const d = new Date(currentYear, currentMonth, i);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = toLocalDateKey(d);
       days.push({
         dateStr,
         dayNumber: i,
         isCurrentMonth: true,
         isToday: dateStr === todayStr,
-        events: filteredEvents.filter(e => e.date === dateStr)
+        events: filteredEvents.filter(e => apiDateKey(e.date) === dateStr)
       });
     }
 
@@ -82,13 +83,13 @@ export const GrcCalendar: React.FC<GrcCalendarProps> = ({ events, onNavigateToRe
     const remaining = (7 - (days.length % 7)) % 7;
     for (let i = 1; i <= remaining; i++) {
       const d = new Date(currentYear, currentMonth + 1, i);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = toLocalDateKey(d);
       days.push({
         dateStr,
         dayNumber: i,
         isCurrentMonth: false,
         isToday: dateStr === todayStr,
-        events: filteredEvents.filter(e => e.date === dateStr)
+        events: filteredEvents.filter(e => apiDateKey(e.date) === dateStr)
       });
     }
 

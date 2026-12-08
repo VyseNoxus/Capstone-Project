@@ -8,7 +8,8 @@ import {
   AlertCircle, 
   CheckCircle2, 
   Clock, 
-  History, 
+  History,
+  BookOpen, 
   ChevronRight, 
   ExternalLink,
   Layers,
@@ -28,6 +29,9 @@ import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
 import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
 import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
+import { ClauseContent } from '../components/compliance/ClauseContent';
+import { GuidanceSections } from '../components/compliance/GuidanceSections';
+import { NON_ASSESSABLE_EXPLANATION, requirementTypeLabel } from '../components/compliance/clauseDisplay';
 import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -46,7 +50,9 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
   const [frameworks, setFrameworks] = useState<Framework[]>([]);
   const [selectedFramework, setSelectedFramework] = useState<Framework | null>(null);
   const [selectedRequirement, setSelectedRequirement] = useState<any>(null);
-  const [reqDetailTab, setReqDetailTab] = useState<'assessment' | 'documents' | 'evidence' | 'gaps' | 'guidance' | 'history'>('assessment');
+  const [reqDetailTab, setReqDetailTab] = useState<'assessment' | 'documents' | 'evidence' | 'gaps' | 'history'>('assessment');
+  // Guidance panel stays open across clauses once the user has chosen; hidden only on request.
+  const [showGuidance, setShowGuidance] = useState(true);
 
   // Documents list for linking
   const [availableDocs, setAvailableDocs] = useState<GrcDocument[]>([]);
@@ -142,7 +148,8 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
         business_unit: fullReq.assessment?.business_unit || 'Enterprise IT',
         comments: fullReq.assessment?.comments || ''
       });
-      setReqDetailTab('assessment');
+      const assessable = fullReq.is_assessable !== false;
+      setReqDetailTab(assessable ? 'assessment' : 'history');
     } catch (err) {
       console.error('Failed to load requirement details:', err);
     }
@@ -433,18 +440,35 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
     }
   ];
 
+  // Headings, objectives, informational and reference records are not assessed on their own.
+  const isAssessable = selectedRequirement?.is_assessable !== false;
+  const hasGuidance = (selectedRequirement?.guidance?.length || 0) > 0;
+
   const clauseColumns: Column<FrameworkRequirement>[] = [
     { header: 'Clause #', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.clause_number}</span>, sortable: true },
     { header: 'Requirement Title', accessor: 'title', sortable: true },
+    {
+      header: 'Type',
+      accessor: (r) => (
+        <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+          r.is_assessable === false ? 'bg-grc-800 border-grc-700 text-grc-400' : 'bg-brand-600/10 border-brand-500/30 text-brand-300'
+        }`}>
+          {requirementTypeLabel(r.requirement_type)}
+        </span>
+      ),
+      sortable: true
+    },
     { header: 'Domain / Category', accessor: (r) => <span className="text-xs text-grc-300">{r.category || 'General'}</span>, sortable: true },
     {
       header: 'Compliance Status',
-      accessor: (r) => <StatusBadge status={r.assessment?.compliance_status || 'not_assessed'} size="sm" />,
+      accessor: (r) => r.is_assessable === false
+        ? <span className="text-xs text-grc-500" title="Not assessed on its own">Not assessed</span>
+        : <StatusBadge status={r.assessment?.compliance_status || 'not_assessed'} size="sm" />,
       sortable: true
     },
     {
       header: 'Artifacts',
-      accessor: (r) => (
+      accessor: (r) => r.is_assessable === false ? <span className="text-xs text-grc-600">-</span> : (
         <div className="flex items-center gap-3 text-xs text-grc-400 font-mono">
           <span title="Linked Documents" className="flex items-center gap-1 text-purple-300">
             <FileText className="w-3.5 h-3.5" /> {r.linked_docs_count || 0}
@@ -468,7 +492,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
           }}
           className="px-2.5 py-1 rounded-lg bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50 transition-colors"
         >
-          Assess & Evidence <ChevronRight className="w-3 h-3" />
+          {r.is_assessable === false ? 'View detail' : 'Assess & Evidence'} <ChevronRight className="w-3 h-3" />
         </button>
       )
     }
@@ -696,17 +720,57 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             {/* Clause Statement Header */}
             <div className="p-4 rounded-xl bg-grc-950 border border-grc-800 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-brand-400 font-mono">{selectedRequirement.clause_number}</span>
-                <StatusBadge status={selectedRequirement.assessment?.compliance_status || 'not_assessed'} size="sm" />
+                <span className="text-xs font-bold text-brand-400 font-mono">{selectedRequirement.clause_number} <span className="ml-2 px-2 py-0.5 rounded-md bg-grc-800 border border-grc-700 text-[11px] font-semibold text-grc-300">{requirementTypeLabel(selectedRequirement.requirement_type)}</span></span>
+                {isAssessable && <StatusBadge status={selectedRequirement.assessment?.compliance_status || 'not_assessed'} size="sm" />}
               </div>
               <h4 className="font-bold text-sm text-white">{selectedRequirement.title}</h4>
-              <div className="max-h-72 overflow-y-auto rounded-lg bg-grc-900/70 border border-grc-800 p-3 text-xs text-grc-300 leading-relaxed whitespace-pre-wrap">
-                {selectedRequirement.description}
-              </div>
+              {selectedRequirement.parent && (
+                <p className="text-[11px] text-grc-400">Under <span className="font-mono text-grc-300">{selectedRequirement.parent.clause_number}</span> {selectedRequirement.parent.title}</p>
+              )}
             </div>
 
-            {/* 5 Tabs Navigation */}
+            {isAssessable ? null : (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                {NON_ASSESSABLE_EXPLANATION[selectedRequirement.requirement_type] || 'This record is not assessed on its own.'}
+              </div>
+            )}
+
+            <ClauseContent requirement={selectedRequirement} />
+
+            {/* Implementation guidance sits between the clause content and the work tabs, so assessors
+                read it before they assess, map documents and attach evidence. */}
+            {hasGuidance && (
+              <section className="rounded-xl bg-grc-950 border border-grc-800 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300 flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-brand-400" /> Implementation Guidance
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowGuidance(!showGuidance)}
+                    className="text-[11px] text-grc-400 hover:text-white"
+                  >
+                    {showGuidance ? 'Hide' : `Show (${selectedRequirement.guidance?.length || 0})`}
+                  </button>
+                </div>
+                {showGuidance && (
+                  <>
+                    <p className="text-[11px] text-grc-400">Use this to judge what a compliant implementation looks like and which evidence to collect.</p>
+                    <div className="max-h-[50vh] overflow-y-auto pr-1">
+                      <GuidanceSections guidance={selectedRequirement.guidance || []} openTypes={['purpose', 'implementation_guidance']} />
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
+            <div className="space-y-6 min-w-0">
+
+            {/* Tabs Navigation */}
+            {(isAssessable || (selectedRequirement.history?.length || 0) > 0) && (
             <div className="flex items-center gap-2 border-b border-grc-700 pb-2 overflow-x-auto">
+              {isAssessable && (
+                <>
               <button
                 onClick={() => setReqDetailTab('assessment')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
@@ -739,26 +803,23 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
               >
                 <AlertCircle className="w-3.5 h-3.5" /> 4. Gaps & Remediation ({selectedRequirement.gaps?.length || 0})
               </button>
+                </>
+              )}
+              {(isAssessable || (selectedRequirement.history?.length || 0) > 0) && (
               <button
                 onClick={() => setReqDetailTab('history')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-all ${
                   reqDetailTab === 'history' ? 'bg-brand-600 text-white' : 'text-grc-400 hover:text-white'
                 }`}
               >
-                <History className="w-3.5 h-3.5" /> 5. Assessment History ({selectedRequirement.history?.length || 0})
+                <History className="w-3.5 h-3.5" /> {isAssessable ? '5. ' : ''}Assessment History ({selectedRequirement.history?.length || 0})
               </button>
-              <button
-                onClick={() => setReqDetailTab('guidance')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  reqDetailTab === 'guidance' ? 'bg-brand-600 text-white' : 'text-grc-400 hover:text-white'
-                }`}
-              >
-                6. Implementation Guidance ({selectedRequirement.guidance?.length || 0})
-              </button>
+              )}
             </div>
+            )}
 
             {/* Tab 1: Assessment Form */}
-            {reqDetailTab === 'assessment' && (
+            {isAssessable && reqDetailTab === 'assessment' && (
               <form onSubmit={handleUpdateAssessment} className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
@@ -826,7 +887,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             )}
 
             {/* Tab 2: Supporting Policies & Documents (Mapped to Document Tracking) */}
-            {reqDetailTab === 'documents' && (
+            {isAssessable && reqDetailTab === 'documents' && (
               <div className="space-y-4 text-xs">
                 <div className="flex items-center justify-between">
                   <p className="text-grc-400">
@@ -873,24 +934,8 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
               </div>
             )}
 
-            {reqDetailTab === 'guidance' && (
-              <div className="space-y-3 text-xs">
-                {(!selectedRequirement.guidance || selectedRequirement.guidance.length === 0) ? (
-                  <div className="p-8 text-center text-grc-400 border border-dashed border-grc-700 rounded-xl">No verified implementation guidance is available for this control.</div>
-                ) : selectedRequirement.guidance.map((guidance: any) => (
-                  <details key={guidance.id} className="rounded-xl bg-grc-800/70 border border-grc-700 group">
-                    <summary className="cursor-pointer list-none p-3.5 flex items-center justify-between gap-3">
-                      <span className="font-semibold text-white">{guidance.source_standard} <span className="font-mono text-brand-300">{guidance.guidance_reference}</span></span>
-                      <span className="text-grc-400 group-open:hidden">Expand</span>
-                    </summary>
-                    <div className="border-t border-grc-700 p-3.5 text-grc-300 leading-relaxed whitespace-pre-wrap">{guidance.guidance_text}</div>
-                  </details>
-                ))}
-              </div>
-            )}
-
             {/* Tab 3: Operational Evidence */}
-            {reqDetailTab === 'evidence' && (
+            {isAssessable && reqDetailTab === 'evidence' && (
               <div className="space-y-4 text-xs">
                 <div className="flex items-center justify-between">
                   <p className="text-grc-400">Attach audit artifacts, screenshots, logs, or external links verifying control operation.</p>
@@ -950,7 +995,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             )}
 
             {/* Tab 4: Gaps & Remediation */}
-            {reqDetailTab === 'gaps' && (
+            {isAssessable && reqDetailTab === 'gaps' && (
               <div className="space-y-4 text-xs">
                 <div className="flex items-center justify-between">
                   <p className="text-grc-400">Track deficiencies, remediation action plans, and target completion dates.</p>
@@ -1033,6 +1078,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                 </div>
               </div>
             )}
+            </div>
           </div>
         </Modal>
       )}

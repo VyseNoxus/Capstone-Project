@@ -507,14 +507,24 @@ export interface FrameworkRequirement {
   section_title?: string;
   requirement_level?: number;
   requirement_type?: string;
+  /** Normative text only; the title, notes, purpose and guidance are stored separately. */
+  requirement_statement?: string | null;
+  objective?: string | null;
+  purpose?: string | null;
+  /** Control attributes, e.g. { control_type: ['Preventive'], security_domains: [...] }. */
+  attributes?: Record<string, string[]>;
+  /** False for headings, objectives, informational and reference records. */
+  is_assessable?: boolean;
   source_page?: number;
   source_section?: string;
   source_file_name?: string;
   parser_used?: string;
+  parent?: { id: string; clause_number: string; title: string; requirement_type?: string } | null;
   guidance?: Array<{
     id: string;
     source_standard: string;
     guidance_reference: string;
+    guidance_type?: 'purpose' | 'implementation_guidance' | 'other_information' | 'note' | string;
     guidance_text: string;
     source_page?: number;
   }>;

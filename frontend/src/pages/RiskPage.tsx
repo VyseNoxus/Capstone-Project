@@ -392,9 +392,15 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     }
   };
 
-  // Filter risks if cell selected on heatmap
+  // Filter risks if cell selected on heatmap. Mirrors how RiskService.getDashboard places risks in
+  // cells (closed risks excluded, unscored values default to 3, clamped to 1-5) so the rows shown
+  // always match the number in the clicked cell.
+  const heatmapLevel = (value: unknown) => Math.max(1, Math.min(5, Math.round(Number(value) || 3)));
   const filteredRisks = selectedCell
-    ? risks.filter(r => Math.round(Number(r.assessment?.current_likelihood)) === selectedCell.likelihood && Math.round(Number(r.assessment?.current_impact)) === selectedCell.impact)
+    ? risks.filter(r =>
+        r.status !== 'closed' &&
+        heatmapLevel(r.assessment?.current_likelihood) === selectedCell.likelihood &&
+        heatmapLevel(r.assessment?.current_impact) === selectedCell.impact)
     : risks;
 
   const riskColumns: Column<Risk>[] = [

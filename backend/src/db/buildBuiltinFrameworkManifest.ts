@@ -1,201 +1,177 @@
 import fs from 'fs';
 import path from 'path';
-import pdfParse from 'pdf-parse';
-import { CCOPParser } from '../services/frameworkParserService';
-
-interface BuiltInRequirement {
-  clause_number: string;
-  title: string;
-  description: string;
-  category: string;
-  section_reference: string;
-  section_title: string;
-  requirement_level: number;
-  requirement_type: string;
-}
+import { extractPdf, PdfExtraction } from '../services/pdfExtractionService';
+import {
+  checkIso27001, checkIso27002, checkIso42001, checkRequirementQuality, ExtractionCheck,
+  iso27002ToRequirements, parseIso27001, parseIso27002Controls, parseIso42001, StructuredRequirement
+} from '../services/isoStructuredParsers';
+import { CcopClassification, CcopOverride, findSequenceGaps, parseCcop } from '../services/ccopStructuredParser';
 
 const projectRoot = path.resolve(__dirname, '../../..');
-const sourceFile = path.join(projectRoot, 'CCoP_Updated.pdf');
 const manifestFile = path.join(projectRoot, 'database/frameworks/builtin-frameworks.json');
+const classificationDir = path.join(projectRoot, 'database/frameworks/classification');
+const ccopOverridesFile = path.join(classificationDir, 'ccop-assessability.json');
+const ccopReportFile = path.join(classificationDir, 'ccop-classification-report.md');
 
-interface FrameworkSource {
-  fileName: string;
-  code: string;
-  name: string;
-  version: string;
-  description: string;
-  frameworkType: string;
-  minimumRequirements: number;
-  clausePattern: RegExp;
-  category: (clauseNumber: string) => string;
-  isValidClause?: (clauseNumber: string) => boolean;
-}
+const ISO_AUTHORITY = 'International Organization for Standardization (ISO) and International Electrotechnical Commission (IEC)';
 
-const getSectionReference = (clauseNumber: string): string => clauseNumber.split('.').slice(0, 2).join('.');
+type OverrideWithReview = CcopOverride & { needs_review?: boolean };
 
-const getRequirementLevel = (clauseNumber: string): number => clauseNumber.split('.').length;
-
-const toRequirement = (clause: ReturnType<CCOPParser['parse']>[number]): BuiltInRequirement => ({
-  clause_number: clause.clause_number,
-  title: clause.title,
-  description: clause.description,
-  category: clause.category || 'CCoP Controls',
-  section_reference: getSectionReference(clause.clause_number),
-  section_title: `CCoP ${getSectionReference(clause.clause_number)}`,
-  requirement_level: getRequirementLevel(clause.clause_number),
-  requirement_type: 'requirement'
-});
-
-const normalizeDescription = (description: string): string => description
-  .replace(/[ \t]{2,}/g, ' ')
-  .replace(/\s+((?:\([a-z]\)|\([ivx]+\)|[a-z]\)|[•●]))\s*/gi, '\n$1 ')
-  .replace(/\s+(\d+\))\s*/g, '\n    $1 ')
-  .replace(/\n{3,}/g, '\n\n')
-  .trim();
-
-const parseIsoSource = async (source: FrameworkSource): Promise<BuiltInRequirement[]> => {
-  const sourcePath = path.join(projectRoot, source.fileName);
-  if (!fs.existsSync(sourcePath)) {
-    throw new Error(`ISO source PDF not found: ${sourcePath}`);
-  }
-
-  const pdf = await pdfParse(fs.readFileSync(sourcePath));
-  const sourceLines = pdf.text.replace(/\r/g, '').split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const lines: string[] = [];
-  for (const line of sourceLines) {
-    if (lines.length > 0 && /[A-Za-z]-$/.test(lines[lines.length - 1]) && /^[a-z]/.test(line)) {
-      lines[lines.length - 1] = `${lines[lines.length - 1].slice(0, -1)}${line}`;
-    } else {
-      lines.push(line);
-    }
-  }
-  const clauses = new Map<string, { title: string; description: string }>();
-  let current: { clauseNumber: string; title: string; description: string } | null = null;
-
-  const flush = () => {
-    if (!current) return;
-    const description = normalizeDescription(current.description);
-    if (current.title.length >= 5 && description.length >= 20) {
-      const existing = clauses.get(current.clauseNumber);
-      if (!existing || description.length > existing.description.length) {
-        clauses.set(current.clauseNumber, { title: current.title, description });
-      }
-    }
-    current = null;
-  };
-
-  for (const line of lines) {
-    const match = line.match(source.clausePattern);
-    if (match && (!source.isValidClause || source.isValidClause(match[1]))) {
-      flush();
-      current = { clauseNumber: match[1], title: match[2].trim(), description: match[2].trim() };
-    } else if (current && !/^\d+$/.test(line) && !/^page\s+\d+/i.test(line)) {
-      current.description = `${current.description} ${line}`;
-    }
-  }
-  flush();
-
-  const requirements = [...clauses.entries()].map(([clause_number, clause]) => ({
-    clause_number,
-    title: clause.title.substring(0, 255),
-    description: clause.description.substring(0, 10000),
-    category: source.category(clause_number),
-    section_reference: getSectionReference(clause_number.replace(/^A\./, 'A.')),
-    section_title: `${source.code} ${getSectionReference(clause_number)}`,
-    requirement_level: getRequirementLevel(clause_number),
-    requirement_type: 'requirement'
-  }));
-
-  if (requirements.length < source.minimumRequirements) {
-    throw new Error(`${source.code} extraction failed validation: expected at least ${source.minimumRequirements} requirements, found ${requirements.length}.`);
-  }
-  return requirements;
+const extractSource = async (fileName: string): Promise<PdfExtraction> => {
+  const sourcePath = path.join(projectRoot, fileName);
+  if (!fs.existsSync(sourcePath)) throw new Error(`Source PDF not found: ${sourcePath}`);
+  return extractPdf(fs.readFileSync(sourcePath));
 };
 
-const isoSources: FrameworkSource[] = [
-  {
-    fileName: 'ISO27002.pdf', code: 'ISO-IEC-27002-2022', name: 'ISO/IEC 27002:2022', version: '2022',
-    description: 'Information security, cybersecurity and privacy protection - Information security controls.',
-    frameworkType: 'control_framework', minimumRequirements: 90,
-    clausePattern: /^(?:control\s+)?([5-8]\.\d+)\s+(.{5,})$/i,
-    category: clauseNumber => ({ '5': 'Organizational controls', '6': 'People controls', '7': 'Physical controls', '8': 'Technological controls' }[clauseNumber[0]] || 'ISO controls'),
-    isValidClause: clauseNumber => {
-      const [section, control] = clauseNumber.split('.').map(Number);
-      return ({ 5: 37, 6: 8, 7: 14, 8: 34 }[section] || 0) >= control;
-    }
-  },
-  {
-    fileName: 'ISOIEC 420012023.pdf', code: 'ISO-IEC-42001-2023', name: 'ISO/IEC 42001:2023', version: '2023',
-    description: 'Information technology - Artificial intelligence - Management system.',
-    frameworkType: 'standard', minimumRequirements: 28,
-    clausePattern: /^(A\.\d+\.\d+)\s*(.{5,})$/,
-    category: clauseNumber => `Annex ${clauseNumber.split('.')[1]} controls`
+/** Fields that reach the database. Structured parts stay in their own fields. */
+const toManifestRequirement = (requirement: StructuredRequirement) => ({
+  clause_number: requirement.clause_number,
+  title: requirement.title,
+  requirement_statement: requirement.requirement_statement,
+  description: requirement.description,
+  objective: requirement.objective ?? null,
+  purpose: requirement.purpose ?? null,
+  attributes: requirement.attributes ?? {},
+  category: requirement.category,
+  subcategory: requirement.subcategory,
+  section_reference: requirement.section_reference,
+  section_title: requirement.section_title,
+  requirement_level: requirement.requirement_level,
+  requirement_type: requirement.requirement_type,
+  is_assessable: requirement.is_assessable,
+  parent_clause: requirement.parent_clause ?? null,
+  source_page: requirement.source_page ?? null,
+  guidance: requirement.guidance ?? []
+});
+
+const assertCheck = (check: ExtractionCheck): void => {
+  if (check.ok) return;
+  const shown = check.problems.slice(0, 20).map(problem => `  - ${problem}`).join('\n');
+  const more = check.problems.length > 20 ? `\n  ... and ${check.problems.length - 20} more` : '';
+  throw new Error(`${check.framework} extraction failed validation:\n${shown}${more}`);
+};
+
+const readCcopOverrides = (): Record<string, OverrideWithReview> => {
+  if (!fs.existsSync(ccopOverridesFile)) return {};
+  const parsed = JSON.parse(fs.readFileSync(ccopOverridesFile, 'utf8')) as { overrides?: Record<string, OverrideWithReview> };
+  const overrides = parsed.overrides || {};
+  for (const [clause, override] of Object.entries(overrides)) {
+    if (!override.reason || override.reason.trim().length < 15) throw new Error(`CCoP override ${clause} must state a reason.`);
   }
-];
+  return overrides;
+};
+
+const writeCcopReport = (classification: CcopClassification[], overrides: Record<string, OverrideWithReview>): void => {
+  const lines: string[] = [
+    '# CCoP assessability report',
+    '',
+    'Generated by `npm run frameworks:build-builtin`. Do not edit by hand; change `ccop-assessability.json` and rebuild.',
+    '',
+    `Assessable provisions: **${classification.filter(item => item.is_assessable).length}** of ${classification.length} records.`,
+    '',
+    '## Not assessable',
+    '',
+    '| Clause | Title | Type | Basis | Reason |',
+    '|---|---|---|---|---|',
+    ...classification.filter(item => !item.is_assessable).map(item => `| ${item.clause_number} | ${item.title.replace(/\|/g, '/')} | ${item.requirement_type} | ${item.basis} | ${item.reason} |`),
+    '',
+    '## Assessable provisions in Section 1',
+    '',
+    '| Clause | Basis | Reason |',
+    '|---|---|---|',
+    ...classification.filter(item => item.is_assessable && item.clause_number.startsWith('1.')).map(item => `| ${item.clause_number} | ${item.basis} | ${item.reason} |`),
+    '',
+    '## Decisions awaiting compliance-owner confirmation',
+    '',
+    ...Object.entries(overrides).filter(([, override]) => override.needs_review).map(([clause, override]) => `- **${clause}** (${override.requirement_type}): ${override.reason}`)
+  ];
+  fs.writeFileSync(ccopReportFile, `${lines.join('\n')}\n`);
+};
 
 export const buildBuiltinFrameworkManifest = async (): Promise<void> => {
-  if (!fs.existsSync(sourceFile)) {
-    throw new Error(`CCoP source PDF not found: ${sourceFile}`);
-  }
+  const [ccopPdf, iso27001Pdf, iso27002Pdf, iso42001Pdf] = await Promise.all([
+    extractSource('CCoP_Updated.pdf'),
+    extractSource('ISO27001.pdf'),
+    extractSource('ISO27002.pdf'),
+    extractSource('ISOIEC 420012023.pdf')
+  ]);
 
-  const source = await pdfParse(fs.readFileSync(sourceFile));
-  const requirements = new CCOPParser().parse(source.text).map(toRequirement);
-  const clauseNumbers = new Set(requirements.map(requirement => requirement.clause_number));
+  // ---- CCoP -------------------------------------------------------------------------------
+  const overrides = readCcopOverrides();
+  const ccop = parseCcop(ccopPdf.items, overrides);
+  const ccopIds = ccop.requirements.map(requirement => requirement.clause_number);
+  const ccopProblems = [
+    ...(new Set(ccopIds).size !== ccopIds.length ? ['duplicate clause identifiers'] : []),
+    ...findSequenceGaps(ccopIds).map(gap => `clause ${gap} is missing from its sequence`),
+    ...checkRequirementQuality(ccop.requirements),
+    ...(ccop.requirements.some(requirement => requirement.clause_number.startsWith('1.') && requirement.is_assessable) ? [] : ['Section 1 contains no assessable obligations; Section 1 must not be excluded wholesale'])
+  ];
+  assertCheck({ framework: 'CCoP', ok: ccopProblems.length === 0, problems: ccopProblems });
+  fs.mkdirSync(classificationDir, { recursive: true });
+  writeCcopReport(ccop.classification, overrides);
 
-  if (requirements.length < 200 || clauseNumbers.size !== requirements.length) {
-    throw new Error(`CCoP extraction failed validation: ${requirements.length} clauses, ${clauseNumbers.size} unique identifiers.`);
-  }
-
-  const isoFrameworks = await Promise.all(isoSources.map(async source => ({
-    code: source.code,
-    name: source.name,
-    version: source.version,
-    description: source.description,
-    category: 'Cybersecurity',
-    authority_body: 'International Organization for Standardization (ISO) and International Electrotechnical Commission (IEC)',
-    framework_type: source.frameworkType,
-    requirements: await parseIsoSource(source)
-  })));
-  const iso27002 = isoFrameworks.find(framework => framework.code === 'ISO-IEC-27002-2022');
-  if (!iso27002 || iso27002.requirements.length !== 93) {
-    throw new Error(`ISO/IEC 27002:2022 control catalogue validation failed: expected 93 controls, found ${iso27002?.requirements.length || 0}.`);
-  }
-  const iso27001 = {
-    code: 'ISO-IEC-27001-2022',
-    name: 'ISO/IEC 27001:2022',
-    version: '2022',
-    description: 'Information security, cybersecurity and privacy protection - Information security management systems - Requirements. Annex A references the ISO/IEC 27002:2022 control set.',
-    category: 'Cybersecurity',
-    authority_body: 'International Organization for Standardization (ISO) and International Electrotechnical Commission (IEC)',
-    framework_type: 'standard',
-    requirements: iso27002.requirements.map(requirement => ({
-      ...requirement,
-      category: `Annex ${requirement.clause_number.split('.')[0]} controls`,
-      section_title: `ISO-IEC-27001-2022 Annex ${requirement.clause_number.split('.')[0]}`
-    }))
-  };
+  // ---- ISO ----------------------------------------------------------------------------------
+  const iso27002Requirements = iso27002ToRequirements(parseIso27002Controls(iso27002Pdf.items));
+  const iso27001Requirements = parseIso27001(iso27001Pdf.items, iso27002Pdf.items);
+  const iso42001Requirements = parseIso42001(iso42001Pdf.items);
+  assertCheck(checkIso27002(iso27002Requirements));
+  assertCheck(checkIso27001(iso27001Requirements));
+  assertCheck(checkIso42001(iso42001Requirements));
 
   const manifest = {
-    frameworks: [{
-      code: 'CCOP-2026',
-      name: 'Cybersecurity Code of Practice',
-      version: '2026',
-      description: 'Platform-maintained structured requirements extracted from the repository CCoP 2026 source document.',
-      category: 'Cybersecurity',
-      authority_body: 'Cybersecurity Code of Practice issuer',
-      jurisdiction: 'As published by the source document',
-      framework_type: 'regulatory',
-      requirements
-    }, iso27001, ...isoFrameworks]
+    frameworks: [
+      {
+        code: 'CCOP-2026',
+        name: 'Cybersecurity Code of Practice',
+        version: '2026',
+        description: 'Platform-maintained structured requirements extracted from the repository CCoP 2026 source document.',
+        category: 'Cybersecurity',
+        authority_body: 'Cybersecurity Code of Practice issuer',
+        jurisdiction: 'As published by the source document',
+        framework_type: 'regulatory',
+        requirements: ccop.requirements.map(toManifestRequirement)
+      },
+      {
+        code: 'ISO-IEC-27001-2022',
+        name: 'ISO/IEC 27001:2022',
+        version: '2022',
+        description: 'Information security, cybersecurity and privacy protection - Information security management systems - Requirements. Management-system clauses 4-10 and the Annex A control statements; ISO/IEC 27002:2022 supplies implementation guidance for each Annex A control.',
+        category: 'Cybersecurity',
+        authority_body: ISO_AUTHORITY,
+        framework_type: 'standard',
+        requirements: iso27001Requirements.map(toManifestRequirement)
+      },
+      {
+        code: 'ISO-IEC-27002-2022',
+        name: 'ISO/IEC 27002:2022',
+        version: '2022',
+        description: 'Information security, cybersecurity and privacy protection - Information security controls.',
+        category: 'Cybersecurity',
+        authority_body: ISO_AUTHORITY,
+        framework_type: 'control_framework',
+        requirements: iso27002Requirements.map(toManifestRequirement)
+      },
+      {
+        code: 'ISO-IEC-42001-2023',
+        name: 'ISO/IEC 42001:2023',
+        version: '2023',
+        description: 'Information technology - Artificial intelligence - Management system. Management-system clauses 4-10, Annex A controls and objectives, Annex B implementation guidance, and Annex C/D reference material.',
+        category: 'Cybersecurity',
+        authority_body: ISO_AUTHORITY,
+        framework_type: 'standard',
+        requirements: iso42001Requirements.map(toManifestRequirement)
+      }
+    ]
   };
 
   fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(`Built ${manifest.frameworks.map(framework => `${framework.code} (${framework.requirements.length})`).join(', ')}.`);
+  console.log(`CCoP: ${ccop.classification.filter(item => item.is_assessable).length} assessable of ${ccop.classification.length}; report written to ${path.relative(projectRoot, ccopReportFile)}.`);
 };
 
 if (require.main === module) {
   buildBuiltinFrameworkManifest().catch(error => {
-    console.error('Built-in framework manifest generation failed:', error);
+    console.error('Built-in framework manifest generation failed:', error instanceof Error ? error.message : error);
     process.exit(1);
   });
 }

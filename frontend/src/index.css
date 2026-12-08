@@ -1,3 +1,5 @@
+@import './theme-palette.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -167,6 +169,9 @@
   background: #64748b;
 }
 
+.light ::-webkit-scrollbar-thumb { background: #cbd5e1; }
+.light ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
 /* ─── Glassmorphism card ───────────────────────────────────────────────────── */
 .grc-card {
   background-color: rgba(30, 41, 59, 0.7);
@@ -183,38 +188,6 @@
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-card);
 }
-
-/* Keep legacy utility-heavy views readable when the light theme is selected. */
-.light :is(.bg-grc-950, .bg-grc-950\/40, .bg-grc-950\/50, .bg-grc-950\/60, .bg-grc-950\/70, .bg-grc-950\/80) { background-color: var(--bg-secondary) !important; }
-.light :is(.bg-grc-900, .bg-grc-900\/40, .bg-grc-900\/50, .bg-grc-900\/60, .bg-grc-900\/70, .bg-grc-900\/80) { background-color: var(--bg-card) !important; }
-.light :is(.bg-grc-800, .bg-grc-800\/40, .bg-grc-800\/50, .bg-grc-800\/60, .bg-grc-800\/70, .bg-grc-800\/80) { background-color: var(--bg-muted) !important; }
-.light :is(.bg-grc-700, .bg-grc-700\/40, .bg-grc-700\/50, .bg-grc-700\/60, .bg-grc-700\/70, .bg-grc-700\/80) { background-color: var(--bg-hover) !important; }
-.light :is(.border-grc-800, .border-grc-800\/40, .border-grc-800\/50, .border-grc-800\/60, .border-grc-800\/70, .border-grc-800\/80, .border-grc-700, .border-grc-700\/40, .border-grc-700\/50, .border-grc-700\/60, .border-grc-700\/70, .border-grc-700\/80) { border-color: var(--border-color) !important; }
-.light .divide-grc-800 > :not([hidden]) ~ :not([hidden]) { border-color: var(--border-color) !important; }
-.light .text-white { color: var(--text-primary) !important; }
-.light .text-grc-100 { color: #334155 !important; }
-.light .text-grc-200, .light .text-grc-300 { color: var(--text-secondary) !important; }
-.light .text-grc-400, .light .text-grc-500 { color: var(--text-muted) !important; }
-
-/* Light-only semantic surfaces keep legacy utility-heavy screens crisp and readable. */
-.light :is(.bg-blue-950, .bg-blue-950\/20, .bg-blue-950\/30, .bg-blue-500\/10, .bg-blue-500\/20) { background-color: #eff6ff !important; }
-.light :is(.border-blue-800, .border-blue-800\/40, .border-blue-500\/30, .border-blue-500\/50) { border-color: #93c5fd !important; }
-.light :is(.text-blue-300, .text-blue-400, .text-brand-300, .text-brand-400) { color: #1d4ed8 !important; }
-.light :is(.bg-emerald-950, .bg-emerald-950\/20, .bg-emerald-950\/30, .bg-emerald-500\/20) { background-color: #ecfdf3 !important; }
-.light :is(.border-emerald-800, .border-emerald-800\/40, .border-emerald-500\/30, .border-emerald-500\/40) { border-color: #86efac !important; }
-.light :is(.text-emerald-200, .text-emerald-300, .text-emerald-400) { color: #166534 !important; }
-.light :is(.bg-amber-950, .bg-amber-950\/20, .bg-amber-950\/30, .bg-amber-500\/20) { background-color: #fff7ed !important; }
-.light :is(.border-amber-800, .border-amber-800\/40, .border-amber-500\/30) { border-color: #fcd34d !important; }
-.light :is(.text-amber-300, .text-amber-400) { color: #92400e !important; }
-.light :is(.bg-orange-950, .bg-orange-950\/20, .bg-orange-950\/30, .bg-orange-500\/20) { background-color: #fff7ed !important; }
-.light :is(.border-orange-800, .border-orange-800\/40, .border-orange-500\/30) { border-color: #fdba74 !important; }
-.light :is(.text-orange-300, .text-orange-400) { color: #9a3412 !important; }
-.light :is(.bg-rose-950, .bg-rose-950\/20, .bg-rose-950\/30, .bg-rose-950\/40, .bg-rose-500\/20) { background-color: #fef2f2 !important; }
-.light :is(.border-rose-800, .border-rose-800\/40, .border-rose-800\/60, .border-rose-500\/30) { border-color: #fca5a5 !important; }
-.light :is(.text-rose-200, .text-rose-300, .text-rose-400) { color: #b91c1c !important; }
-.light :is(.bg-indigo-500\/10, .bg-indigo-500\/20, .bg-purple-500\/20) { background-color: #f5f3ff !important; }
-.light :is(.border-indigo-500\/20, .border-indigo-500\/30, .border-purple-500\/30) { border-color: #c4b5fd !important; }
-.light :is(.text-indigo-300, .text-indigo-400, .text-purple-300, .text-purple-400) { color: #5b21b6 !important; }
 
 .light .theme-feedback-success { background-color: #ecfdf3 !important; border-color: #86efac !important; color: #14532d !important; }
 .light .theme-feedback-error { background-color: #fef2f2 !important; border-color: #fca5a5 !important; color: #991b1b !important; }
@@ -245,14 +218,12 @@
 .light .theme-sidebar .sidebar-child:not(.sidebar-child-active) .rounded-full { background-color: #e2e8f0 !important; color: #334155 !important; }
 .light .theme-sidebar .sidebar-child-active .rounded-full { background-color: #dbeafe !important; border: 1px solid #bfdbfe; color: #1d4ed8 !important; }
 
-/* Preserve white text on strong primary controls despite the legacy text utility remap. */
-.light :is(.bg-brand-600, .bg-blue-600, .bg-blue-700).text-white,
-.light :is(.bg-brand-600, .bg-blue-600, .bg-blue-700) .text-white { color: #ffffff !important; }
-.light button.bg-gradient-to-r.text-white,
-.light button.bg-gradient-to-r .text-white { color: #ffffff !important; }
+/* Secondary (neutral) buttons render as white outlined buttons in light mode. */
 .light button.bg-gradient-to-r :is(.text-amber-300, .text-amber-400) { color: #fef3c7 !important; }
 .light button:not([disabled]):is(.bg-grc-800, .bg-grc-900) { background-color: #ffffff !important; border-color: #cbd5e1 !important; color: #475569 !important; }
 .light button:not([disabled]):is(.bg-grc-800, .bg-grc-900):hover { background-color: #f8fafc !important; border-color: #94a3b8 !important; }
+/* Chip-style neutral buttons without a border class still get a visible outline. */
+.light button:not([disabled]):is(.bg-grc-800, .bg-grc-900):not([class*="border"]) { box-shadow: inset 0 0 0 1px #cbd5e1; }
 .light .onedrive-sync-button:disabled { background-color: #e2e8f0 !important; border-color: #cbd5e1 !important; color: #475569 !important; opacity: 1 !important; }
 .light .onedrive-sync-button:disabled svg { color: #2563eb !important; }
 .light .document-repository-status { background-color: #eff6ff !important; border-color: #93c5fd !important; color: #1e3a8a !important; }

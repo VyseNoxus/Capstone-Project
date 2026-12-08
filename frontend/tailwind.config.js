@@ -1,4 +1,11 @@
 /** @type {import('tailwindcss').Config} */
+
+// Colours resolve to CSS variables defined in src/theme-palette.css, so the same utility class
+// (e.g. bg-grc-900, text-brand-400) renders correctly in both the dark and the light theme.
+const SHADES = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900', '950'];
+const themed = (name) =>
+  Object.fromEntries(SHADES.map(shade => [shade, `rgb(var(--${name}-${shade}) / <alpha-value>)`]));
+
 export default {
   content: [
     "./index.html",
@@ -8,26 +15,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        grc: {
-          50: '#f8fafc',
-          100: '#f1f5f9',
-          200: '#e2e8f0',
-          300: '#cbd5e1',
-          400: '#94a3b8',
-          500: '#64748b',
-          600: '#475569',
-          700: '#334155',
-          800: '#1e293b',
-          900: '#0f172a',
-          950: '#020617',
-        },
-        brand: {
-          50: '#eff6ff',
-          100: '#dbeafe',
-          500: '#3b82f6',
-          600: '#2563eb',
-          700: '#1d4ed8',
-        }
+        white: 'rgb(var(--white) / <alpha-value>)',
+        grc: themed('grc'),
+        brand: themed('brand'),
+        blue: themed('blue'),
+        sky: themed('sky'),
+        indigo: themed('indigo'),
+        purple: themed('purple'),
+        emerald: themed('emerald'),
+        amber: themed('amber'),
+        yellow: themed('yellow'),
+        orange: themed('orange'),
+        rose: themed('rose'),
+        red: themed('red'),
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],

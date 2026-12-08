@@ -135,14 +135,26 @@ export const DocumentGovernanceRegister: React.FC = () => {
     return true;
   }), [documents, type, status, summaryFilter]);
 
+  // Summary cards drive the status dropdown so the two never contradict each other
+  // (previously a stale dropdown value could hide every row after switching cards).
+  const SUMMARY_STATUS: Partial<Record<SummaryFilter, DocumentGovernanceStatus>> = {
+    pending_review: 'under_review',
+    pending_approval: 'pending_approval',
+    approved: 'approved',
+  };
+
   const selectSummaryFilter = (nextFilter: SummaryFilter) => {
-    setSummaryFilter(current => {
-      const resolved = current === nextFilter ? 'all' : nextFilter;
-      if (resolved === 'pending_review') setStatus('under_review');
-      if (resolved === 'pending_approval') setStatus('pending_approval');
-      if (resolved === 'approved') setStatus('approved');
-      return resolved;
-    });
+    const resolved = summaryFilter === nextFilter ? 'all' : nextFilter;
+    setSummaryFilter(resolved);
+    setStatus(SUMMARY_STATUS[resolved] || 'all');
+    if (resolved === 'all') setType('all');
+  };
+
+  const selectStatus = (nextStatus: string) => {
+    setStatus(nextStatus);
+    const matchingCard = (Object.keys(SUMMARY_STATUS) as SummaryFilter[]).find(key => SUMMARY_STATUS[key] === nextStatus);
+    // Keep "Unmapped" combinable with a status; otherwise follow the dropdown.
+    if (summaryFilter !== 'unmapped') setSummaryFilter(matchingCard || 'all');
   };
 
   const emptyMessage = summaryFilter === 'pending_approval'
@@ -161,8 +173,8 @@ export const DocumentGovernanceRegister: React.FC = () => {
     { header: 'Owner', accessor: document => document.owner_name || 'Unassigned', sortable: true },
     { header: 'Version', accessor: document => <span className="font-mono text-xs">v{document.version || '1.0'}</span>, sortable: true },
     { header: 'Governance Status', accessor: document => <StatusBadge status={document.governance_status} size="sm" />, sortable: true },
-    { header: 'Mappings', accessor: document => <span className="font-mono text-xs">{document.mapping_count || 0}{document.framework_code ? ` | ${document.framework_code}` : ''}</span>, sortable: true },
-    { header: 'Next Review', accessor: document => document.end_date ? new Date(document.end_date).toLocaleDateString() : '-', sortable: true },
+    { header: 'Mappings', accessor: document => <span className="font-mono text-xs">{document.mapping_count || 0}{document.framework_code ? ` | ${document.framework_code}` : ''}</span>, sortValue: document => Number(document.mapping_count || 0), sortable: true },
+    { header: 'Next Review', accessor: document => document.end_date ? new Date(document.end_date).toLocaleDateString() : '-', sortValue: document => document.end_date, sortable: true },
     { header: 'Actions', sortable: false, accessor: document => <div className="flex gap-2" onClick={event => event.stopPropagation()}>
       {document.repository_web_url && <a href={document.repository_web_url} target="_blank" rel="noreferrer" className="p-1.5 rounded border border-grc-700 text-brand-300 hover:bg-brand-600/20" title="Open document"><ExternalLink className="w-3.5 h-3.5" /></a>}
       <button onClick={() => openDocument(document)} className="p-1.5 rounded border border-grc-700 text-grc-200 hover:bg-grc-800" title="Open governance detail"><FileText className="w-3.5 h-3.5" /></button>
@@ -182,7 +194,7 @@ export const DocumentGovernanceRegister: React.FC = () => {
       <MetricCard title="Unmapped" value={metrics.unmapped} icon={Layers} variant="warning" active={summaryFilter === 'unmapped'} onClick={() => selectSummaryFilter('unmapped')} />
     </div>
     <DataTable columns={columns} data={filteredDocuments} searchPlaceholder="Search controlled documents..." searchKeys={['title', 'document_number', 'owner_name', 'document_type', 'governance_status']} onRowClick={openDocument}
-      filterComponent={<div className="flex gap-2"><select value={type} onChange={event => setType(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All types</option>{['policy', 'procedure', 'standard', 'guideline', 'playbook'].map(value => <option key={value} value={value}>{value}</option>)}</select><select value={status} onChange={event => setStatus(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All statuses</option>{statuses.map(value => <option key={value} value={value}>{value.replace(/_/g, ' ')}</option>)}</select></div>}
+      filterComponent={<div className="flex gap-2"><select value={type} onChange={event => setType(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All types</option>{['policy', 'procedure', 'standard', 'guideline', 'playbook'].map(value => <option key={value} value={value}>{value}</option>)}</select><select value={status} onChange={event => selectStatus(event.target.value)} className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white"><option value="all">All statuses</option>{statuses.map(value => <option key={value} value={value}>{value.replace(/_/g, ' ')}</option>)}</select></div>}
       emptyMessage={emptyMessage} />
     {selected && <Modal isOpen onClose={() => setSelected(null)} title={selected.title}>
       <div className="space-y-5 text-sm">

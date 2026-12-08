@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
 import { selectFrameworkParser } from './frameworkParserService';
+import { extractPdfText } from './pdfExtractionService';
 
 export class ComplianceService {
   private static readonly frameworkSourceTypes: FrameworkSourceType[] = ['builtin', 'organisation', 'imported'];
@@ -75,7 +76,7 @@ export class ComplianceService {
         COUNT(CASE WHEN ca.compliance_status = 'not_applicable' OR ca.applicability = 'not_applicable' THEN 1 END)::int as not_applicable,
         COUNT(CASE WHEN ca.compliance_status = 'not_assessed' OR ca.compliance_status IS NULL THEN 1 END)::int as not_assessed
       FROM frameworks f
-      LEFT JOIN framework_requirements fr ON f.id = fr.framework_id
+      LEFT JOIN framework_requirements fr ON f.id = fr.framework_id AND fr.is_assessable = TRUE
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
       WHERE f.lifecycle_status <> 'archived'
       GROUP BY f.id
@@ -97,7 +98,8 @@ export class ComplianceService {
       FROM framework_requirements fr
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
       LEFT JOIN evidence e ON fr.id = e.requirement_id
-      WHERE (ca.applicability = 'applicable' OR ca.applicability IS NULL)
+      WHERE fr.is_assessable = TRUE
+        AND (ca.applicability = 'applicable' OR ca.applicability IS NULL)
         AND (ca.compliance_status != 'compliant' OR ca.compliance_status IS NULL)
       GROUP BY fr.id
       HAVING COUNT(e.id) = 0
@@ -114,6 +116,7 @@ export class ComplianceService {
         COUNT(CASE WHEN ca.compliance_status = 'non_compliant' THEN 1 END)::int as non_compliant
       FROM framework_requirements fr
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
+      WHERE fr.is_assessable = TRUE
       GROUP BY COALESCE(ca.business_unit, 'Enterprise IT')
     `);
 
@@ -218,7 +221,7 @@ export class ComplianceService {
         COUNT(CASE WHEN ca.compliance_status = 'not_assessed' OR ca.compliance_status IS NULL THEN 1 END)::int as not_assessed_count,
         COUNT(DISTINCT cg.id)::int as open_gaps
       FROM frameworks f
-      LEFT JOIN framework_requirements fr ON f.id = fr.framework_id
+      LEFT JOIN framework_requirements fr ON f.id = fr.framework_id AND fr.is_assessable = TRUE
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
       LEFT JOIN compliance_gaps cg ON fr.id = cg.requirement_id AND cg.status IN ('open', 'in_progress')
       WHERE f.lifecycle_status <> 'archived'
@@ -300,7 +303,7 @@ export class ComplianceService {
       LEFT JOIN requirement_document_links rdl ON fr.id = rdl.requirement_id
       LEFT JOIN evidence e ON fr.id = e.requirement_id
       LEFT JOIN compliance_gaps cg ON fr.id = cg.requirement_id
-      WHERE fr.framework_id = $1
+      WHERE fr.framework_id = $1 AND fr.requirement_type IS DISTINCT FROM 'superseded'
       GROUP BY fr.id, ca.id
       ORDER BY fr.sort_order ASC, fr.clause_number ASC
     `, [id]);
@@ -320,9 +323,9 @@ export class ComplianceService {
     }
     const result = await query<FrameworkRequirement>(`
       SELECT id, framework_id, clause_number, title, section_reference, section_title,
-             requirement_level, parent_requirement_id, sort_order
+             requirement_level, parent_requirement_id, sort_order, requirement_type, is_assessable
       FROM framework_requirements
-      WHERE framework_id = $1
+      WHERE framework_id = $1 AND requirement_type IS DISTINCT FROM 'superseded'
       ORDER BY section_reference NULLS LAST, sort_order, clause_number
     `, [id]);
     const sections = new Map<string, { section_reference: string; section_title: string | null; requirement_count: number; requirements: FrameworkRequirement[] }>();
@@ -342,7 +345,7 @@ export class ComplianceService {
       SELECT f.id AS framework_id, f.code AS framework_code, f.name AS framework_name,
              fr.id AS requirement_id, fr.clause_number, fr.title, fr.section_reference, fr.section_title
       FROM frameworks f
-      LEFT JOIN framework_requirements fr ON fr.framework_id = f.id
+      LEFT JOIN framework_requirements fr ON fr.framework_id = f.id AND fr.requirement_type IS DISTINCT FROM 'superseded'
       WHERE f.name ILIKE $1 OR f.code ILIKE $1 OR fr.clause_number ILIKE $1 OR fr.title ILIKE $1 OR fr.description ILIKE $1
       ORDER BY f.name, fr.sort_order, fr.clause_number
       LIMIT 100
@@ -422,8 +425,8 @@ export class ComplianceService {
           }
 
           const reqInsert = await client.query<FrameworkRequirement>(`
-            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used, requirement_statement)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
             RETURNING id
           `, [
             framework.id,
@@ -441,7 +444,8 @@ export class ComplianceService {
             clause.source_page || null,
             clause.source_section || null,
             clause.source_file_name || null,
-            clause.parser_used || null
+            clause.parser_used || null,
+            clause.requirement_statement ?? (clause.description || clause.title)
           ]);
 
           const reqId = reqInsert.rows[0].id;
@@ -553,12 +557,47 @@ export class ComplianceService {
     req.history = histRes.rows;
 
     const guidanceRes = await query(
-      'SELECT id, source_standard, guidance_reference, guidance_text, source_page FROM framework_requirement_guidance WHERE requirement_id = $1 ORDER BY source_standard, guidance_reference',
+      `SELECT id, source_standard, guidance_reference, guidance_type, guidance_text, source_page
+       FROM framework_requirement_guidance
+       WHERE requirement_id = $1
+       ORDER BY source_standard,
+                guidance_reference,
+                CASE guidance_type WHEN 'purpose' THEN 1 WHEN 'implementation_guidance' THEN 2 WHEN 'other_information' THEN 3 ELSE 4 END`,
       [id]
     );
     req.guidance = guidanceRes.rows;
 
+    if (req.parent_requirement_id) {
+      const parentRes = await query(
+        'SELECT id, clause_number, title, requirement_type FROM framework_requirements WHERE id = $1',
+        [req.parent_requirement_id]
+      );
+      req.parent = parentRes.rows[0] || null;
+    } else {
+      req.parent = null;
+    }
+
     return req;
+  }
+
+  /**
+   * Headings, objectives, informational provisions and reference material are not assessed on their own.
+   * Enforced here (not only by hiding the button) so the rule also holds for direct API calls.
+   */
+  static async assertAssessable(requirementId: string | undefined): Promise<void> {
+    if (!requirementId) return;
+    const res = await query<{ clause_number: string; requirement_type: string | null; is_assessable: boolean }>(
+      'SELECT clause_number, requirement_type, is_assessable FROM framework_requirements WHERE id = $1',
+      [requirementId]
+    );
+    if (res.rows.length === 0) return;
+    const row = res.rows[0];
+    if (row.is_assessable === false) {
+      const kind = row.requirement_type || 'structural';
+      const err: any = new Error(`Clause ${row.clause_number} is ${/^[aeiou]/i.test(kind) ? 'an' : 'a'} ${kind} record and cannot be assessed independently. Assess the obligations beneath it instead.`);
+      err.statusCode = 422;
+      throw err;
+    }
   }
 
   // Update Assessment + Log to immutable History
@@ -573,6 +612,7 @@ export class ComplianceService {
     user?: any,
     ip?: string
   ): Promise<ComplianceAssessment> {
+    await this.assertAssessable(requirementId);
     return await withTransaction(async (client) => {
       const currentRes = await client.query<ComplianceAssessment>(
         'SELECT * FROM compliance_assessments WHERE requirement_id = $1',
@@ -706,6 +746,7 @@ export class ComplianceService {
 
   // Operational Evidence
   static async addEvidence(data: Partial<Evidence>, user?: any, ip?: string): Promise<Evidence> {
+    await this.assertAssessable(data.requirement_id);
     const res = await query<Evidence>(`
       INSERT INTO evidence (requirement_id, name, description, owner_id, owner, evidence_date, file_path, file_name, file_size, external_link)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -766,6 +807,7 @@ export class ComplianceService {
 
   // Compliance Gaps
   static async addGap(data: Partial<ComplianceGap>, user?: any, ip?: string): Promise<ComplianceGap> {
+    await this.assertAssessable(data.requirement_id);
     const res = await query<ComplianceGap>(`
       INSERT INTO compliance_gaps (requirement_id, gap_description, severity, recommended_remediation, status, due_date, remediation_owner)
       VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -1167,24 +1209,12 @@ export class ComplianceService {
         }
       }
     } else if (ext === '.pdf') {
-      // Dynamically require pdf-parse and handle default-export discrepancy
-      let pdfParse: any;
-      try {
-        const pdfMod = require('pdf-parse');
-        pdfParse = (typeof pdfMod === 'function') ? pdfMod : (pdfMod.default || pdfMod);
-        if (typeof pdfParse !== 'function') {
-          throw new Error('pdf-parse module did not export a callable function');
-        }
-      } catch (importErr: any) {
-        const err: any = new Error(`PDF parser unavailable: ${importErr.message}`);
-        err.statusCode = 500;
-        throw err;
-      }
-
       const dataBuffer = fs.readFileSync(filePath);
-      let pdfData: any;
+      let pdfData: { text: string; numPages: number };
       try {
-        pdfData = await pdfParse(dataBuffer);
+        // Layout-aware extraction: keeps table cells apart and removes headers/footers, so titles are
+        // not glued to their text and words are not split.
+        pdfData = await extractPdfText(dataBuffer);
       } catch (parseErr: any) {
         const err: any = new Error(`PDF parsing failed: ${parseErr.message}. The file may be corrupted or password-protected.`);
         err.statusCode = 422;

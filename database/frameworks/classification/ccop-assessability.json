@@ -1,0 +1,23 @@
+{
+  "_readme": "Reviewed corrections to the automatic CCoP assessability rules (backend/src/services/ccopStructuredParser.ts). Each entry must state why. Change an entry here, then run `npm run frameworks:build-builtin` and `npm run frameworks:seed-builtin`. Entries marked needs_review were decided by the developer and should be confirmed by the compliance owner.",
+  "overrides": {
+    "1.4.1": {
+      "requirement_type": "informational",
+      "is_assessable": false,
+      "needs_review": true,
+      "reason": "Legal-effect statement ('The CIIO must comply with this Code pursuant to section 35A(6)'). It is satisfied by meeting the specific clauses, so assessing it separately would duplicate every other assessment."
+    },
+    "1.4.4": {
+      "requirement_type": "obligation",
+      "is_assessable": true,
+      "needs_review": false,
+      "reason": "Transitional obligation for Existing CII ('the CIIO minimally comply with the requirements of this Code as at the Previous Version'). The wording has no 'shall' but it is a duty on the CIIO."
+    },
+    "1.5.2": {
+      "requirement_type": "informational",
+      "is_assessable": false,
+      "needs_review": true,
+      "reason": "Explains how the deadline for recurring requirements carries over for Existing CII ('the deadline ... shall continue'). It is a deadline-counting rule, not an act to be performed; the recurring acts themselves are assessed under their own clauses."
+    }
+  }
+}

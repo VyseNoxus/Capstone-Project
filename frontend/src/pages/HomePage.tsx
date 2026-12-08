@@ -30,6 +30,26 @@ import { Modal } from '../components/common/Modal';
 import { DiffViewer } from '../components/common/DiffViewer';
 import { api } from '../services/api';
 import { CalendarEvent, AuditTrailLog } from '../types';
+import { toLocalDateKey, apiDateKey } from '../utils/dateKey';
+
+type TimingFilter = 'all' | 'overdue' | 'due_soon' | 'open';
+
+const CLOSED_STATUSES = ['closed', 'completed', 'archived'];
+const isOpenEvent = (event: CalendarEvent) => !CLOSED_STATUSES.includes((event.status || '').toLowerCase());
+
+/** Whole days from today (local) to the event's due date; negative when past due. */
+const daysUntil = (event: CalendarEvent) => {
+  const [y, m, d] = apiDateKey(event.due_date || event.date).split('-').map(Number);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86400000);
+};
+
+const TIMING_LABELS: Record<Exclude<TimingFilter, 'all'>, string> = {
+  overdue: 'Overdue',
+  due_soon: 'Due in 90 days',
+  open: 'Open actions',
+};
 
 interface HomePageProps {
   onNavigateTab: (tab: string) => void;
@@ -48,6 +68,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
   const [activitySearch, setActivitySearch] = useState('');
   const [selectedModuleFilter, setSelectedModuleFilter] = useState<string>('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
+  const [selectedTimingFilter, setSelectedTimingFilter] = useState<TimingFilter>('all');
+
+  // Summary cards filter the Upcoming Activities list; clicking the active card again clears it.
+  const applyTimingFilter = (timing: TimingFilter) => {
+    setActiveSection('overview');
+    setSelectedModuleFilter('all');
+    setSelectedDateFilter(null);
+    setActivitySearch('');
+    setSelectedTimingFilter(current => (current === timing ? 'all' : timing));
+  };
 
   // Minimized Calendar state
   const [miniCalDate, setMiniCalDate] = useState<Date>(new Date());
@@ -79,10 +109,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
 
   // Open Actions / Remediations Count
   const openActionsCount = useMemo(() => {
-    return calendarEvents.filter(e => {
-      const s = (e.status || '').toLowerCase();
-      return !['closed', 'completed', 'archived'].includes(s);
-    }).length;
+    return calendarEvents.filter(isOpenEvent).length;
   }, [calendarEvents]);
 
   // Chronological Upcoming Activities (sorted by nearest due date ascending)
@@ -95,9 +122,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
 
     return sorted.filter(event => {
       if (selectedModuleFilter !== 'all' && event.module !== selectedModuleFilter) return false;
+      if (selectedTimingFilter !== 'all') {
+        if (!isOpenEvent(event)) return false;
+        const days = daysUntil(event);
+        if (selectedTimingFilter === 'overdue' && days >= 0) return false;
+        if (selectedTimingFilter === 'due_soon' && (days < 0 || days > 90)) return false;
+      }
       if (selectedDateFilter) {
-        const eventDate = (event.due_date || event.date).split('T')[0];
-        if (eventDate !== selectedDateFilter) return false;
+        if (apiDateKey(event.due_date || event.date) !== selectedDateFilter) return false;
       }
       if (activitySearch.trim()) {
         const q = activitySearch.toLowerCase();
@@ -109,7 +141,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
       }
       return true;
     });
-  }, [calendarEvents, selectedModuleFilter, selectedDateFilter, activitySearch]);
+  }, [calendarEvents, selectedModuleFilter, selectedTimingFilter, selectedDateFilter, activitySearch]);
 
   // Module color coding for mini calendar dots
   const MODULE_COLORS: Record<string, string> = {
@@ -123,7 +155,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
   const datesWithEvents = useMemo(() => {
     const map: Record<string, { count: number; hasCritical: boolean; modules: string[]; titles: string[] }> = {};
     calendarEvents.forEach(e => {
-      const d = (e.due_date || e.date || '').split('T')[0];
+      const d = apiDateKey(e.due_date || e.date);
       if (!d) return;
       if (!map[d]) {
         map[d] = { count: 0, hasCritical: false, modules: [], titles: [] };
@@ -155,7 +187,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
     const firstDay = new Date(miniCalYear, miniCalMonth, 1).getDay();
     const daysInMonth = new Date(miniCalYear, miniCalMonth + 1, 0).getDate();
     const daysInPrevMonth = new Date(miniCalYear, miniCalMonth, 0).getDate();
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = toLocalDateKey(new Date());
 
     const days: Array<{
       dateStr: string;
@@ -170,7 +202,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
     }> = [];
 
     const makeDay = (d: Date, isCurrentMonth: boolean) => {
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = toLocalDateKey(d);
       const ev = datesWithEvents[dateStr];
       return {
         dateStr,
@@ -206,6 +238,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
     {
       header: 'Timestamp',
       accessor: (row) => new Date(row.created_at).toLocaleString(),
+      sortValue: (row) => row.created_at,
       sortable: true,
       className: 'font-mono text-xs text-grc-400'
     },
@@ -288,11 +321,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
           subtitle="Requires immediate remediation"
           icon={AlertCircle}
           variant="danger"
-          onClick={() => {
-            setActiveSection('overview');
-            setSelectedModuleFilter('all');
-            setActivitySearch('');
-          }}
+          active={selectedTimingFilter === 'overdue'}
+          onClick={() => applyTimingFilter('overdue')}
         />
         <MetricCard
           title="Due Soon (90d)"
@@ -300,10 +330,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
           subtitle="Forecasted upcoming window"
           icon={Clock}
           variant="warning"
-          onClick={() => {
-            setActiveSection('overview');
-            setSelectedModuleFilter('all');
-          }}
+          active={selectedTimingFilter === 'due_soon'}
+          onClick={() => applyTimingFilter('due_soon')}
         />
         <MetricCard
           title="Open Actions & Remediations"
@@ -311,9 +339,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
           subtitle="Active findings & treatment tasks"
           icon={ClipboardCheck}
           variant="brand"
-          onClick={() => {
-            setActiveSection('overview');
-          }}
+          active={selectedTimingFilter === 'open'}
+          onClick={() => applyTimingFilter('open')}
         />
         <MetricCard
           title="Notifications & Alerts"
@@ -387,6 +414,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateTab }) => {
 
                 {/* Filter and clear date filter */}
                 <div className="flex items-center gap-2">
+                  {selectedTimingFilter !== 'all' && (
+                    <button
+                      onClick={() => setSelectedTimingFilter('all')}
+                      className="px-2.5 py-1 rounded-lg bg-brand-500/20 text-brand-300 border border-brand-500/30 text-xs font-semibold hover:bg-brand-500/30 transition-colors"
+                    >
+                      {TIMING_LABELS[selectedTimingFilter]} ✕
+                    </button>
+                  )}
                   {selectedDateFilter && (
                     <button
                       onClick={() => setSelectedDateFilter(null)}

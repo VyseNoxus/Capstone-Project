@@ -1,12 +1,46 @@
-import React, { useState, useMemo } from 'react';
-import { Search, ChevronLeft, ChevronRight, ArrowUpDown, Filter, Inbox } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Search, ChevronLeft, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown, Inbox } from 'lucide-react';
 
 export interface Column<T> {
   header: string;
   accessor?: keyof T | ((row: T) => React.ReactNode);
+  /** Value to sort by when the accessor renders markup. Defaults to the text the accessor renders. */
+  sortValue?: (row: T) => string | number | null | undefined;
   sortable?: boolean;
   className?: string;
 }
+
+/** Props that carry a cell's meaning when a badge component renders it (e.g. <StatusBadge status=...>). */
+const MEANINGFUL_PROPS = ['value', 'status', 'label', 'rating', 'severity', 'title'];
+
+/** Plain text of a rendered cell, so columns whose accessor returns JSX can still be sorted. */
+const textOf = (node: React.ReactNode): string => {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(' ');
+  if (React.isValidElement(node)) {
+    const props = node.props as Record<string, unknown>;
+    const childText = textOf(props.children as React.ReactNode).trim();
+    if (childText) return childText;
+    for (const key of MEANINGFUL_PROPS) {
+      if (typeof props[key] === 'string' || typeof props[key] === 'number') return String(props[key]);
+    }
+  }
+  return '';
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
+
+const compareValues = (a: unknown, b: unknown): number => {
+  const emptyA = a == null || a === '';
+  const emptyB = b == null || b === '';
+  if (emptyA || emptyB) return emptyA === emptyB ? 0 : emptyA ? 1 : -1; // blanks last
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  const textA = String(a);
+  const textB = String(b);
+  if (ISO_DATE.test(textA) && ISO_DATE.test(textB)) return new Date(textA).getTime() - new Date(textB).getTime();
+  return textA.localeCompare(textB, undefined, { numeric: true, sensitivity: 'base' });
+};
 
 interface DataTableProps<T> {
   columns: Column<T>[];
@@ -58,25 +92,31 @@ export function DataTable<T extends { id?: string | number }>({
     const col = columns[sortColumnIndex];
     if (!col || !col.accessor) return filteredData;
 
-    return [...filteredData].sort((a, b) => {
-      let valA = typeof col.accessor === 'function' ? col.accessor(a) : a[col.accessor as keyof T];
-      let valB = typeof col.accessor === 'function' ? col.accessor(b) : b[col.accessor as keyof T];
+    const valueOf = (row: T): unknown => {
+      if (col.sortValue) return col.sortValue(row);
+      if (typeof col.accessor === 'function') return textOf(col.accessor(row)).trim();
+      return row[col.accessor as keyof T];
+    };
+    const direction = sortDirection === 'asc' ? 1 : -1;
 
-      if (valA == null) valA = '';
-      if (valB == null) valB = '';
-
-      if (typeof valA === 'string' && typeof valB === 'string') {
-        return sortDirection === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-      }
-
-      if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
-      if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
-      return 0;
-    });
+    return filteredData
+      .map(row => ({ row, value: valueOf(row) }))
+      .sort((a, b) => {
+        const emptyA = a.value == null || a.value === '';
+        const emptyB = b.value == null || b.value === '';
+        if (emptyA !== emptyB) return emptyA ? 1 : -1; // blanks stay last in both directions
+        return compareValues(a.value, b.value) * direction;
+      })
+      .map(entry => entry.row);
   }, [filteredData, sortColumnIndex, sortDirection, columns]);
 
   // Pagination
   const totalPages = Math.ceil(sortedData.length / pageSize) || 1;
+
+  // When a page-level filter shrinks the data, don't stay on a page that no longer exists.
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
   const paginatedData = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
@@ -130,7 +170,9 @@ export function DataTable<T extends { id?: string | number }>({
                 >
                   <div className="flex items-center gap-1.5">
                     <span>{col.header}</span>
-                    {col.sortable !== false && <ArrowUpDown className="w-3 h-3 opacity-60" />}
+                    {col.sortable !== false && (sortColumnIndex === idx
+                      ? (sortDirection === 'asc' ? <ArrowUp className="w-3 h-3 text-brand-400" /> : <ArrowDown className="w-3 h-3 text-brand-400" />)
+                      : <ArrowUpDown className="w-3 h-3 opacity-60" />)}
                   </div>
                 </th>
               ))}
