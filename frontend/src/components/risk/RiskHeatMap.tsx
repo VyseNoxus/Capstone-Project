@@ -1,5 +1,6 @@
 import React from 'react';
-import { RiskScoringMatrix } from '../../types';
+import { RiskRating, RiskScoringMatrix } from '../../types';
+import { DEFAULT_THRESHOLDS, activeRatings, ratingForScore, ratingLabel } from '../../utils/riskScoring';
 
 interface RiskHeatMapProps {
   heatmapData: Array<{
@@ -35,35 +36,16 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
     { level: 5, label: 'Catastrophic', description: '> $1M' },
   ];
 
-  // Default color matrix helper
-  const getCellRating = (l: number, i: number): 'low' | 'medium' | 'high' | 'critical' => {
-    if (matrix?.matrix_grid && matrix.matrix_grid[l - 1]?.[i - 1]) {
-      return matrix.matrix_grid[l - 1][i - 1].toLowerCase() as any;
-    }
-    const score = l * i;
-    if (score >= 20) return 'critical';
-    if (score >= 10) return 'high';
-    if (score >= 5) return 'medium';
-    return 'low';
-  };
+  // Cells take the band of their score (likelihood x impact) on the active matrix.
+  const getCellRating = (l: number, i: number): RiskRating =>
+    ratingForScore(matrix?.calculation_method === 'addition' ? l + i : l * i, matrix);
 
   const getCellData = (l: number, i: number) => {
     return heatmapData.find(d => d.likelihood === l && d.impact === i) || { count: 0, risks: [] };
   };
 
-  const colorStyles: Record<string, string> = {
-    low: 'risk-cell-low bg-emerald-950/40 border-emerald-800/50 text-emerald-400 hover:bg-emerald-900/50',
-    medium: 'risk-cell-medium bg-amber-950/40 border-amber-800/50 text-amber-400 hover:bg-amber-900/50',
-    high: 'risk-cell-high bg-orange-950/40 border-orange-800/50 text-orange-400 hover:bg-orange-900/50',
-    critical: 'risk-cell-critical bg-rose-950/50 border-rose-800/60 text-rose-300 hover:bg-rose-900/60',
-  };
-
-  const selectedRingStyles: Record<string, string> = {
-    low: 'ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/30 scale-105 z-10',
-    medium: 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/30 scale-105 z-10',
-    high: 'ring-2 ring-orange-400 shadow-lg shadow-orange-500/30 scale-105 z-10',
-    critical: 'ring-2 ring-rose-400 shadow-lg shadow-rose-500/30 scale-105 z-10',
-  };
+  const thresholds = matrix?.score_thresholds && Object.keys(matrix.score_thresholds).length ? matrix.score_thresholds : DEFAULT_THRESHOLDS;
+  const legend = activeRatings(matrix);
 
   return (
     <div className="risk-heatmap p-6 rounded-xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm shadow-sm flex flex-col">
@@ -107,12 +89,14 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
                       <button
                         key={`${l}-${i}`}
                         onClick={() => onSelectCell && onSelectCell(isSelected ? null : { likelihood: l, impact: i })}
-                        className={`h-14 rounded-xl border flex flex-col items-center justify-center p-1 transition-all duration-150 ${colorStyles[rating]} ${
-                          isSelected ? selectedRingStyles[rating] : 'hover:scale-[1.02]'
-                        }`}
+                        aria-pressed={isSelected}
+                        title={`Likelihood ${l} x Impact ${i}: ${ratingLabel(rating, matrix)}`}
+                        className={`risk-rating-badge rating-${rating} risk-heat-cell h-14 !rounded-xl flex-col !gap-0 justify-center p-1 transition-all duration-150 ${
+                          cellData.count ? '' : 'opacity-60'
+                        } ${isSelected ? 'ring-2 ring-brand-400 shadow-lg scale-105 z-10 !opacity-100' : 'hover:scale-[1.02] hover:opacity-100'}`}
                       >
                         <span className="text-lg font-bold leading-none">{cellData.count}</span>
-                        <span className="text-[10px] uppercase font-semibold opacity-70 mt-0.5">{rating}</span>
+                        <span className="text-[10px] uppercase font-semibold opacity-75 mt-0.5 truncate max-w-full">{ratingLabel(rating, matrix)}</span>
                       </button>
                     );
                   })}
@@ -143,23 +127,12 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
       </div>
 
       {/* Legend */}
-      <div className="mt-4 pt-4 border-t border-grc-700/60 flex items-center justify-center gap-6 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded-full bg-emerald-500" />
-          <span className="text-grc-300">Low (1-4)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded-full bg-amber-500" />
-          <span className="text-grc-300">Medium (5-9)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded-full bg-orange-500" />
-          <span className="text-grc-300">High (10-19)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded-full bg-rose-500" />
-          <span className="text-grc-300">Critical (20-25)</span>
-        </div>
+      <div className="mt-4 pt-4 border-t border-grc-700/60 flex flex-wrap items-center justify-center gap-3 text-xs">
+        {legend.map(rating => (
+          <span key={rating} className={`risk-rating-badge rating-${rating} px-2.5 py-0.5 text-[11px]`}>
+            {ratingLabel(rating, matrix)} ({thresholds[rating]?.[0]}-{thresholds[rating]?.[1]})
+          </span>
+        ))}
       </div>
     </div>
   );

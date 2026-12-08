@@ -259,6 +259,21 @@
 .light .semantic-badge.badge-warning { background: #ffedd5; border-color: #fdba74; color: #9a3412; }
 .light .semantic-badge.badge-danger { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
 
+/* Risk rating bands (Low -> Very High; "critical" key), used by RiskRatingBadge and the heat map legend. */
+.risk-rating-badge { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; border-radius: 9999px; border-width: 1px; font-weight: 600; }
+.risk-rating-badge.rating-low { background: #14532d; border-color: #15803d; color: #dcfce7; }
+.risk-rating-badge.rating-medium { background: #713f12; border-color: #ca8a04; color: #fef9c3; }
+.risk-rating-badge.rating-medium_high { background: #7c2d12; border-color: #ea580c; color: #ffedd5; }
+.risk-rating-badge.rating-high { background: #7f1d1d; border-color: #dc2626; color: #fee2e2; }
+.risk-rating-badge.rating-critical { background: #b91c1c; border-color: #f87171; color: #ffffff; }
+.risk-rating-badge.rating-none { background: #334155; border-color: #64748b; color: #cbd5e1; }
+.light .risk-rating-badge.rating-low { background: #dcfce7; border-color: #86efac; color: #166534; }
+.light .risk-rating-badge.rating-medium { background: #fef9c3; border-color: #fde047; color: #854d0e; }
+.light .risk-rating-badge.rating-medium_high { background: #ffedd5; border-color: #fdba74; color: #9a3412; }
+.light .risk-rating-badge.rating-high { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+.light .risk-rating-badge.rating-critical { background: #b91c1c; border-color: #991b1b; color: #ffffff; }
+.light .risk-rating-badge.rating-none { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
+
 .light .data-table { background: #ffffff; border-color: #d9e2ec; box-shadow: var(--shadow-card); }
 .light .data-table > div:first-child,
 .light .data-table thead,
@@ -269,10 +284,6 @@
 .light .data-table :is(input, select):focus { border-color: #2563eb !important; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.20); }
 .light .data-table .text-white { color: #0f172a !important; }
 .light .data-table .text-grc-200 { color: #334155 !important; }
-.light .risk-heatmap .risk-cell-low { background: #bbf7d0 !important; border-color: #86efac !important; color: #166534 !important; }
-.light .risk-heatmap .risk-cell-medium { background: #fef3c7 !important; border-color: #fcd34d !important; color: #92400e !important; }
-.light .risk-heatmap .risk-cell-high { background: #ffedd5 !important; border-color: #fdba74 !important; color: #9a3412 !important; }
-.light .risk-heatmap .risk-cell-critical { background: #fee2e2 !important; border-color: #f87171 !important; color: #991b1b !important; }
 
 /* Sidebar and header theme-aware overrides */
 .theme-sidebar {

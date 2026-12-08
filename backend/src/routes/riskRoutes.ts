@@ -2,11 +2,18 @@ import { Router } from 'express';
 import { RiskController } from '../controllers/riskController';
 import { RiskProgrammeController } from '../controllers/riskProgrammeController';
 import { authenticateJWT, requireRoles } from '../middleware/auth';
+import { memoryUpload, validateUploadedFile } from '../middleware/upload';
 
 const router = Router();
 
 // Dashboard
 router.get('/dashboard-metrics', authenticateJWT, RiskController.getDashboardMetrics);
+
+// Excel import / export of the risk workbook (all four risk sheets)
+router.get('/excel/export', authenticateJWT, RiskController.exportWorkbook);
+router.get('/excel/template', authenticateJWT, RiskController.downloadTemplate);
+router.post('/excel/import/stage', authenticateJWT, requireRoles(['admin', 'grc_user']), memoryUpload.single('file'), validateUploadedFile, RiskController.stageImport);
+router.post('/excel/import/confirm', authenticateJWT, requireRoles(['admin', 'grc_user']), RiskController.confirmImport);
 
 // Scoring Matrices (static named routes BEFORE wildcard /:matrixId)
 router.get('/matrices', authenticateJWT, RiskController.listMatrices);

@@ -9,7 +9,7 @@ interface StatusBadgeProps {
 const variants: Record<string, 'success' | 'warning' | 'danger'> = {};
 const groups: Array<['success' | 'warning' | 'danger', string[]]> = [
   ['success', ['approved', 'active', 'accepted', 'completed', 'implemented', 'effective', 'resolved', 'current', 'compliant', 'low', 'closed', 'remediated']],
-  ['warning', ['pending', 'pending_review', 'pending_approval', 'pending_verification', 'awaiting_review', 'awaiting_approval', 'under_review', 'due_soon', 'due_for_review', 'expiring', 'medium', 'partially_compliant', 'partially_implemented', 'in_progress', 'in_remediation', 'remediation_in_progress', 'treating', 'in_assessment', 'delayed']],
+  ['warning', ['pending', 'pending_review', 'pending_approval', 'pending_verification', 'awaiting_review', 'awaiting_approval', 'under_review', 'due_soon', 'due_for_review', 'expiring', 'medium', 'medium_high', 'partially_compliant', 'partially_implemented', 'in_progress', 'in_remediation', 'remediation_in_progress', 'treating', 'in_assessment', 'delayed']],
   ['danger', ['overdue', 'rejected', 'revoked', 'expired', 'ineffective', 'non_compliant', 'not_implemented', 'high', 'critical']],
 ];
 groups.forEach(([variant, statuses]) => statuses.forEach(status => { variants[status] = variant; }));

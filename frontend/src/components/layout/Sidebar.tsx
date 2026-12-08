@@ -94,8 +94,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: AlertTriangle,
       children: [
         { id: 'dashboard' as const, label: 'Dashboard' },
-        { id: 'assessments' as const, label: 'Risk Assessments', count: counts.riskAssessments },
         { id: 'register' as const, label: 'Enterprise Risk Register', count: counts.risks },
+        { id: 'assessments' as const, label: 'Risk Assessments', count: counts.riskAssessments },
         { id: 'items' as const, label: 'Risk Items', count: counts.riskItems },
         { id: 'exceptions' as const, label: 'Risk Exceptions', count: counts.deviations },
         { id: 'scoring' as const, label: 'Scoring Matrix' }

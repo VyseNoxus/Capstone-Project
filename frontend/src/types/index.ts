@@ -70,6 +70,7 @@ export interface Audit {
   audit_owner: string;
   start_date: string;
   target_completion_date: string;
+  audit_year?: number | null;
   actual_completion_date?: string;
   status: AuditStatus;
   progress: number;
@@ -108,6 +109,7 @@ export interface AuditFinding {
   actions_done?: string;
   governance_remarks?: string;
   document_reference?: string;
+  responsible_bu?: string | null;
   closure_date?: string;
   created_at: string;
   updated_at: string;
@@ -246,8 +248,16 @@ export interface PolicyActivity {
   created_at: string;
 }
 
-export type RiskRating = 'low' | 'medium' | 'high' | 'critical';
+/** Rating bands, lowest to highest. A matrix uses the bands it defines thresholds for. */
+export const RISK_RATINGS = ['low', 'medium', 'medium_high', 'high', 'critical'] as const;
+export type RiskRating = typeof RISK_RATINGS[number];
 export type RiskStatus = 'identified' | 'assessed' | 'treating' | 'monitoring' | 'accepted' | 'closed';
+
+export const RISK_RESPONSES = ['accept', 'mitigate', 'avoid', 'transfer'] as const;
+export type RiskResponse = typeof RISK_RESPONSES[number];
+
+/** How sub-factor ratings combine into likelihood or impact ('maximum' = highest factor). */
+export type FactorCalculationMethod = 'equal_average' | 'weighted_average' | 'maximum';
 
 export interface Risk {
   id: string;
@@ -261,6 +271,9 @@ export interface Risk {
   risk_date: string;
   status: RiskStatus;
   description: string;
+  identification_source?: string | null;
+  reevaluation_date?: string | null;
+  additional_details?: string | null;
   assessment?: RiskAssessment;
   treatment?: RiskTreatment;
   comments?: RiskComment[];
@@ -268,6 +281,10 @@ export interface Risk {
   updated_at: string;
 }
 
+/**
+ * A scoring factor as the frontend uses it. The API's field names (factor_key, category,
+ * is_enabled) are mapped in services/api.ts.
+ */
 export interface RiskScoringFactor {
   id: string;
   matrix_id: string;
@@ -276,25 +293,27 @@ export interface RiskScoringFactor {
   code: string;
   description?: string;
   weight: number;
-  category?: string;
   sort_order: number;
   is_active: boolean;
+  /** Criteria for each level, keyed "1".."5". */
+  level_criteria?: Record<string, string>;
 }
 
 export interface RiskAssessment {
   id?: string;
   risk_id?: string;
-  inherent_likelihood: number;
-  inherent_impact: number;
-  inherent_score: number;
-  inherent_rating: RiskRating;
-  inherent_factors?: Record<string, number>;
+  /** Inherent scoring is optional: the register template only carries current scoring. */
+  inherent_likelihood: number | null;
+  inherent_impact: number | null;
+  inherent_score: number | null;
+  inherent_rating: RiskRating | null;
+  inherent_factors?: Record<string, number> | null;
   existing_measures?: string;
   current_likelihood: number;
   current_impact: number;
   current_score: number;
   current_rating: RiskRating;
-  current_factors?: Record<string, number>;
+  current_factors?: Record<string, number> | null;
   assessor_name?: string;
   assessment_date?: string;
 }
@@ -308,11 +327,12 @@ export interface RiskTreatment {
   residual_likelihood?: number;
   residual_impact?: number;
   residual_score?: number;
-  residual_rating?: RiskRating;
-  risk_response?: string;
+  residual_rating?: RiskRating | null;
+  risk_response?: RiskResponse | null;
   remediation_date?: string;
   follow_up_actions?: string;
   progress_percent: number;
+  progress_status?: string | null;
   status: 'not_started' | 'in_progress' | 'completed' | 'delayed';
 }
 
@@ -325,28 +345,28 @@ export interface RiskComment {
   created_at: string;
 }
 
+export interface RiskScoringLevel {
+  level: number;
+  label: string;
+  description: string;
+}
+
 export interface RiskScoringMatrix {
   id: string;
   name: string;
   is_active: boolean;
-  likelihood_levels: Array<{ level: number; label: string; description: string }>;
-  impact_levels: Array<{ level: number; label: string; description: string }>;
+  likelihood_levels: RiskScoringLevel[];
+  impact_levels: RiskScoringLevel[];
   calculation_method: 'multiplication' | 'addition' | 'matrix_lookup';
-  factor_calculation_method?: 'equal_average' | 'weighted_average';
+  /** Likelihood sub-factor method. */
+  factor_calculation_method?: FactorCalculationMethod;
+  /** Impact sub-factor method. */
+  impact_factor_method?: FactorCalculationMethod;
   factors?: RiskScoringFactor[];
-  score_thresholds: {
-    low: [number, number];
-    medium: [number, number];
-    high: [number, number];
-    critical: [number, number];
-  };
-  rating_labels: {
-    low: string;
-    medium: string;
-    high: string;
-    critical: string;
-  };
-  matrix_grid?: string[][];
+  /** Inclusive [min, max] score range per band; bands without a range are not used. */
+  score_thresholds: Partial<Record<RiskRating, [number, number]>>;
+  rating_labels: Partial<Record<RiskRating, string>>;
+  matrix_grid?: string[][] | null;
 }
 
 /** Risk Management sub-views (sidebar order). */
@@ -354,7 +374,8 @@ export const RISK_VIEWS = ['dashboard', 'assessments', 'register', 'items', 'exc
 export type RiskView = typeof RISK_VIEWS[number];
 
 export type RiskAssessmentExerciseStatus = 'planned' | 'in_progress' | 'under_review' | 'completed' | 'cancelled';
-export type RiskAssessmentType = 'periodic' | 'project' | 'third_party' | 'change' | 'regulatory' | 'ad_hoc';
+/** Free text in the organisation's template; these legacy keys display with friendly labels. */
+export type RiskAssessmentType = string;
 
 /** An assessment exercise conducted in the organisation (Risk Assessments tab). */
 export interface RiskAssessmentExercise {
@@ -365,28 +386,73 @@ export interface RiskAssessmentExercise {
   scope?: string | null;
   methodology?: string | null;
   business_unit?: string | null;
+  system_name?: string | null;
+  business_owner?: string | null;
   lead_assessor: string;
-  start_date: string;
+  start_date?: string | null;
   target_end_date?: string | null;
   completed_date?: string | null;
+  next_review_date?: string | null;
   status: RiskAssessmentExerciseStatus;
+  overall_rating?: RiskRating | null;
   summary?: string | null;
+  /** Counts recorded by hand (or imported), kept alongside the counts from linked records. */
+  scenario_count?: number | null;
+  issue_count?: number | null;
+  exception_count?: number | null;
+  linked_issues?: string | null;
   item_count?: number;
   open_item_count?: number;
+  linked_exception_count?: number;
   linked_risk_count?: number;
   items?: RiskItem[];
+  exceptions?: Array<Pick<RiskDeviation, 'id' | 'deviation_code' | 'title' | 'system_name' | 'risk_owner' | 'status' | 'current_score' | 'current_rating'>>;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * The risk profile the organisation's template records for every Risk Item and Risk Exception:
+ * scenario, inherent and current scoring, treatment, and the review cycle.
+ */
+export interface RiskProfileFields {
+  system_name?: string | null;
+  category?: string | null;
+  gar_number?: string | null;
+  record_year?: number | null;
+  inherent_factors?: Record<string, number> | null;
+  inherent_likelihood?: number | null;
+  inherent_impact?: number | null;
+  inherent_score?: number | null;
+  inherent_rating?: RiskRating | null;
+  current_factors?: Record<string, number> | null;
+  current_likelihood?: number | null;
+  current_impact?: number | null;
+  current_score?: number | null;
+  current_rating?: RiskRating | null;
+  residual_rating?: RiskRating | null;
+  risk_response?: RiskResponse | null;
+  progress_status?: string | null;
+  remediation_date?: string | null;
+  reevaluation_date?: string | null;
+  remarks?: string | null;
+  last_reviewed_email_date?: string | null;
+  last_review_date?: string | null;
+  follow_up_actions?: string | null;
+  person_in_charge?: string | null;
+  cg_remarks?: string | null;
+  bu_remarks?: string | null;
 }
 
 export type RiskItemStatus = 'open' | 'in_progress' | 'closed';
 export type RiskItemSource = 'risk_assessment' | 'audit' | 'incident' | 'vulnerability' | 'third_party' | 'self_identified';
 
 /** An open/closed risk item (Risk Items tab). */
-export interface RiskItem {
+export interface RiskItem extends RiskProfileFields {
   id: string;
   item_code: string;
   title: string;
+  /** Risk scenario. */
   description?: string | null;
   assessment_id?: string | null;
   assessment_code?: string | null;
@@ -398,7 +464,9 @@ export interface RiskItem {
   severity: RiskRating;
   owner: string;
   business_unit?: string | null;
+  /** Risk treatment plan. */
   action_plan?: string | null;
+  existing_measures?: string | null;
   identified_date: string;
   due_date?: string | null;
   status: RiskItemStatus;
@@ -410,17 +478,23 @@ export interface RiskItem {
 }
 
 /** Risk Exception (stored as risk_deviations; the API and table keep the original name). */
-export interface RiskDeviation {
+export interface RiskDeviation extends RiskProfileFields {
   id: string;
   deviation_code: string;
-  system_name: string;
-  business_unit: string;
-  requestor_name: string;
+  title?: string | null;
+  risk_owner?: string | null;
+  identification_date?: string | null;
+  assessment_id?: string | null;
+  assessment_code?: string | null;
+  assessment_title?: string | null;
+  business_unit?: string | null;
+  requestor_name?: string | null;
+  /** Risk scenario. */
   description: string;
-  justification: string;
+  justification?: string | null;
   related_risk_id?: string;
   related_risk_code?: string;
-  risk_rating?: RiskRating;
+  risk_rating?: RiskRating | null;
   risk_ids?: string[];
   related_risks?: Array<{
     id: string;
@@ -432,13 +506,15 @@ export interface RiskDeviation {
     status: string;
   }>;
   highest_current_risk_rating?: RiskRating;
-  compensating_measures: string;
-  requested_start_date: string;
-  expiry_date: string;
+  /** Existing measures. */
+  compensating_measures?: string | null;
+  treatment_plan?: string | null;
+  requested_start_date?: string | null;
+  expiry_date?: string | null;
   review_status: 'pending_review' | 'under_review' | 'reviewed';
   approval_status: 'pending' | 'approved' | 'rejected';
   approver_name?: string;
-  status: 'active' | 'expired' | 'revoked' | 'pending';
+  status: 'active' | 'expired' | 'revoked' | 'pending' | 'closed';
   deviated_requirement?: string;
   review_date?: string;
   closure_reason?: string;

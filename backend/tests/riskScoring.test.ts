@@ -1,4 +1,5 @@
-import { calculateRiskScoreAndRating } from '../src/utils/riskMatrixEngine';
+import { calculateRiskScoreAndRating, invalidFactorMessage, ratingForScore, scoreFactors } from '../src/utils/riskMatrixEngine';
+import { deriveTitle } from '../src/services/riskExcelService';
 import { RiskScoringMatrix } from '../src/types';
 
 describe('Risk Scoring Matrix Engine', () => {
@@ -62,5 +63,67 @@ describe('Risk Scoring Matrix Engine', () => {
     const result = calculateRiskScoreAndRating(4, 5, additionMatrix);
     expect(result.score).toBe(9);
     expect(result.rating).toBe('critical');
+  });
+});
+
+describe('Template scoring (likelihood = rounded average, impact = highest factor)', () => {
+  const definitions = {
+    matrix: {
+      calculation_method: 'multiplication' as const,
+      factor_calculation_method: 'equal_average' as const,
+      impact_factor_method: 'maximum' as const,
+      score_thresholds: { low: [1, 4] as [number, number], medium: [5, 9] as [number, number], medium_high: [10, 14] as [number, number], high: [15, 19] as [number, number], critical: [20, 25] as [number, number] },
+    },
+    likelihoodFactors: [{ factor_key: 'discoverability' }, { factor_key: 'exploitability' }, { factor_key: 'reproducibility' }],
+    impactFactors: [{ factor_key: 'confidentiality' }, { factor_key: 'integrity' }, { factor_key: 'availability' }],
+  };
+  const factors = (d: number, e: number, r: number, c: number, i: number, a: number) =>
+    ({ discoverability: d, exploitability: e, reproducibility: r, confidentiality: c, integrity: i, availability: a });
+
+  // Expected values are the ones the organisation's Excel template calculated for its sample rows.
+  test.each([
+    ['Register RR-2020-001 current', factors(2, 1, 1, 3, 3, 2), 1, 3, 3, 'low'],
+    ['Register RR-2020-002 current', factors(3, 2, 2, 2, 2, 2), 2, 2, 4, 'low'],
+    ['Risk item 23 inherent', factors(3, 3, 3, 4, 1, 1), 3, 4, 12, 'medium_high'],
+    ['Risk item 23 current', factors(1, 1, 1, 4, 1, 1), 1, 4, 4, 'low'],
+    ['Exception RE-2025-001 inherent', factors(2, 3, 3, 4, 5, 5), 3, 5, 15, 'high'],
+    ['Exception RE-2025-001 current', factors(2, 1, 2, 4, 2, 4), 2, 4, 8, 'medium'],
+  ])('%s', (_name, input, likelihood, impact, score, rating) => {
+    expect(scoreFactors(input, definitions)).toEqual({ likelihood, impact, score, rating });
+  });
+
+  test('rounds a .5 likelihood average up, as Excel ROUND does', () => {
+    // (3 + 3 + 2 + 2) / 4 = 2.5 -> 3
+    const fourFactor = { ...definitions, likelihoodFactors: [...definitions.likelihoodFactors, { factor_key: 'extra' }] };
+    expect(scoreFactors({ ...factors(3, 3, 2, 1, 1, 1), extra: 2 }, fourFactor)?.likelihood).toBe(3);
+  });
+
+  test('returns null when no factor was rated', () => {
+    expect(scoreFactors({}, definitions)).toBeNull();
+    expect(scoreFactors(null, definitions)).toBeNull();
+  });
+
+  test('skips bands the matrix does not define', () => {
+    expect(ratingForScore(19, definitions.matrix.score_thresholds)).toBe('high');
+    expect(ratingForScore(20, definitions.matrix.score_thresholds)).toBe('critical');
+    expect(ratingForScore(25, definitions.matrix.score_thresholds)).toBe('critical');
+    expect(ratingForScore(12, { low: [1, 4], medium: [5, 9], high: [10, 25] })).toBe('high');
+  });
+
+  test('rejects factor ratings outside 1-5', () => {
+    expect(invalidFactorMessage({ integrity: 6 })).toMatch(/integrity/);
+    expect(invalidFactorMessage({ integrity: 2.5 })).toMatch(/whole number/);
+    expect(invalidFactorMessage({ integrity: 3, availability: null })).toBeNull();
+  });
+});
+
+describe('Imported register titles', () => {
+  test('uses the first sentence of the scenario, without "Summary:"', () => {
+    expect(deriveTitle('Summary: Session hijacking due to web application vulnerability leads to deletion. More text.\n\n1. Step'))
+      .toBe('Session hijacking due to web application vulnerability leads to deletion.');
+  });
+
+  test('shortens long titles', () => {
+    expect(deriveTitle('x'.repeat(200)).length).toBe(120);
   });
 });

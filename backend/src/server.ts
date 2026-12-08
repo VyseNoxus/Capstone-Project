@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import pool, { query } from './db';
 import { runMigrations } from './db/migrate';
 import { runSeed } from './db/seed';
+import { RiskScoringService } from './services/riskScoringService';
 
 dotenv.config();
 
@@ -134,8 +135,16 @@ const initializeDatabase = async (maxRetries = 10, delay = 2000): Promise<void> 
 
       // Check if demo seed data should run (only when AUTO_SEED is explicitly set to 'true')
       if (process.env.AUTO_SEED === 'true') {
-        const riskCheck = await query('SELECT COUNT(*)::int as count FROM risks');
-        if (riskCheck.rows[0]?.count === 0) {
+        // Seed only a genuinely empty database: one module being cleared (e.g. all risks deleted
+        // before an Excel import) must not trigger a full demo re-seed.
+        const dataCheck = await query(`
+          SELECT (EXISTS (SELECT 1 FROM risks)
+               OR EXISTS (SELECT 1 FROM risk_assessment_exercises)
+               OR EXISTS (SELECT 1 FROM audits)
+               OR EXISTS (SELECT 1 FROM frameworks)
+               OR EXISTS (SELECT 1 FROM documents)) AS has_data
+        `);
+        if (!dataCheck.rows[0]?.has_data) {
           console.log('AUTO_SEED=true. Populating initial demo records...');
           await runSeed();
         } else {
@@ -144,6 +153,11 @@ const initializeDatabase = async (maxRetries = 10, delay = 2000): Promise<void> 
       } else {
         console.log('AUTO_SEED is disabled. Clean database ready for manual entry.');
       }
+
+      // Keep stored risk scores in step with the active scoring matrix (e.g. after a migration
+      // changes how scores are calculated).
+      const rescored = await RiskScoringService.recalculateAll();
+      if (rescored > 0) console.log(`Re-scored ${rescored} risk record(s) with the active scoring matrix.`);
 
       return;
     } catch (err: any) {

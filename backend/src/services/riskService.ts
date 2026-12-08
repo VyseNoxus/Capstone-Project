@@ -1,7 +1,31 @@
 import { query, withTransaction } from '../db';
-import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskScoringFactor, FactorCalculationMethod } from '../types';
-import { calculateRiskScoreAndRating, calculateSubFactorAverage } from '../utils/riskMatrixEngine';
+import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskScoringFactor, FactorCalculationMethod, RISK_RATINGS, RISK_RESPONSES, RiskRating } from '../types';
+import { invalidFactorMessage } from '../utils/riskMatrixEngine';
+import { nextRecordCode } from '../utils/recordCodes';
+import { cleanFactors, RiskScoringService } from './riskScoringService';
+import { buildInsert, buildUpdate, profileValues, assertDateFields } from '../utils/riskProfile';
 import { logAuditTrail } from '../middleware/audit';
+
+const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
+const blankToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v ?? null);
+const FACTOR_METHODS: FactorCalculationMethod[] = ['equal_average', 'weighted_average', 'maximum'];
+
+const assertRating = (value: unknown, field: string) => {
+  if (value !== undefined && value !== null && value !== '' && !(RISK_RATINGS as readonly string[]).includes(String(value))) {
+    throw badRequest(`Invalid ${field}: ${value}`);
+  }
+};
+const assertResponse = (value: unknown) => {
+  if (value !== undefined && value !== null && value !== '' && !(RISK_RESPONSES as readonly string[]).includes(String(value))) {
+    throw badRequest(`Invalid risk response: ${value}`);
+  }
+};
+const assertFactors = (...sets: Array<Record<string, unknown> | null | undefined>) => {
+  for (const set of sets) {
+    const message = invalidFactorMessage(set);
+    if (message) throw badRequest(message);
+  }
+};
 
 export class RiskService {
   // =========================================================================
@@ -9,7 +33,7 @@ export class RiskService {
   // =========================================================================
   static async getDashboardMetrics(): Promise<{
     heatmap: { likelihood: number; impact: number; count: number; risks: Array<{ id: string; risk_code: string; risk_name: string; rating: string }> }[];
-    by_rating: { low: number; medium: number; high: number; critical: number };
+    by_rating: Record<RiskRating, number>;
     by_category: { category: string; count: number }[];
     by_owner: { owner: string; count: number }[];
     by_status: { status: string; count: number }[];
@@ -40,7 +64,7 @@ export class RiskService {
       }
     }
 
-    const ratingCounts = { low: 0, medium: 0, high: 0, critical: 0 };
+    const ratingCounts: Record<RiskRating, number> = { low: 0, medium: 0, medium_high: 0, high: 0, critical: 0 };
     const categoryMap: { [key: string]: number } = {};
     const ownerMap: { [key: string]: number } = {};
     const statusMap: { [key: string]: number } = {};
@@ -156,8 +180,11 @@ export class RiskService {
           'treatment_required', rt.treatment_required,
           'treatment_strategy', rt.treatment_strategy,
           'treatment_plan', rt.treatment_plan,
+          'residual_rating', rt.residual_rating,
+          'risk_response', rt.risk_response,
           'remediation_date', rt.remediation_date,
           'progress_percent', rt.progress_percent,
+          'progress_status', rt.progress_status,
           'status', rt.status
         ) as treatment
       FROM risks r
@@ -233,114 +260,86 @@ export class RiskService {
   static async createRisk(data: {
     risk_code?: string;
     risk_name: string;
-    system_name: string;
-    gar_number: string;
+    system_name?: string;
+    gar_number?: string;
     risk_owner: string;
-    category: any;
-    team_department: string;
+    category: string;
+    team_department?: string;
     risk_date: string;
     status?: any;
     description: string;
+    identification_source?: string | null;
+    reevaluation_date?: string | null;
+    additional_details?: string | null;
     assessment?: {
-      inherent_likelihood: number;
-      inherent_impact: number;
-      inherent_factors?: Record<string, number>;
+      inherent_factors?: Record<string, number> | null;
       existing_measures?: string;
-      current_likelihood: number;
-      current_impact: number;
-      current_factors?: Record<string, number>;
+      current_factors?: Record<string, number> | null;
     };
     treatment?: {
       treatment_required?: boolean;
       treatment_strategy?: any;
       treatment_plan?: string;
+      residual_rating?: RiskRating | null;
+      risk_response?: string | null;
       remediation_date?: string;
       follow_up_actions?: string;
       progress_percent?: number;
+      progress_status?: string | null;
       status?: any;
     };
-  }, user?: any): Promise<Risk> {
-    return await withTransaction(async (client) => {
-      // 1. Get active scoring matrix
-      const matrixRes = await client.query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices WHERE is_active = true LIMIT 1');
-      const matrix = matrixRes.rows[0] || null;
+  }, user?: any, options: { client?: any; keepCode?: boolean; skipAudit?: boolean } = {}): Promise<Risk> {
+    if (!data.risk_name?.trim()) throw badRequest('Risk title is required');
+    if (!data.risk_owner?.trim()) throw badRequest('Risk owner is required');
+    assertFactors(data.assessment?.inherent_factors, data.assessment?.current_factors);
+    if (!data.assessment?.current_factors || !Object.values(data.assessment.current_factors).some(v => v !== null && v !== undefined && String(v) !== '')) {
+      throw badRequest('Current risk scoring is required: rate at least one current likelihood or impact factor.');
+    }
+    assertDateFields(data, { risk_date: 'Identification date', reevaluation_date: 'Re-evaluation date' });
+    assertDateFields(data.treatment, { remediation_date: 'Remediation date' });
+    assertRating(data.treatment?.residual_rating, 'residual risk');
 
-      const year = new Date().getFullYear();
-      const sequenceKey = `risk:${year}`;
-      const sequenceRes = await client.query<{ next_value: string }>(`
-        INSERT INTO grc_number_sequences (sequence_key, next_value)
-        VALUES ($1, 2)
-        ON CONFLICT (sequence_key) DO UPDATE SET
-          next_value = grc_number_sequences.next_value + 1,
-          updated_at = CURRENT_TIMESTAMP
-        RETURNING next_value
-      `, [sequenceKey]);
-      const sequenceNumber = Number(sequenceRes.rows[0].next_value) - 1;
-      const riskCode = `RSK-${year}-${String(sequenceNumber).padStart(3, '0')}`;
+    const work = async (client: any) => {
+      const definitions = await RiskScoringService.loadDefinitions(client);
+      const riskCode = options.keepCode && data.risk_code?.trim()
+        ? data.risk_code.trim()
+        : await nextRecordCode(client, 'RR', 'risk', 'risks', 'risk_code');
 
-      // 2. Create Risk
-      const riskInsert = await client.query<Risk>(`
+      const riskInsert = await client.query(`
         INSERT INTO risks (
-          risk_code, risk_name, system_name, gar_number, owner_id, risk_owner,
-          category, team_department, risk_date, status, description
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          risk_code, risk_name, system_name, gar_number, owner_id, risk_owner, category, team_department,
+          risk_date, status, description, identification_source, reevaluation_date, additional_details
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         RETURNING *
       `, [
         riskCode,
-        data.risk_name,
-        data.system_name,
-        data.gar_number,
+        data.risk_name.trim(),
+        data.system_name?.trim() || '',
+        data.gar_number?.trim() || '',
         user?.userId || null,
-        data.risk_owner,
-        data.category,
-        data.team_department,
-        data.risk_date || new Date().toISOString().split('T')[0],
+        data.risk_owner.trim(),
+        data.category?.trim() || 'Uncategorised',
+        data.team_department?.trim() || '',
+        blankToNull(data.risk_date) || new Date().toISOString().split('T')[0],
         data.status || 'identified',
-        data.description
+        data.description || '',
+        blankToNull(data.identification_source),
+        blankToNull(data.reevaluation_date),
+        blankToNull(data.additional_details),
       ]);
+      const createdRisk: Risk = riskInsert.rows[0];
 
-      const createdRisk = riskInsert.rows[0];
+      // Current scoring is required for a register entry; without factors it defaults to 3 / 3.
+      const inherentFactors = cleanFactors(data.assessment?.inherent_factors);
+      const currentFactors = cleanFactors(data.assessment?.current_factors);
+      const inherent = RiskScoringService.score(inherentFactors, definitions);
+      const current = RiskScoringService.score(currentFactors, definitions)
+        || RiskScoringService.score(
+          Object.fromEntries([...definitions.likelihoodFactors, ...definitions.impactFactors].map(f => [f.factor_key, 3])),
+          definitions
+        );
 
-      // 3. Create Assessment if provided
-      const assessData = data.assessment || {
-        inherent_likelihood: 3,
-        inherent_impact: 3,
-        current_likelihood: 3,
-        current_impact: 3,
-        existing_measures: ''
-      };
-
-      const matrixId = matrix?.id || '55555555-5555-5555-5555-555555555555';
-      const factorsRes = await client.query<RiskScoringFactor>(
-        'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 AND is_enabled = true ORDER BY sort_order ASC',
-        [matrixId]
-      );
-      const factors = factorsRes.rows;
-      const likelihoodFactors = factors.filter(f => f.category === 'likelihood');
-      const impactFactors = factors.filter(f => f.category === 'impact');
-
-      let inherentL = assessData.inherent_likelihood || 3;
-      let inherentI = assessData.inherent_impact || 3;
-      let currentL = assessData.current_likelihood || 3;
-      let currentI = assessData.current_impact || 3;
-
-      if (assessData.inherent_factors && likelihoodFactors.length > 0) {
-        inherentL = calculateSubFactorAverage(assessData.inherent_factors, likelihoodFactors, matrix?.factor_calculation_method);
-      }
-      if (assessData.inherent_factors && impactFactors.length > 0) {
-        inherentI = calculateSubFactorAverage(assessData.inherent_factors, impactFactors, matrix?.factor_calculation_method);
-      }
-      if (assessData.current_factors && likelihoodFactors.length > 0) {
-        currentL = calculateSubFactorAverage(assessData.current_factors, likelihoodFactors, matrix?.factor_calculation_method);
-      }
-      if (assessData.current_factors && impactFactors.length > 0) {
-        currentI = calculateSubFactorAverage(assessData.current_factors, impactFactors, matrix?.factor_calculation_method);
-      }
-
-      const inherentCalc = calculateRiskScoreAndRating(inherentL, inherentI, matrix);
-      const currentCalc = calculateRiskScoreAndRating(currentL, currentI, matrix);
-
-      const assessInsert = await client.query<RiskAssessment>(`
+      const assessInsert = await client.query(`
         INSERT INTO risk_assessments (
           risk_id, matrix_id, inherent_likelihood, inherent_impact, inherent_score, inherent_rating, inherent_factors,
           existing_measures, current_likelihood, current_impact, current_score, current_rating, current_factors,
@@ -349,68 +348,67 @@ export class RiskService {
         RETURNING *
       `, [
         createdRisk.id,
-        matrix?.id || null,
-        inherentL,
-        inherentI,
-        inherentCalc.score,
-        inherentCalc.rating,
-        assessData.inherent_factors ? JSON.stringify(assessData.inherent_factors) : null,
-        assessData.existing_measures || null,
-        currentL,
-        currentI,
-        currentCalc.score,
-        currentCalc.rating,
-        assessData.current_factors ? JSON.stringify(assessData.current_factors) : null,
+        definitions.matrix?.id || null,
+        inherent?.likelihood ?? null,
+        inherent?.impact ?? null,
+        inherent?.score ?? null,
+        inherent?.rating ?? null,
+        inherentFactors ? JSON.stringify(inherentFactors) : null,
+        blankToNull(data.assessment?.existing_measures),
+        current?.likelihood ?? 3,
+        current?.impact ?? 3,
+        current?.score ?? 9,
+        current?.rating ?? 'medium',
+        currentFactors ? JSON.stringify(currentFactors) : null,
         user?.userId || null,
         user?.fullName || 'Assessor'
       ]);
-
       createdRisk.assessment = assessInsert.rows[0];
 
-      // 4. Create Treatment
-      const treatData = data.treatment || {
-        treatment_required: true,
-        treatment_strategy: 'mitigate',
-        treatment_plan: '',
-        progress_percent: 0,
-        status: 'not_started'
-      };
-
-      const treatInsert = await client.query<RiskTreatment>(`
+      const treatData = data.treatment || {};
+      assertResponse(treatData.risk_response);
+      const treatInsert = await client.query(`
         INSERT INTO risk_treatments (
-          risk_id, treatment_required, treatment_strategy, treatment_plan,
-          remediation_date, follow_up_actions, progress_percent, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          risk_id, treatment_required, treatment_strategy, treatment_plan, residual_rating, risk_response,
+          remediation_date, follow_up_actions, progress_percent, progress_status, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING *
       `, [
         createdRisk.id,
         treatData.treatment_required ?? true,
-        treatData.treatment_strategy || 'mitigate',
-        treatData.treatment_plan || null,
-        treatData.remediation_date || null,
-        treatData.follow_up_actions || null,
+        treatData.treatment_strategy || (treatData.risk_response && treatData.risk_response !== '' ? treatData.risk_response : 'mitigate'),
+        blankToNull(treatData.treatment_plan),
+        blankToNull(treatData.residual_rating),
+        blankToNull(treatData.risk_response),
+        blankToNull(treatData.remediation_date),
+        blankToNull(treatData.follow_up_actions),
         treatData.progress_percent || 0,
+        blankToNull(treatData.progress_status),
         treatData.status || 'not_started'
       ]);
-
       createdRisk.treatment = treatInsert.rows[0];
-
-      await logAuditTrail({
-        userId: user?.userId,
-        userName: user?.fullName || 'System',
-        userRole: user?.role || 'system',
-        action: 'CREATE_RISK',
-        module: 'risk',
-        recordId: createdRisk.id,
-        recordName: `${createdRisk.risk_code} - ${createdRisk.risk_name}`,
-        newValue: createdRisk
-      });
-
       return createdRisk;
+    };
+
+    const createdRisk = options.client ? await work(options.client) : await withTransaction(work);
+    if (options.skipAudit) return createdRisk;
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'CREATE_RISK',
+      module: 'risk',
+      recordId: createdRisk.id,
+      recordName: `${createdRisk.risk_code} - ${createdRisk.risk_name}`,
+      newValue: createdRisk
     });
+
+    return createdRisk;
   }
 
   static async updateRisk(id: string, updates: Partial<Risk>, user?: any): Promise<Risk> {
+    assertDateFields(updates as Record<string, any>, { risk_date: 'Identification date', reevaluation_date: 'Re-evaluation date' });
     const currentRes = await query<Risk>('SELECT * FROM risks WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) {
       const err: any = new Error('Risk not found');
@@ -418,6 +416,8 @@ export class RiskService {
       throw err;
     }
     const current = currentRes.rows[0];
+    if (updates.risk_name !== undefined && !String(updates.risk_name).trim()) throw badRequest('Risk title cannot be empty');
+    const has = (key: keyof Risk) => updates[key] !== undefined;
 
     const res = await query<Risk>(`
       UPDATE risks SET
@@ -431,20 +431,26 @@ export class RiskService {
         risk_date = COALESCE($8, risk_date),
         status = COALESCE($9, status),
         description = COALESCE($10, description),
+        identification_source = CASE WHEN $11::boolean THEN $12 ELSE identification_source END,
+        reevaluation_date = CASE WHEN $13::boolean THEN $14::date ELSE reevaluation_date END,
+        additional_details = CASE WHEN $15::boolean THEN $16 ELSE additional_details END,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $11
+      WHERE id = $17
       RETURNING *
     `, [
-      updates.risk_name,
+      typeof updates.risk_name === 'string' ? updates.risk_name.trim() : undefined,
       updates.system_name,
       updates.gar_number,
       updates.owner_id,
       updates.risk_owner,
       updates.category,
       updates.team_department,
-      updates.risk_date,
+      blankToNull(updates.risk_date),
       updates.status,
       updates.description,
+      has('identification_source'), blankToNull(updates.identification_source),
+      has('reevaluation_date'), blankToNull(updates.reevaluation_date),
+      has('additional_details'), blankToNull(updates.additional_details),
       id
     ]);
 
@@ -465,139 +471,59 @@ export class RiskService {
     return updated;
   }
 
+  /**
+   * Re-scores a register risk from its factor ratings. Inherent scoring is optional and is
+   * cleared when inherent_factors is sent as null.
+   */
   static async updateAssessment(riskId: string, data: Partial<RiskAssessment>, user?: any): Promise<RiskAssessment> {
-    const matrixRes = await query<RiskScoringMatrix>('SELECT * FROM risk_scoring_matrices WHERE is_active = true LIMIT 1');
-    const matrix = matrixRes.rows[0] || null;
+    assertFactors(data.inherent_factors, data.current_factors);
+    const definitions = await RiskScoringService.loadDefinitions();
 
     const currentRes = await query<RiskAssessment>('SELECT * FROM risk_assessments WHERE risk_id = $1', [riskId]);
     const current = currentRes.rows[0];
 
-    // Fetch active factors for matrix
-    const matrixId = matrix?.id || '55555555-5555-5555-5555-555555555555';
-    const factorsRes = await query<RiskScoringFactor>(
-      'SELECT * FROM risk_scoring_factors WHERE matrix_id = $1 AND is_enabled = true ORDER BY sort_order ASC',
-      [matrixId]
-    );
-    const factors = factorsRes.rows;
-    const likelihoodFactors = factors.filter(f => f.category === 'likelihood');
-    const impactFactors = factors.filter(f => f.category === 'impact');
+    const inherentFactors = data.inherent_factors !== undefined ? cleanFactors(data.inherent_factors) : cleanFactors(current?.inherent_factors);
+    const currentFactors = data.current_factors !== undefined ? cleanFactors(data.current_factors) : cleanFactors(current?.current_factors);
+    const inherent = RiskScoringService.score(inherentFactors, definitions);
+    const currentScore = RiskScoringService.score(currentFactors, definitions);
+    if (!currentScore) throw badRequest('Current risk scoring is required: rate at least one current likelihood or impact factor.');
 
-    const inherentFactors = data.inherent_factors || current?.inherent_factors || null;
-    const currentFactors = data.current_factors || current?.current_factors || null;
+    const values = [
+      definitions.matrix?.id || null,
+      inherent?.likelihood ?? null,
+      inherent?.impact ?? null,
+      inherent?.score ?? null,
+      inherent?.rating ?? null,
+      inherentFactors ? JSON.stringify(inherentFactors) : null,
+      data.existing_measures !== undefined ? blankToNull(data.existing_measures) : (current?.existing_measures ?? null),
+      currentScore.likelihood,
+      currentScore.impact,
+      currentScore.score,
+      currentScore.rating,
+      currentFactors ? JSON.stringify(currentFactors) : null,
+      user?.userId || null,
+      user?.fullName || 'Assessor',
+      riskId,
+    ];
 
-    // Validate 1-5 range for any provided factors
-    if (data.inherent_factors) {
-      for (const [k, v] of Object.entries(data.inherent_factors)) {
-        const val = Number(v);
-        if (isNaN(val) || val < 1 || val > 5) {
-          const err: any = new Error(`Factor "${k}" value (${v}) must be between 1 and 5`);
-          err.statusCode = 400;
-          throw err;
-        }
-      }
-    }
-    if (data.current_factors) {
-      for (const [k, v] of Object.entries(data.current_factors)) {
-        const val = Number(v);
-        if (isNaN(val) || val < 1 || val > 5) {
-          const err: any = new Error(`Factor "${k}" value (${v}) must be between 1 and 5`);
-          err.statusCode = 400;
-          throw err;
-        }
-      }
-    }
-
-    let inherentL = data.inherent_likelihood ?? current?.inherent_likelihood ?? 3;
-    let inherentI = data.inherent_impact ?? current?.inherent_impact ?? 3;
-    let currentL = data.current_likelihood ?? current?.current_likelihood ?? 3;
-    let currentI = data.current_impact ?? current?.current_impact ?? 3;
-
-    if (inherentFactors && likelihoodFactors.length > 0) {
-      inherentL = calculateSubFactorAverage(inherentFactors, likelihoodFactors, matrix?.factor_calculation_method);
-    }
-    if (inherentFactors && impactFactors.length > 0) {
-      inherentI = calculateSubFactorAverage(inherentFactors, impactFactors, matrix?.factor_calculation_method);
-    }
-    if (currentFactors && likelihoodFactors.length > 0) {
-      currentL = calculateSubFactorAverage(currentFactors, likelihoodFactors, matrix?.factor_calculation_method);
-    }
-    if (currentFactors && impactFactors.length > 0) {
-      currentI = calculateSubFactorAverage(currentFactors, impactFactors, matrix?.factor_calculation_method);
-    }
-
-    inherentL = Math.round(inherentL);
-    inherentI = Math.round(inherentI);
-    currentL = Math.round(currentL);
-    currentI = Math.round(currentI);
-
-    const inherentCalc = calculateRiskScoreAndRating(inherentL, inherentI, matrix);
-    const currentCalc = calculateRiskScoreAndRating(currentL, currentI, matrix);
-
-    let res;
-    if (current) {
-      res = await query<RiskAssessment>(`
+    const res = current
+      ? await query<RiskAssessment>(`
         UPDATE risk_assessments SET
-          matrix_id = $1,
-          inherent_likelihood = $2,
-          inherent_impact = $3,
-          inherent_score = $4,
-          inherent_rating = $5,
-          inherent_factors = $6,
-          existing_measures = COALESCE($7, existing_measures),
-          current_likelihood = $8,
-          current_impact = $9,
-          current_score = $10,
-          current_rating = $11,
-          current_factors = $12,
-          assessor_id = $13,
-          assessor_name = $14,
-          assessment_date = CURRENT_DATE,
-          updated_at = CURRENT_TIMESTAMP
+          matrix_id = $1, inherent_likelihood = $2, inherent_impact = $3, inherent_score = $4, inherent_rating = $5,
+          inherent_factors = $6, existing_measures = $7, current_likelihood = $8, current_impact = $9,
+          current_score = $10, current_rating = $11, current_factors = $12, assessor_id = $13, assessor_name = $14,
+          assessment_date = CURRENT_DATE, updated_at = CURRENT_TIMESTAMP
         WHERE risk_id = $15
         RETURNING *
-      `, [
-        matrix?.id || null,
-        inherentL,
-        inherentI,
-        inherentCalc.score,
-        inherentCalc.rating,
-        inherentFactors ? JSON.stringify(inherentFactors) : null,
-        data.existing_measures,
-        currentL,
-        currentI,
-        currentCalc.score,
-        currentCalc.rating,
-        currentFactors ? JSON.stringify(currentFactors) : null,
-        user?.userId || null,
-        user?.fullName || 'Assessor',
-        riskId
-      ]);
-    } else {
-      res = await query<RiskAssessment>(`
+      `, values)
+      : await query<RiskAssessment>(`
         INSERT INTO risk_assessments (
-          risk_id, matrix_id, inherent_likelihood, inherent_impact, inherent_score, inherent_rating,
-          inherent_factors, existing_measures, current_likelihood, current_impact, current_score, current_rating,
-          current_factors, assessor_id, assessor_name, assessment_date
+          matrix_id, inherent_likelihood, inherent_impact, inherent_score, inherent_rating, inherent_factors,
+          existing_measures, current_likelihood, current_impact, current_score, current_rating, current_factors,
+          assessor_id, assessor_name, risk_id, assessment_date
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CURRENT_DATE)
         RETURNING *
-      `, [
-        riskId,
-        matrix?.id || null,
-        inherentL,
-        inherentI,
-        inherentCalc.score,
-        inherentCalc.rating,
-        inherentFactors ? JSON.stringify(inherentFactors) : null,
-        data.existing_measures || null,
-        currentL,
-        currentI,
-        currentCalc.score,
-        currentCalc.rating,
-        currentFactors ? JSON.stringify(currentFactors) : null,
-        user?.userId || null,
-        user?.fullName || 'Assessor'
-      ]);
-    }
+      `, values);
 
     const updated = res.rows[0];
 
@@ -617,6 +543,9 @@ export class RiskService {
   }
 
   static async updateTreatment(riskId: string, data: Partial<RiskTreatment>, user?: any): Promise<RiskTreatment> {
+    assertRating(data.residual_rating, 'residual risk');
+    assertResponse(data.risk_response);
+    assertDateFields(data as Record<string, any>, { remediation_date: 'Remediation date' });
     const currentRes = await query<RiskTreatment>('SELECT * FROM risk_treatments WHERE risk_id = $1', [riskId]);
     const current = currentRes.rows[0];
 
@@ -626,41 +555,49 @@ export class RiskService {
         UPDATE risk_treatments SET
           treatment_required = COALESCE($1, treatment_required),
           treatment_strategy = COALESCE($2, treatment_strategy),
-          treatment_plan = COALESCE($3, treatment_plan),
+          treatment_plan = CASE WHEN $16::boolean THEN $3 ELSE treatment_plan END,
           residual_likelihood = COALESCE($4, residual_likelihood),
           residual_impact = COALESCE($5, residual_impact),
           residual_score = COALESCE($6, residual_score),
-          residual_rating = COALESCE($7, residual_rating),
-          risk_response = COALESCE($8, risk_response),
-          remediation_date = COALESCE($9, remediation_date),
-          follow_up_actions = COALESCE($10, follow_up_actions),
+          residual_rating = CASE WHEN $17::boolean THEN $7 ELSE residual_rating END,
+          risk_response = CASE WHEN $18::boolean THEN $8 ELSE risk_response END,
+          remediation_date = CASE WHEN $19::boolean THEN $9::date ELSE remediation_date END,
+          follow_up_actions = CASE WHEN $20::boolean THEN $10 ELSE follow_up_actions END,
           progress_percent = COALESCE($11, progress_percent),
           status = COALESCE($12, status),
+          progress_status = CASE WHEN $14::boolean THEN $15 ELSE progress_status END,
           updated_at = CURRENT_TIMESTAMP
         WHERE risk_id = $13
         RETURNING *
       `, [
         data.treatment_required,
         data.treatment_strategy,
-        data.treatment_plan,
+        blankToNull(data.treatment_plan),
         data.residual_likelihood,
         data.residual_impact,
         data.residual_score,
-        data.residual_rating,
-        data.risk_response,
-        data.remediation_date,
-        data.follow_up_actions,
+        blankToNull(data.residual_rating),
+        blankToNull(data.risk_response),
+        blankToNull(data.remediation_date),
+        blankToNull(data.follow_up_actions),
         data.progress_percent,
         data.status,
-        riskId
+        riskId,
+        data.progress_status !== undefined,
+        blankToNull(data.progress_status),
+        data.treatment_plan !== undefined,
+        data.residual_rating !== undefined,
+        data.risk_response !== undefined,
+        data.remediation_date !== undefined,
+        data.follow_up_actions !== undefined
       ]);
     } else {
       res = await query<RiskTreatment>(`
         INSERT INTO risk_treatments (
           risk_id, treatment_required, treatment_strategy, treatment_plan,
           residual_likelihood, residual_impact, residual_score, residual_rating,
-          risk_response, remediation_date, follow_up_actions, progress_percent, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          risk_response, remediation_date, follow_up_actions, progress_percent, status, progress_status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         RETURNING *
       `, [
         riskId,
@@ -675,7 +612,8 @@ export class RiskService {
         data.remediation_date || null,
         data.follow_up_actions || null,
         data.progress_percent || 0,
-        data.status || 'not_started'
+        data.status || 'not_started',
+        blankToNull(data.progress_status)
       ]);
     }
 
@@ -768,10 +706,12 @@ export class RiskService {
   }
 
   static async createFactor(matrixId: string, data: Partial<RiskScoringFactor>, user?: any): Promise<RiskScoringFactor> {
-    const factorKey = (data.factor_key || data.name || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
+    this.validateFactor(data, true);
+    const factorKey = (data.factor_key || data.name || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
+    if (!factorKey.replace(/_/g, '')) throw badRequest('Factor name is required');
     const res = await query<RiskScoringFactor>(`
-      INSERT INTO risk_scoring_factors (matrix_id, factor_key, name, category, description, weight, is_enabled, sort_order)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      INSERT INTO risk_scoring_factors (matrix_id, factor_key, name, category, description, weight, is_enabled, sort_order, level_criteria)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *
     `, [
       matrixId,
@@ -781,9 +721,11 @@ export class RiskService {
       data.description || null,
       data.weight ?? 1.0,
       data.is_enabled ?? true,
-      data.sort_order ?? 0
+      data.sort_order ?? 0,
+      JSON.stringify(data.level_criteria || {})
     ]);
     const created = res.rows[0];
+    await RiskScoringService.recalculateAll();
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
@@ -798,6 +740,7 @@ export class RiskService {
   }
 
   static async updateFactor(factorId: string, data: Partial<RiskScoringFactor>, user?: any): Promise<RiskScoringFactor> {
+    this.validateFactor(data, false);
     const res = await query<RiskScoringFactor>(`
       UPDATE risk_scoring_factors SET
         name = COALESCE($1, name),
@@ -806,8 +749,9 @@ export class RiskService {
         weight = COALESCE($4, weight),
         is_enabled = COALESCE($5, is_enabled),
         sort_order = COALESCE($6, sort_order),
+        level_criteria = COALESCE($7, level_criteria),
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $7
+      WHERE id = $8
       RETURNING *
     `, [
       data.name,
@@ -816,9 +760,12 @@ export class RiskService {
       data.weight,
       data.is_enabled,
       data.sort_order,
+      data.level_criteria ? JSON.stringify(data.level_criteria) : null,
       factorId
     ]);
     const updated = res.rows[0];
+    if (!updated) throw Object.assign(new Error('Scoring factor not found'), { statusCode: 404 });
+    await RiskScoringService.recalculateAll();
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
@@ -834,6 +781,7 @@ export class RiskService {
 
   static async deleteFactor(factorId: string, user?: any): Promise<void> {
     await query('DELETE FROM risk_scoring_factors WHERE id = $1', [factorId]);
+    await RiskScoringService.recalculateAll();
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
@@ -844,15 +792,25 @@ export class RiskService {
     });
   }
 
-  static async updateCalculationMethod(matrixId: string, method: FactorCalculationMethod, user?: any): Promise<RiskScoringMatrix> {
+  /** Likelihood (factor_calculation_method) and/or impact (impact_factor_method) aggregation. */
+  static async updateCalculationMethod(
+    matrixId: string,
+    methods: { factor_calculation_method?: FactorCalculationMethod; impact_factor_method?: FactorCalculationMethod },
+    user?: any
+  ): Promise<RiskScoringMatrix> {
+    for (const method of [methods.factor_calculation_method, methods.impact_factor_method]) {
+      if (method !== undefined && !FACTOR_METHODS.includes(method)) throw badRequest(`Invalid factor calculation method: ${method}`);
+    }
     const res = await query<RiskScoringMatrix>(`
       UPDATE risk_scoring_matrices SET
-        factor_calculation_method = $1,
+        factor_calculation_method = COALESCE($1, factor_calculation_method),
+        impact_factor_method = COALESCE($2, impact_factor_method),
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $2
+      WHERE id = $3
       RETURNING *
-    `, [method, matrixId]);
+    `, [methods.factor_calculation_method || null, methods.impact_factor_method || null, matrixId]);
     const updated = res.rows[0];
+    await RiskScoringService.recalculateAll();
     await logAuditTrail({
       userId: user?.userId,
       userName: user?.fullName || 'System',
@@ -860,13 +818,48 @@ export class RiskService {
       action: 'UPDATE_FACTOR_CALCULATION_METHOD',
       module: 'risk',
       recordId: matrixId,
-      newValue: { factor_calculation_method: method }
+      newValue: methods
     });
     return updated;
   }
 
+  private static validateFactor(data: Partial<RiskScoringFactor>, isCreate: boolean) {
+    if ((isCreate || data.name !== undefined) && !String(data.name ?? '').trim()) throw badRequest('Factor name is required');
+    if (data.category !== undefined && data.category !== null && !['likelihood', 'impact'].includes(String(data.category))) {
+      throw badRequest(`Invalid factor category "${data.category}". Use likelihood or impact.`);
+    }
+    if (data.weight !== undefined && data.weight !== null && String(data.weight) !== '') {
+      const weight = Number(data.weight);
+      if (!Number.isFinite(weight) || weight <= 0 || weight > 100) throw badRequest('Factor weight must be a number greater than 0 and no more than 100.');
+    }
+  }
+
+  private static validateThresholds(thresholds: RiskScoringMatrix['score_thresholds'] | undefined) {
+    if (!thresholds) return;
+    const bands = RISK_RATINGS
+      .map(rating => ({ rating, range: thresholds[rating] }))
+      .filter((band): band is { rating: RiskRating; range: [number, number] } => Array.isArray(band.range));
+    if (bands.length === 0) throw badRequest('At least one rating band is required');
+    for (const { rating, range } of bands) {
+      if (!range.every(value => Number.isFinite(Number(value))) || Number(range[0]) > Number(range[1])) {
+        throw badRequest(`The ${rating.replace('_', ' ')} band must have a minimum no greater than its maximum`);
+      }
+    }
+    for (let i = 1; i < bands.length; i++) {
+      if (Number(bands[i].range[0]) <= Number(bands[i - 1].range[1])) {
+        throw badRequest(`Rating bands overlap: ${bands[i - 1].rating.replace('_', ' ')} and ${bands[i].rating.replace('_', ' ')}`);
+      }
+    }
+  }
+
   static async saveMatrix(data: Partial<RiskScoringMatrix>, user?: any): Promise<RiskScoringMatrix> {
-    return await withTransaction(async (client) => {
+    if (data.name !== undefined && !String(data.name ?? '').trim()) throw badRequest('Matrix name is required');
+    this.validateThresholds(data.score_thresholds);
+    for (const method of [data.factor_calculation_method, data.impact_factor_method]) {
+      if (method !== undefined && !FACTOR_METHODS.includes(method)) throw badRequest(`Invalid factor calculation method: ${method}`);
+    }
+    const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
+    const saved = await withTransaction(async (client) => {
       if (data.is_active) {
         await client.query('UPDATE risk_scoring_matrices SET is_active = false');
       }
@@ -881,60 +874,64 @@ export class RiskService {
             impact_levels = COALESCE($4, impact_levels),
             calculation_method = COALESCE($5, calculation_method),
             factor_calculation_method = COALESCE($6, factor_calculation_method),
-            score_thresholds = COALESCE($7, score_thresholds),
-            rating_labels = COALESCE($8, rating_labels),
-            matrix_grid = COALESCE($9, matrix_grid),
+            impact_factor_method = COALESCE($7, impact_factor_method),
+            score_thresholds = COALESCE($8, score_thresholds),
+            rating_labels = COALESCE($9, rating_labels),
+            matrix_grid = COALESCE($10, matrix_grid),
             updated_at = CURRENT_TIMESTAMP
-          WHERE id = $10
+          WHERE id = $11
           RETURNING *
         `, [
           data.name,
           data.is_active,
-          JSON.stringify(data.likelihood_levels),
-          JSON.stringify(data.impact_levels),
+          json(data.likelihood_levels),
+          json(data.impact_levels),
           data.calculation_method,
           data.factor_calculation_method,
-          JSON.stringify(data.score_thresholds),
-          JSON.stringify(data.rating_labels),
-          JSON.stringify(data.matrix_grid),
+          data.impact_factor_method,
+          json(data.score_thresholds),
+          json(data.rating_labels),
+          json(data.matrix_grid),
           data.id
         ]);
       } else {
         res = await client.query<RiskScoringMatrix>(`
           INSERT INTO risk_scoring_matrices (
             name, is_active, likelihood_levels, impact_levels, calculation_method,
-            factor_calculation_method, score_thresholds, rating_labels, matrix_grid, created_by
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            factor_calculation_method, impact_factor_method, score_thresholds, rating_labels, matrix_grid, created_by
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
           RETURNING *
         `, [
           data.name || 'Custom Enterprise Scoring Matrix',
           data.is_active ?? true,
-          JSON.stringify(data.likelihood_levels),
-          JSON.stringify(data.impact_levels),
+          json(data.likelihood_levels),
+          json(data.impact_levels),
           data.calculation_method || 'multiplication',
           data.factor_calculation_method || 'equal_average',
-          JSON.stringify(data.score_thresholds),
-          JSON.stringify(data.rating_labels),
-          JSON.stringify(data.matrix_grid),
+          data.impact_factor_method || 'maximum',
+          json(data.score_thresholds),
+          json(data.rating_labels),
+          json(data.matrix_grid),
           user?.userId || null
         ]);
       }
-
-      const saved = res.rows[0];
-
-      await logAuditTrail({
-        userId: user?.userId,
-        userName: user?.fullName || 'System',
-        userRole: user?.role || 'system',
-        action: 'UPDATE_SCORING_MATRIX',
-        module: 'risk',
-        recordId: saved.id,
-        recordName: saved.name,
-        newValue: saved
-      });
-
-      return saved;
+      const row = res.rows[0];
+      await RiskScoringService.recalculateAll(client);
+      return row;
     });
+
+    await logAuditTrail({
+      userId: user?.userId,
+      userName: user?.fullName || 'System',
+      userRole: user?.role || 'system',
+      action: 'UPDATE_SCORING_MATRIX',
+      module: 'risk',
+      recordId: saved.id,
+      recordName: saved.name,
+      newValue: saved
+    });
+
+    return saved;
   }
 
   // =========================================================================
@@ -946,6 +943,7 @@ export class RiskService {
     let sql = `
       SELECT rd.*,
         CASE WHEN rd.status = 'active' AND rd.expiry_date < CURRENT_DATE THEN 'expired' ELSE rd.status END AS status,
+        ex.assessment_code, ex.title AS assessment_title,
         COUNT(rdr.risk_id)::int AS linked_risk_count,
         COALESCE(json_agg(json_build_object(
           'id', r.id,
@@ -957,9 +955,10 @@ export class RiskService {
           'status', r.status
         ) ORDER BY r.risk_code) FILTER (WHERE r.id IS NOT NULL), '[]'::json) AS related_risks,
         (array_agg(ra.current_rating ORDER BY CASE ra.current_rating
-          WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC)
+          WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium_high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC)
           FILTER (WHERE ra.current_rating IS NOT NULL))[1] AS highest_current_risk_rating
       FROM risk_deviations rd
+      LEFT JOIN risk_assessment_exercises ex ON ex.id = rd.assessment_id
       LEFT JOIN risk_deviation_risks rdr ON rdr.deviation_id = rd.id
       LEFT JOIN risks r ON r.id = rdr.risk_id
       LEFT JOIN risk_assessments ra ON ra.risk_id = r.id
@@ -980,75 +979,120 @@ export class RiskService {
     }
 
     if (isClean(filters?.search)) {
-      sql += ` AND (rd.deviation_code ILIKE $${idx} OR rd.system_name ILIKE $${idx} OR rd.description ILIKE $${idx} OR rd.requestor_name ILIKE $${idx})`;
+      sql += ` AND (rd.deviation_code ILIKE $${idx} OR rd.title ILIKE $${idx} OR rd.system_name ILIKE $${idx} OR rd.description ILIKE $${idx} OR rd.risk_owner ILIKE $${idx} OR rd.gar_number ILIKE $${idx})`;
       params.push(`%${filters!.search}%`);
       idx++;
     }
 
-    sql += ' GROUP BY rd.id ORDER BY rd.expiry_date ASC';
+    sql += ' GROUP BY rd.id, ex.assessment_code, ex.title ORDER BY rd.current_score DESC NULLS LAST, rd.deviation_code';
 
     const res = await query<RiskDeviation>(sql, params);
     return res.rows;
   }
 
-  static async createDeviation(data: Partial<RiskDeviation>, user?: any): Promise<RiskDeviation> {
-    const created = await withTransaction(async (client) => {
-      const year = new Date().getFullYear();
-      const sequenceKey = `deviation:${year}`;
-      const sequenceRes = await client.query<{ next_value: string }>(`
-        INSERT INTO grc_number_sequences (sequence_key, next_value)
-        VALUES ($1, 2)
-        ON CONFLICT (sequence_key) DO UPDATE SET
-          next_value = grc_number_sequences.next_value + 1,
-          updated_at = CURRENT_TIMESTAMP
-        RETURNING next_value
-      `, [sequenceKey]);
-      const deviationCode = `EXC-${year}-${String(Number(sequenceRes.rows[0].next_value) - 1).padStart(3, '0')}`;
+  /** Columns specific to Risk Exceptions (the template profile is handled by profileValues). */
+  private static deviationValues(data: Partial<RiskDeviation>, current?: RiskDeviation | null): Record<string, unknown> {
+    const values: Record<string, unknown> = {};
+    const text = (key: keyof RiskDeviation, column: string = key as string) => {
+      if (!current || data[key] !== undefined) values[column] = blankToNull(typeof data[key] === 'string' ? (data[key] as string).trim() : data[key]);
+    };
+    text('title');
+    text('risk_owner');
+    text('business_unit');
+    text('requestor_name');
+    text('justification');
+    text('compensating_measures');
+    text('treatment_plan');
+    text('deviated_requirement');
+    text('approval_comments');
+    text('assessment_id');
+    for (const key of ['identification_date', 'requested_start_date', 'expiry_date', 'review_date'] as const) {
+      if (!current || data[key] !== undefined) values[key] = blankToNull(data[key] ? String(data[key]).split('T')[0] : data[key]);
+    }
+    if (!current || data.description !== undefined) values.description = data.description?.trim() || '';
+    return values;
+  }
+
+  /**
+   * Request checks for exceptions: valid dates and approval values, approval decisions only by
+   * admin / GRC users, a reason when rejecting, and an expiry no earlier than the start date.
+   */
+  private static assertDeviationInput(data: Partial<RiskDeviation>, current: RiskDeviation | null, user?: any) {
+    assertDateFields(data as Record<string, any>, {
+      identification_date: 'Identification date',
+      requested_start_date: 'Start date',
+      expiry_date: 'Expiry date',
+      review_date: 'Review date',
+    });
+    const approval = data.approval_status;
+    if (approval !== undefined && approval !== null && !['pending', 'approved', 'rejected'].includes(String(approval))) {
+      throw badRequest(`Invalid approval status "${approval}". Allowed values: pending, approved, rejected.`);
+    }
+    const approvalChanged = approval && approval !== (current?.approval_status || 'pending');
+    if (approvalChanged && user && !['admin', 'grc_user'].includes(user.role)) {
+      throw Object.assign(new Error('Only admin or GRC users can approve or reject a risk exception.'), { statusCode: 403 });
+    }
+    if (approvalChanged && approval === 'rejected') {
+      const comments = data.approval_comments !== undefined ? data.approval_comments : current?.approval_comments;
+      if (!String(comments || '').trim()) throw badRequest('Comments are required to reject a risk exception.');
+    }
+    const day = (v: unknown) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
+    const start = day(data.requested_start_date !== undefined ? data.requested_start_date : current?.requested_start_date);
+    const expiry = day(data.expiry_date !== undefined ? data.expiry_date : current?.expiry_date);
+    if (start && expiry && expiry < start) throw badRequest('Expiry date cannot be before the start date.');
+  }
+
+  private static async validateDeviationLinks(client: any, data: Partial<RiskDeviation>, riskIds: string[]) {
+    if (riskIds.length > 0) {
+      const risks = await client.query('SELECT id FROM risks WHERE id = ANY($1::uuid[])', [riskIds]);
+      if (risks.rows.length !== riskIds.length) throw badRequest('One or more related risk scenarios do not exist');
+    }
+    if (data.assessment_id) {
+      const res = await client.query('SELECT 1 FROM risk_assessment_exercises WHERE id = $1', [data.assessment_id]);
+      if (res.rows.length === 0) throw badRequest('The selected risk assessment does not exist');
+    }
+  }
+
+  static async createDeviation(data: Partial<RiskDeviation>, user?: any, options: { client?: any; keepCode?: boolean; skipAudit?: boolean } = {}): Promise<RiskDeviation> {
+    if (!(data.title || data.system_name)?.trim()) throw badRequest('Risk exception title is required');
+    this.assertDeviationInput(data, null, user);
+    const work = async (client: any) => {
+      const definitions = await RiskScoringService.loadDefinitions(client);
+      const deviationCode = options.keepCode && data.deviation_code?.trim()
+        ? data.deviation_code.trim()
+        : await nextRecordCode(client, 'RE', 'deviation', 'risk_deviations', 'deviation_code');
       const riskIds = [...new Set((data.risk_ids || (data.related_risk_id ? [data.related_risk_id] : [])).filter(Boolean))];
-      if (riskIds.length > 0) {
-        const risks = await client.query('SELECT id FROM risks WHERE id = ANY($1::uuid[])', [riskIds]);
-        if (risks.rows.length !== riskIds.length) {
-          const err: any = new Error('One or more related risk scenarios do not exist');
-          err.statusCode = 400;
-          throw err;
-        }
+      await this.validateDeviationLinks(client, data, riskIds);
+      if (data.approval_status === 'approved' && riskIds.length === 0 && !options.keepCode) {
+        throw badRequest('At least one related risk scenario is required before approval.');
       }
-      if (data.approval_status === 'approved' && riskIds.length === 0) {
-        const err: any = new Error('At least one related risk scenario is required before approval.');
-        err.statusCode = 400;
-        throw err;
-      }
-      const res = await client.query<RiskDeviation>(`
-      INSERT INTO risk_deviations (
-        deviation_code, system_name, business_unit, requestor_id, requestor_name,
-        description, justification, related_risk_id, risk_rating, compensating_measures,
-        requested_start_date, expiry_date, review_status, approval_status, status, deviated_requirement, review_date, approval_comments
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'low', $9, $10, $11, $12, $13, $14, $15, $16, $17)
-      RETURNING *
-      `, [
-      deviationCode,
-      data.system_name,
-      data.business_unit || 'Enterprise BU',
-      user?.userId || null,
-      data.requestor_name || user?.fullName || 'BU Requestor',
-      data.description,
-      data.justification,
-      riskIds[0] || null,
-      data.compensating_measures,
-      data.requested_start_date || new Date().toISOString().split('T')[0],
-      data.expiry_date,
-      data.review_status || 'pending_review',
-      data.approval_status || 'pending',
-      data.approval_status === 'approved' ? 'active' : (data.status || 'pending'),
-      data.deviated_requirement || null,
-      data.review_date || null,
-      data.approval_comments || null
-      ]);
+      const profile = profileValues(data as Record<string, any>, definitions);
+      const approvalStatus = data.approval_status || 'pending';
+      const values: Record<string, unknown> = {
+        ...profile,
+        ...this.deviationValues(data),
+        deviation_code: deviationCode,
+        title: (data.title || data.system_name)!.trim(),
+        system_name: data.system_name?.trim() || '',
+        requestor_id: user?.userId || null,
+        requestor_name: data.requestor_name?.trim() || user?.fullName || null,
+        risk_owner: data.risk_owner?.trim() || data.requestor_name?.trim() || user?.fullName || null,
+        related_risk_id: riskIds[0] || null,
+        risk_rating: profile.current_rating ?? null,
+        requested_start_date: blankToNull(data.requested_start_date) || new Date().toISOString().split('T')[0],
+        review_status: data.review_status || 'pending_review',
+        approval_status: approvalStatus,
+        status: data.status || (approvalStatus === 'approved' ? 'active' : 'pending'),
+      };
+      const insert = buildInsert('risk_deviations', values);
+      const res = await client.query(insert.sql, insert.params);
       for (const riskId of riskIds) {
         await client.query('INSERT INTO risk_deviation_risks (deviation_id, risk_id) VALUES ($1, $2)', [res.rows[0].id, riskId]);
       }
-      return res.rows[0];
-    });
+      return res.rows[0] as RiskDeviation;
+    };
+    const created = options.client ? await work(options.client) : await withTransaction(work);
+    if (options.skipAudit) return created;
 
     await logAuditTrail({
       userId: user?.userId,
@@ -1064,84 +1108,59 @@ export class RiskService {
     return created;
   }
 
-  static async updateDeviation(id: string, updates: Partial<RiskDeviation>, user?: any): Promise<RiskDeviation> {
-    const { current, updated } = await withTransaction(async (client) => {
-      const currentRes = await client.query<RiskDeviation>('SELECT * FROM risk_deviations WHERE id = $1 FOR UPDATE', [id]);
+  static async updateDeviation(id: string, updates: Partial<RiskDeviation>, user?: any, options: { client?: any; skipAudit?: boolean } = {}): Promise<RiskDeviation> {
+    const work = async (client: any) => {
+      const currentRes = await client.query('SELECT * FROM risk_deviations WHERE id = $1 FOR UPDATE', [id]);
       if (currentRes.rows.length === 0) {
         const err: any = new Error('Risk exception not found');
         err.statusCode = 404;
         throw err;
       }
-      const current = currentRes.rows[0];
-      const existingLinks = await client.query<{ risk_id: string }>('SELECT risk_id FROM risk_deviation_risks WHERE deviation_id = $1', [id]);
-      const riskIds = updates.risk_ids === undefined
-        ? existingLinks.rows.map((row) => row.risk_id)
+      const current: RiskDeviation = currentRes.rows[0];
+      if (updates.title !== undefined && !String(updates.title).trim()) throw badRequest('Risk exception title cannot be empty');
+      this.assertDeviationInput(updates, current, user);
+      const existingLinks = await client.query('SELECT risk_id FROM risk_deviation_risks WHERE deviation_id = $1', [id]);
+      const riskIds: string[] = updates.risk_ids === undefined
+        ? existingLinks.rows.map((row: { risk_id: string }) => row.risk_id)
         : [...new Set(updates.risk_ids.filter(Boolean))];
-      if (riskIds.length > 0) {
-        const risks = await client.query('SELECT id FROM risks WHERE id = ANY($1::uuid[])', [riskIds]);
-        if (risks.rows.length !== riskIds.length) {
-          const err: any = new Error('One or more related risk scenarios do not exist');
-          err.statusCode = 400;
-          throw err;
-        }
-      }
+      await this.validateDeviationLinks(client, updates, riskIds);
+
+      // A related register risk is required when an exception is approved, not on every later edit
+      // (imported exceptions are already approved and may have no register link).
       const approvalStatus = updates.approval_status || current.approval_status;
-      if (approvalStatus === 'approved' && riskIds.length === 0) {
-        const err: any = new Error('At least one related risk scenario is required before approval.');
-        err.statusCode = 400;
-        throw err;
+      const newlyApproved = approvalStatus === 'approved' && current.approval_status !== 'approved';
+      if (newlyApproved && riskIds.length === 0) throw badRequest('At least one related risk scenario is required before approval.');
+
+      const definitions = await RiskScoringService.loadDefinitions(client);
+      const values: Record<string, unknown> = {
+        ...profileValues(updates as Record<string, any>, definitions, current),
+        ...this.deviationValues(updates, current),
+      };
+      if (updates.system_name !== undefined) values.system_name = updates.system_name?.trim() || '';
+      if ('current_rating' in values) values.risk_rating = values.current_rating;
+      if (updates.review_status) values.review_status = updates.review_status;
+      if (updates.risk_ids !== undefined) values.related_risk_id = riskIds[0] || null;
+      values.approval_status = approvalStatus;
+      if (newlyApproved) {
+        values.approver_id = user?.userId || current.approver_id || null;
+        values.approver_name = user?.fullName || current.approver_name || null;
       }
-      const approverId = approvalStatus === 'approved' ? (user?.userId || current.approver_id) : current.approver_id;
-      const approverName = approvalStatus === 'approved' ? (user?.fullName || current.approver_name) : current.approver_name;
-      const status = approvalStatus === 'approved' ? 'active' : (approvalStatus === 'rejected' ? 'revoked' : (updates.status || current.status));
-      const res = await client.query<RiskDeviation>(`
-      UPDATE risk_deviations SET
-        system_name = COALESCE($1, system_name),
-        business_unit = COALESCE($2, business_unit),
-        description = COALESCE($3, description),
-        justification = COALESCE($4, justification),
-        related_risk_id = $5,
-        compensating_measures = COALESCE($6, compensating_measures),
-        requested_start_date = COALESCE($7, requested_start_date),
-        expiry_date = COALESCE($8, expiry_date),
-        review_status = COALESCE($9, review_status),
-        approval_status = $10,
-        approver_id = $11,
-        approver_name = $12,
-        status = $13,
-        deviated_requirement = COALESCE($14, deviated_requirement),
-        review_date = COALESCE($15, review_date),
-        approval_comments = COALESCE($16, approval_comments),
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = $17
-      RETURNING *
-      `, [
-      updates.system_name,
-      updates.business_unit,
-      updates.description,
-      updates.justification,
-      riskIds[0] || null,
-      updates.compensating_measures,
-      updates.requested_start_date,
-      updates.expiry_date,
-      updates.review_status,
-      approvalStatus,
-      approverId,
-      approverName,
-      status,
-      updates.deviated_requirement,
-      updates.review_date,
-      updates.approval_comments,
-      id
-      ]);
+      values.status = newlyApproved
+        ? 'active'
+        : (approvalStatus === 'rejected' && current.approval_status !== 'rejected' ? 'revoked' : (updates.status || current.status));
+
+      const update = buildUpdate('risk_deviations', values, id);
+      const res = await client.query(update.sql, update.params);
       if (updates.risk_ids !== undefined) {
         await client.query('DELETE FROM risk_deviation_risks WHERE deviation_id = $1', [id]);
         for (const riskId of riskIds) {
           await client.query('INSERT INTO risk_deviation_risks (deviation_id, risk_id) VALUES ($1, $2)', [id, riskId]);
         }
       }
-      return { current, updated: res.rows[0] };
-    });
+      return { current, updated: res.rows[0] as RiskDeviation };
+    };
+    const { current, updated } = options.client ? await work(options.client) : await withTransaction(work);
+    if (options.skipAudit) return updated;
 
     await logAuditTrail({
       userId: user?.userId,

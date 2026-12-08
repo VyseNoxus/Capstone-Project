@@ -10,9 +10,7 @@ import {
   ChevronRight,
   Sparkles,
   Edit,
-  Trash2,
-  Download,
-  Upload
+  Trash2
 } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable, Column } from '../components/common/DataTable';
@@ -24,8 +22,8 @@ import { NewPolicyModal } from '../components/governance/NewPolicyModal';
 import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
 import { DocumentGovernanceRegister } from '../components/governance/DocumentGovernanceRegister';
 import { AuditDetailModal } from '../components/governance/AuditDetailModal';
-import { AuditExcelImportModal } from '../components/governance/AuditExcelImportModal';
-import { api, downloadAuthenticatedFile } from '../services/api';
+import { AuditExcelControls } from '../components/governance/AuditExcelControls';
+import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, GovernanceActivityLinkEntityType, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -97,6 +95,8 @@ const RelatedRecordFields: React.FC<{
   </div>
 );
 
+const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Unexpected error. Please try again.');
+
 export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
   
@@ -113,7 +113,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const [isFindingModalOpen, setIsFindingModalOpen] = useState(false);
   const [isEditFindingModalOpen, setIsEditFindingModalOpen] = useState(false);
   const [editingFinding, setEditingFinding] = useState<AuditFinding | null>(null);
-  const [isAuditExcelImportOpen, setIsAuditExcelImportOpen] = useState(false);
 
   const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
   const [isEditActivityModalOpen, setIsEditActivityModalOpen] = useState(false);
@@ -131,6 +130,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     scope: '',
     auditor: '',
     audit_owner: user?.full_name || 'GRC Manager',
+    audit_year: new Date().getFullYear(),
     start_date: new Date().toISOString().split('T')[0],
     target_completion_date: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().split('T')[0],
     status: 'planned',
@@ -147,6 +147,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     remediation_plan: '',
     actions_done: '',
     responsible_owner: 'IT Operations',
+    responsible_bu: '',
     due_date: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],
     status: 'open',
     governance_remarks: '',
@@ -214,6 +215,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to create audit:', err);
+      alert(`Could not create the audit: ${errorText(err)}`);
     }
   };
 
@@ -226,6 +228,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       scope: audit.scope,
       auditor: audit.auditor,
       audit_owner: audit.audit_owner,
+      audit_year: audit.audit_year ?? '',
       start_date: audit.start_date ? new Date(audit.start_date).toISOString().split('T')[0] : '',
       target_completion_date: audit.target_completion_date ? new Date(audit.target_completion_date).toISOString().split('T')[0] : '',
       status: audit.status,
@@ -248,6 +251,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       }
     } catch (err) {
       console.error('Failed to update audit:', err);
+      alert(`Could not update the audit: ${errorText(err)}`);
     }
   };
 
@@ -261,7 +265,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to delete audit:', err);
-      alert('Failed to delete audit');
+      alert(`Could not delete the audit: ${errorText(err)}`);
     }
   };
 
@@ -275,6 +279,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to create finding:', err);
+      alert(`Could not create the finding: ${errorText(err)}`);
     }
   };
 
@@ -289,6 +294,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       remediation_plan: finding.remediation_plan || '',
       actions_done: finding.actions_done || '',
       responsible_owner: finding.responsible_owner,
+      responsible_bu: finding.responsible_bu || '',
       due_date: finding.due_date ? new Date(finding.due_date).toISOString().split('T')[0] : '',
       status: finding.status,
       governance_remarks: finding.governance_remarks || '',
@@ -308,6 +314,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to update finding:', err);
+      alert(`Could not update the finding: ${errorText(err)}`);
     }
   };
 
@@ -320,7 +327,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to delete finding:', err);
-      alert('Failed to delete finding');
+      alert(`Could not delete the finding: ${errorText(err)}`);
     }
   };
 
@@ -338,6 +345,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to create activity:', err);
+      alert(`Could not create the activity: ${errorText(err)}`);
     }
   };
 
@@ -375,6 +383,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to update activity:', err);
+      alert(`Could not update the activity: ${errorText(err)}`);
     }
   };
 
@@ -385,7 +394,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to delete activity:', err);
-      alert('Failed to delete activity');
+      alert(`Could not delete the activity: ${errorText(err)}`);
     }
   };
 
@@ -396,19 +405,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       loadData();
     } catch (err) {
       console.error('Failed to delete policy draft:', err);
-      alert('Failed to delete policy draft');
-    }
-  };
-
-  const handleAuditExcelDownload = async (kind: 'export' | 'template') => {
-    try {
-      await downloadAuthenticatedFile(
-        kind === 'export' ? api.getAuditExcelExportUrl() : api.getAuditExcelImportTemplateUrl(),
-        kind === 'export' ? 'governance-audit-register.xlsx' : 'governance-audit-import-template.xlsx'
-      );
-    } catch (err: any) {
-      console.error(`Failed to download audit ${kind}:`, err);
-      alert(err.message || 'Download failed.');
+      alert(`Could not delete the policy draft: ${errorText(err)}`);
     }
   };
 
@@ -417,6 +414,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
   const auditColumns: Column<Audit>[] = [
     { header: 'Audit Code', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.audit_code}</span>, sortable: true },
     { header: 'Audit Name', accessor: (r) => <div><p>{r.name}</p><p className="text-xs text-grc-400">{r.findings_count?.total || 0} finding{r.findings_count?.total === 1 ? '' : 's'}</p></div>, sortable: true },
+    { header: 'Year', accessor: (r) => <span className="font-mono">{r.audit_year ?? '-'}</span>, sortable: true },
     { header: 'Type', accessor: (r) => <TagBadge value={r.audit_type} size="sm" />, sortable: true },
     { header: 'Auditor', accessor: 'auditor', sortable: true },
     { header: 'Audit Owner', accessor: 'audit_owner', sortable: true },
@@ -742,17 +740,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       {activeTab === 'audits' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {canManageAudits && (
-              <button onClick={() => setIsAuditExcelImportOpen(true)} className="ui-button ui-button-primary">
-                <Upload className="h-3.5 w-3.5" /> Import Excel
-              </button>
-            )}
-            <button onClick={() => handleAuditExcelDownload('export')} className="ui-button ui-button-secondary">
-              <Download className="h-3.5 w-3.5" /> Export Excel
-            </button>
-            <button onClick={() => handleAuditExcelDownload('template')} className="ui-button ui-button-secondary">
-              <Download className="h-3.5 w-3.5" /> Download Import Template
-            </button>
+            <AuditExcelControls canImport={canManageAudits} onImported={loadData} />
           </div>
           <DataTable
             columns={auditColumns}
@@ -761,7 +749,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             searchKeys={['audit_code', 'name', 'auditor', 'audit_owner', 'scope']}
             onRowClick={handleOpenAuditDetail}
           />
-          {canManageAudits && <AuditExcelImportModal isOpen={isAuditExcelImportOpen} onClose={() => setIsAuditExcelImportOpen(false)} onImported={loadData} />}
         </div>
       )}
 
@@ -801,6 +788,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
               remediation_plan: '',
               actions_done: '',
               responsible_owner: 'IT Operations',
+              responsible_bu: '',
               due_date: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],
               status: 'open',
               governance_remarks: '',
@@ -880,7 +868,19 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[6rem_1fr_1fr] gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Audit Year</label>
+              <input
+                type="number"
+                required
+                min={1990}
+                max={2100}
+                value={auditForm.audit_year ?? ''}
+                onChange={(e) => setAuditForm({ ...auditForm, audit_year: e.target.value ? Number(e.target.value) : '' })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Start Date</label>
               <input
@@ -1009,9 +1009,20 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             <textarea rows={2} value={findingForm.actions_done} onChange={(e) => setFindingForm({ ...findingForm, actions_done: e.target.value })} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white" />
           </div>
 
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">BU Responsible</label>
+            <input
+              type="text"
+              value={findingForm.responsible_bu || ''}
+              onChange={(e) => setFindingForm({ ...findingForm, responsible_bu: e.target.value })}
+              placeholder="Business unit accountable for the issue"
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Responsible Owner</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Action Party / Owner</label>
               <input
                 type="text"
                 required
@@ -1267,7 +1278,19 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-[6rem_1fr_1fr_1fr] gap-3">
+            <div>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Audit Year</label>
+              <input
+                type="number"
+                required
+                min={1990}
+                max={2100}
+                value={auditForm.audit_year ?? ''}
+                onChange={(e) => setAuditForm({ ...auditForm, audit_year: e.target.value ? Number(e.target.value) : '' })}
+                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+              />
+            </div>
             <div>
               <label className="block font-semibold text-grc-300 uppercase mb-1">Start Date</label>
               <input
@@ -1432,9 +1455,20 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
             />
           </div>
 
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1">BU Responsible</label>
+            <input
+              type="text"
+              value={findingForm.responsible_bu || ''}
+              onChange={(e) => setFindingForm({ ...findingForm, responsible_bu: e.target.value })}
+              placeholder="Business unit accountable for the issue"
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            />
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Responsible Owner / Team</label>
+              <label className="block font-semibold text-grc-300 uppercase mb-1">Action Party / Owner</label>
               <input
                 type="text"
                 required

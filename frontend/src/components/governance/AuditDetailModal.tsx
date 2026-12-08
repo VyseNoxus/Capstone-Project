@@ -253,8 +253,8 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
                 <StatusBadge status={audit.status} size="sm" />
               </div>
               <div className="p-3.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                <span className="text-grc-400 block mb-1 font-medium">Start Date</span>
-                <span className="font-semibold text-white">{audit.start_date ? new Date(audit.start_date).toLocaleDateString() : 'Not specified'}</span>
+                <span className="text-grc-400 block mb-1 font-medium">Year / Start Date</span>
+                <span className="font-semibold text-white">{audit.audit_year ?? '-'} · {audit.start_date ? new Date(audit.start_date).toLocaleDateString() : 'Not specified'}</span>
               </div>
               <div className="p-3.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
                 <span className="text-grc-400 block mb-1 font-medium">Target Completion</span>
@@ -438,7 +438,7 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
                       </div>
                     </div>
 
-                    <p className="text-xs text-grc-300 leading-relaxed">{f.description}</p>
+                    <p className="text-xs text-grc-300 leading-relaxed whitespace-pre-wrap">{f.description}</p>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs">
                       <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
@@ -446,8 +446,9 @@ export const AuditDetailModal: React.FC<AuditDetailModalProps> = ({
                         <p className="text-grc-200">{f.recommendation || '-'}</p>
                       </div>
                       <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
-                        <span className="text-grc-400 font-semibold block mb-0.5">Remediation Plan & Owner:</span>
-                        <p className="text-grc-200">{f.remediation_plan || 'Pending remediation plan'} ({f.responsible_owner})</p>
+                        <span className="text-grc-400 font-semibold block mb-0.5">Planned Actions & Owner:</span>
+                        <p className="text-grc-200 whitespace-pre-wrap">{f.remediation_plan || 'Pending remediation plan'}</p>
+                        <p className="text-grc-400 mt-1">Action party: <span className="text-grc-200">{f.responsible_owner}</span>{f.responsible_bu ? <> · BU: <span className="text-grc-200">{f.responsible_bu}</span></> : null}</p>
                       </div>
                       <div className="p-2.5 rounded-lg bg-grc-900 border border-grc-800">
                         <span className="text-grc-400 font-semibold block mb-0.5">Actions Done:</span>

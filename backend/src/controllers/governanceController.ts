@@ -11,12 +11,13 @@ export class GovernanceController {
   static async stageAuditExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.file?.buffer) { res.status(400).json({ error: 'Validation Error', message: 'An XLSX file is required.' }); return; }
-      res.json(await AuditExcelService.stageWorkbook(req.file.buffer, req.body.sheet || req.query.sheet as string | undefined));
+      res.json(await AuditExcelService.stageWorkbook(req.file.buffer));
     } catch (error) { next(error); }
   }
 
   static async confirmAuditExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try { res.json(await AuditExcelService.confirmImport(req.body.token, req.body.decisions || [], req.user)); } catch (error) { next(error); }
+    if (!req.body?.token) { res.status(400).json({ error: 'Validation Error', message: 'An import token is required.' }); return; }
+    try { res.json(await AuditExcelService.confirmImport(req.body.token, Array.isArray(req.body.groupKeys) ? req.body.groupKeys : undefined, req.user)); } catch (error) { next(error); }
   }
 
   static async exportAuditExcel(req: Request, res: Response, next: NextFunction): Promise<void> {

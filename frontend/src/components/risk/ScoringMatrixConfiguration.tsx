@@ -1,572 +1,385 @@
-import React, { useState, useEffect } from 'react';
-import { RiskScoringMatrix, RiskScoringFactor } from '../../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { FactorCalculationMethod, RISK_RATINGS, RiskRating, RiskScoringFactor, RiskScoringLevel, RiskScoringMatrix } from '../../types';
 import { api } from '../../services/api';
-import { Plus, Trash2, Check, Sliders, Scale } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { DEFAULT_FACTORS, DEFAULT_RATING_LABELS, DEFAULT_THRESHOLDS, METHOD_LABELS, ratingForScore } from '../../utils/riskScoring';
+import { canManageAssessments, fieldClass, labelClass } from './riskProgramme';
 
-interface ScoringMatrixConfigurationProps {
+interface Props {
   matrix: RiskScoringMatrix | null;
-  onSave: (data: any) => Promise<void>;
+  factors: RiskScoringFactor[];
+  onChanged: () => Promise<void> | void;
 }
 
-export const ScoringMatrixConfiguration: React.FC<ScoringMatrixConfigurationProps> = ({
-  matrix,
-  onSave
-}) => {
-  const [activeTab, setActiveTab] = useState<'matrix' | 'factors'>('matrix');
+type Band = { enabled: boolean; label: string; min: string; max: string };
 
-  // Matrix Configuration State
-  const [name, setName] = useState(matrix?.name || 'Standard Enterprise 5x5 Matrix');
-  const [method, setMethod] = useState<'multiplication' | 'addition' | 'matrix_lookup'>(matrix?.calculation_method || 'multiplication');
-  const [thresholds, setThresholds] = useState(matrix?.score_thresholds || {
-    low: [1, 4],
-    medium: [5, 9],
-    high: [10, 19],
-    critical: [20, 25]
-  });
-  const [likelihoodLevels, setLikelihoodLevels] = useState(matrix?.likelihood_levels || [
-    { level: 1, label: 'Rare', description: 'Once in 5+ years (< 5%)' },
-    { level: 2, label: 'Unlikely', description: 'Every 2-5 years (5% - 20%)' },
-    { level: 3, label: 'Possible', description: 'Every 1-2 years (20% - 50%)' },
-    { level: 4, label: 'Likely', description: 'Multiple times per year (50% - 80%)' },
-    { level: 5, label: 'Almost Certain', description: 'Frequent / active threat (> 80%)' }
-  ]);
-  const [impactLevels, setImpactLevels] = useState(matrix?.impact_levels || [
-    { level: 1, label: 'Insignificant', description: '< $10k loss, no data exposure' },
-    { level: 2, label: 'Minor', description: '$10k-$50k loss, internal data leakage' },
-    { level: 3, label: 'Moderate', description: '$50k-$250k loss, regulatory reportable' },
-    { level: 4, label: 'Major', description: '$250k-$1M loss, major breach of PII' },
-    { level: 5, label: 'Catastrophic', description: '> $1M loss, severe regulatory sanctions' }
-  ]);
+const DEFAULT_LIKELIHOOD: RiskScoringLevel[] = ['Rare', 'Unlikely', 'Possible', 'Likely', 'Highly Likely'].map((label, i) => ({ level: i + 1, label, description: '' }));
+const DEFAULT_IMPACT: RiskScoringLevel[] = ['Insignificant', 'Minor', 'Moderate', 'Major', 'Severe'].map((label, i) => ({ level: i + 1, label, description: '' }));
 
-  // Sub-Factor Configuration State
-  const [factorMethod, setFactorMethod] = useState<'equal_average' | 'weighted_average'>(
-    matrix?.factor_calculation_method || 'equal_average'
-  );
-  const [factorsList, setFactorsList] = useState<RiskScoringFactor[]>([]);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
-
-  useEffect(() => {
-    setName(matrix?.name || 'Standard Enterprise 5x5 Matrix');
-    setMethod(matrix?.calculation_method || 'multiplication');
-    setThresholds(matrix?.score_thresholds || { low: [1, 4], medium: [5, 9], high: [10, 19], critical: [20, 25] });
-    setLikelihoodLevels(matrix?.likelihood_levels || likelihoodLevels);
-    setImpactLevels(matrix?.impact_levels || impactLevels);
-    setFactorMethod(matrix?.factor_calculation_method || 'equal_average');
-    setIsDirty(false);
-  }, [matrix]);
-
-  useEffect(() => {
-    api.listFactors(matrix?.id)
-      .then(res => {
-        if (res.factors && res.factors.length > 0) {
-          setFactorsList(res.factors);
-        } else {
-          setFactorsList([
-            { id: 'f-1', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Discoverability', code: 'discoverability', weight: 1, category: 'Threat Landscape', sort_order: 1, is_active: true },
-            { id: 'f-2', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Exploitability', code: 'exploitability', weight: 1, category: 'Vulnerability', sort_order: 2, is_active: true },
-            { id: 'f-3', matrix_id: matrix?.id || 'default', factor_type: 'likelihood', name: 'Reproducibility', code: 'reproducibility', weight: 1, category: 'Technical Complexity', sort_order: 3, is_active: true },
-            { id: 'f-4', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Confidentiality', code: 'confidentiality', weight: 1, category: 'Information Security', sort_order: 1, is_active: true },
-            { id: 'f-5', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Integrity', code: 'integrity', weight: 1, category: 'Data & System Trust', sort_order: 2, is_active: true },
-            { id: 'f-6', matrix_id: matrix?.id || 'default', factor_type: 'impact', name: 'Availability', code: 'availability', weight: 1, category: 'Business Continuity', sort_order: 3, is_active: true }
-          ]);
-        }
-        if (res.factor_calculation_method) {
-          setFactorMethod(res.factor_calculation_method as any);
-        }
-      })
-      .catch(err => console.error('Failed to load matrix factors:', err));
-  }, [matrix?.id]);
-
-  const handleAddFactor = (type: 'likelihood' | 'impact') => {
-    const nextIdx = factorsList.filter(f => f.factor_type === type).length + 1;
-    const newFactor: RiskScoringFactor = {
-      id: `new-${Date.now()}`,
-      matrix_id: matrix?.id || 'default',
-      factor_type: type,
-      name: `Custom ${type === 'likelihood' ? 'Likelihood' : 'Impact'} Factor ${nextIdx}`,
-      code: `custom_${type}_${Date.now()}`,
-      weight: 1.0,
-      category: type === 'likelihood' ? 'Threat Environment' : 'Operational Consequence',
-      sort_order: nextIdx,
-      is_active: true
+const bandsFrom = (matrix: RiskScoringMatrix | null): Record<RiskRating, Band> => {
+  const thresholds = matrix?.score_thresholds && Object.keys(matrix.score_thresholds).length ? matrix.score_thresholds : DEFAULT_THRESHOLDS;
+  const result = {} as Record<RiskRating, Band>;
+  RISK_RATINGS.forEach(rating => {
+    const range = thresholds[rating];
+    result[rating] = {
+      enabled: Array.isArray(range),
+      label: matrix?.rating_labels?.[rating] || DEFAULT_RATING_LABELS[rating],
+      min: range ? String(range[0]) : '',
+      max: range ? String(range[1]) : '',
     };
-    setFactorsList(prev => [...prev, newFactor]);
-    setIsDirty(true);
+  });
+  return result;
+};
+
+const levelsFrom = (levels: RiskScoringLevel[] | undefined, fallback: RiskScoringLevel[]) =>
+  fallback.map(def => {
+    const found = levels?.find(l => l.level === def.level);
+    return { level: def.level, label: found?.label || def.label, description: found?.description || '' };
+  });
+
+const sortFactors = (list: RiskScoringFactor[]) => [...list].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+
+export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, onChanged }) => {
+  const { user } = useAuth();
+  const canManage = canManageAssessments(user?.role);
+
+  const [name, setName] = useState('');
+  const [method, setMethod] = useState<RiskScoringMatrix['calculation_method']>('multiplication');
+  const [likelihoodMethod, setLikelihoodMethod] = useState<FactorCalculationMethod>('equal_average');
+  const [impactMethod, setImpactMethod] = useState<FactorCalculationMethod>('maximum');
+  const [bands, setBands] = useState<Record<RiskRating, Band>>(bandsFrom(null));
+  const [likelihoodLevels, setLikelihoodLevels] = useState<RiskScoringLevel[]>(DEFAULT_LIKELIHOOD);
+  const [impactLevels, setImpactLevels] = useState<RiskScoringLevel[]>(DEFAULT_IMPACT);
+  const [factorList, setFactorList] = useState<RiskScoringFactor[]>([]);
+  const [removedFactorIds, setRemovedFactorIds] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const reset = () => {
+    setName(matrix?.name || 'Enterprise Cyber Risk Matrix (5x5)');
+    setMethod(matrix?.calculation_method === 'addition' ? 'addition' : 'multiplication');
+    setLikelihoodMethod(matrix?.factor_calculation_method || 'equal_average');
+    setImpactMethod(matrix?.impact_factor_method || 'maximum');
+    setBands(bandsFrom(matrix));
+    setLikelihoodLevels(levelsFrom(matrix?.likelihood_levels, DEFAULT_LIKELIHOOD));
+    setImpactLevels(levelsFrom(matrix?.impact_levels, DEFAULT_IMPACT));
+    setFactorList(sortFactors(factors.length ? factors : DEFAULT_FACTORS.map(f => ({ ...f, id: `new-${f.code}` }))));
+    setRemovedFactorIds([]);
+    setIsDirty(false);
+    setError(null);
   };
 
-  const handleUpdateFactorField = (index: number, field: keyof RiskScoringFactor, val: any) => {
-    setFactorsList(prev => {
-      const copy = [...prev];
-      copy[index] = { ...copy[index], [field]: val };
-      return copy;
-    });
-    setIsDirty(true);
+  useEffect(reset, [matrix, factors]);
+
+  const touch = () => { setIsDirty(true); setSaved(false); };
+
+  const enabledBands = RISK_RATINGS.filter(r => bands[r].enabled);
+  const thresholds = useMemo(() => {
+    const result: Partial<Record<RiskRating, [number, number]>> = {};
+    enabledBands.forEach(r => { result[r] = [Number(bands[r].min), Number(bands[r].max)]; });
+    return result;
+  }, [bands]);
+
+  const validationError = useMemo(() => {
+    if (!name.trim()) return 'Enter a matrix name.';
+    if (enabledBands.length === 0) return 'Turn on at least one rating band.';
+    for (const r of enabledBands) {
+      const { min, max, label } = bands[r];
+      if (min === '' || max === '' || Number.isNaN(Number(min)) || Number.isNaN(Number(max))) return `Enter a score range for ${label}.`;
+      if (Number(min) > Number(max)) return `${label}: the minimum is above the maximum.`;
+    }
+    for (let i = 1; i < enabledBands.length; i++) {
+      if (Number(bands[enabledBands[i]].min) <= Number(bands[enabledBands[i - 1]].max)) {
+        return `${bands[enabledBands[i - 1]].label} and ${bands[enabledBands[i]].label} overlap.`;
+      }
+    }
+    for (const f of factorList) if (!f.name.trim()) return 'Every factor needs a name.';
+    return null;
+  }, [name, bands, factorList]);
+
+  const previewMatrix = { score_thresholds: thresholds } as RiskScoringMatrix;
+  const maxScore = method === 'addition' ? 10 : 25;
+  const gaps = useMemo(() => {
+    const missing: number[] = [];
+    for (let score = method === 'addition' ? 2 : 1; score <= maxScore; score++) {
+      if (!enabledBands.some(r => score >= Number(bands[r].min) && score <= Number(bands[r].max))) missing.push(score);
+    }
+    return missing;
+  }, [bands, method]);
+
+  const setBand = (rating: RiskRating, patch: Partial<Band>) => { setBands(current => ({ ...current, [rating]: { ...current[rating], ...patch } })); touch(); };
+  const setFactor = (id: string, patch: Partial<RiskScoringFactor>) => { setFactorList(current => current.map(f => (f.id === id ? { ...f, ...patch } : f))); touch(); };
+
+  const addFactor = (type: 'likelihood' | 'impact') => {
+    const id = `new-${Date.now()}`;
+    const order = Math.max(0, ...factorList.filter(f => f.factor_type === type).map(f => f.sort_order)) + 1;
+    setFactorList(current => [...current, {
+      id, matrix_id: matrix?.id || '', factor_type: type, name: '', code: '', weight: 1, sort_order: order, is_active: true, level_criteria: {},
+    }]);
+    setExpanded(id);
+    touch();
   };
 
-  const handleDeleteFactor = (id: string) => {
-    setFactorsList(prev => prev.filter(f => f.id !== id));
-    setIsDirty(true);
+  const removeFactor = (factor: RiskScoringFactor) => {
+    if (!window.confirm(`Remove the "${factor.name || 'new'}" factor? Records are re-scored without it when you save.`)) return;
+    setFactorList(current => current.filter(f => f.id !== factor.id));
+    if (!factor.id.startsWith('new-')) setRemovedFactorIds(current => [...current, factor.id]);
+    touch();
   };
 
-  const orderedFactorEntries = (type: 'likelihood' | 'impact') => {
-    const preferredOrder = type === 'likelihood'
-      ? ['discoverability', 'reproducibility', 'exploitability']
-      : ['confidentiality', 'integrity', 'availability'];
-
-    return factorsList
-      .map((factor, index) => ({ factor, index }))
-      .filter(({ factor }) => factor.factor_type === type)
-      .sort((left, right) => {
-        const leftIndex = preferredOrder.indexOf(left.factor.code);
-        const rightIndex = preferredOrder.indexOf(right.factor.code);
-        return (leftIndex === -1 ? preferredOrder.length + left.factor.sort_order : leftIndex)
-          - (rightIndex === -1 ? preferredOrder.length + right.factor.sort_order : rightIndex);
-      });
-  };
-
-  const handleSave = async () => {
+  const save = async () => {
+    if (validationError) { setError(validationError); return; }
+    setIsSaving(true);
+    setError(null);
     try {
-      setIsSaving(true);
-      await onSave({
+      const rating_labels: Partial<Record<RiskRating, string>> = {};
+      enabledBands.forEach(r => { rating_labels[r] = bands[r].label.trim() || DEFAULT_RATING_LABELS[r]; });
+      const savedMatrix = await api.saveScoringMatrix({
         id: matrix?.id,
-        name,
+        name: name.trim(),
         is_active: true,
         calculation_method: method,
-        factor_calculation_method: factorMethod,
+        factor_calculation_method: likelihoodMethod,
+        impact_factor_method: impactMethod,
         score_thresholds: thresholds,
-        rating_labels: { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' },
+        rating_labels,
         likelihood_levels: likelihoodLevels,
-        impact_levels: impactLevels
+        impact_levels: impactLevels,
       });
-
-      // Update factor calculation method on backend if matrix exists
-      if (matrix?.id) {
-        await api.updateCalculationMethod(matrix.id, factorMethod);
+      const matrixId = matrix?.id || savedMatrix?.id;
+      for (const id of removedFactorIds) await api.deleteFactor(id);
+      for (const factor of factorList) {
+        const original = factors.find(f => f.id === factor.id);
+        if (factor.id.startsWith('new-')) {
+          await api.createFactor(matrixId, factor);
+        } else if (original && JSON.stringify(original) !== JSON.stringify(factor)) {
+          await api.updateFactor(factor.id, factor);
+        }
       }
-
+      await onChanged();
+      setSaved(true);
       setIsDirty(false);
     } catch (err) {
-      console.error('Failed to save scoring matrix:', err);
+      setError(err instanceof Error ? err.message : 'Failed to save the scoring matrix.');
     } finally {
       setIsSaving(false);
     }
   };
 
+  const disabled = !canManage;
+
+  const factorGroup = (type: 'likelihood' | 'impact') => {
+    const levels = type === 'likelihood' ? likelihoodLevels : impactLevels;
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">{type === 'likelihood' ? 'Likelihood' : 'Impact'} factors</h4>
+          {canManage && (
+            <button type="button" onClick={() => addFactor(type)} className="ui-button ui-button-ghost text-xs"><Plus className="w-3.5 h-3.5" /> Add factor</button>
+          )}
+        </div>
+        {factorList.filter(f => f.factor_type === type).map(factor => (
+          <div key={factor.id} className={`rounded-xl border border-grc-700 bg-grc-900/40 ${factor.is_active ? '' : 'opacity-60'}`}>
+            <div className="flex items-center gap-2 p-2.5">
+              <button type="button" onClick={() => setExpanded(expanded === factor.id ? null : factor.id)} className="text-grc-400 hover:text-white" aria-label="Show level criteria">
+                {expanded === factor.id ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              </button>
+              <input
+                value={factor.name}
+                disabled={disabled}
+                onChange={e => setFactor(factor.id, { name: e.target.value })}
+                placeholder="Factor name"
+                aria-label="Factor name"
+                className="flex-1 px-2 py-1.5 rounded-lg bg-grc-800 border border-grc-700 text-xs text-white"
+              />
+              {(type === 'likelihood' ? likelihoodMethod : impactMethod) === 'weighted_average' && (
+                <label className="flex items-center gap-1 text-[11px] text-grc-400">
+                  Weight
+                  <input
+                    type="number" min={0} step={0.1} value={factor.weight} disabled={disabled}
+                    onChange={e => setFactor(factor.id, { weight: Number(e.target.value) || 0 })}
+                    className="w-16 px-2 py-1 rounded-lg bg-grc-800 border border-grc-700 text-xs text-white"
+                  />
+                </label>
+              )}
+              <label className="flex items-center gap-1 text-[11px] text-grc-400">
+                <input type="checkbox" checked={factor.is_active} disabled={disabled} onChange={e => setFactor(factor.id, { is_active: e.target.checked })} />
+                Active
+              </label>
+              {canManage && (
+                <button type="button" onClick={() => removeFactor(factor)} className="ui-button ui-button-icon ui-button-danger" title="Remove factor">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            {expanded === factor.id && (
+              <div className="border-t border-grc-800 p-3 space-y-2">
+                <p className="text-[11px] text-grc-400">What each level means for this factor. Shown as hints when rating a risk.</p>
+                {levels.map(level => (
+                  <div key={level.level} className="grid grid-cols-[110px_1fr] gap-2 items-start">
+                    <span className="text-[11px] text-grc-300 pt-1.5">{level.level} - {level.label}</span>
+                    <textarea
+                      rows={2}
+                      disabled={disabled}
+                      value={factor.level_criteria?.[String(level.level)] || ''}
+                      onChange={e => setFactor(factor.id, { level_criteria: { ...(factor.level_criteria || {}), [String(level.level)]: e.target.value } })}
+                      className="px-2 py-1.5 rounded-lg bg-grc-800 border border-grc-700 text-xs text-white"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const levelEditor = (title: string, levels: RiskScoringLevel[], setLevels: (levels: RiskScoringLevel[]) => void) => (
+    <div className="space-y-2">
+      <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">{title}</h4>
+      {levels.map((level, index) => (
+        <div key={level.level} className="grid grid-cols-[28px_140px_1fr] gap-2 items-center">
+          <span className="text-xs font-mono font-bold text-grc-300 text-center">{level.level}</span>
+          <input
+            value={level.label} disabled={disabled} aria-label={`${title} level ${level.level} label`}
+            onChange={e => { const next = [...levels]; next[index] = { ...level, label: e.target.value }; setLevels(next); touch(); }}
+            className="px-2 py-1.5 rounded-lg bg-grc-800 border border-grc-700 text-xs text-white"
+          />
+          <input
+            value={level.description} disabled={disabled} placeholder="Description (optional)" aria-label={`${title} level ${level.level} description`}
+            onChange={e => { const next = [...levels]; next[index] = { ...level, description: e.target.value }; setLevels(next); touch(); }}
+            className="px-2 py-1.5 rounded-lg bg-grc-800 border border-grc-700 text-xs text-white"
+          />
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <section className="theme-bg-card border theme-border rounded-xl p-5 sm:p-6 space-y-6 text-sm">
       <div className="flex flex-col gap-4 border-b theme-border pb-5 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h2 className="text-lg font-bold theme-text-primary">Custom Risk Scoring Matrix &amp; Sub-Factor Configuration</h2>
-          <p className="mt-1 text-xs theme-text-secondary">Configure calculation engines, 5x5 rating intervals, and sub-factor weighting</p>
+          <h2 className="text-lg font-bold theme-text-primary">Risk Scoring Matrix</h2>
+          <p className="mt-1 text-xs theme-text-secondary">
+            Likelihood = {METHOD_LABELS[likelihoodMethod].toLowerCase()} of the likelihood factors; Impact = {METHOD_LABELS[impactMethod].toLowerCase()} of the impact factors;
+            Score = Likelihood {method === 'addition' ? '+' : 'x'} Impact. Saving re-scores every risk record.
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          {isDirty && <span className="text-xs font-medium text-amber-400">Unsaved changes</span>}
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving}
-            className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-500/20 disabled:opacity-50"
-          >
-            <Check className="w-4 h-4" /> {isSaving ? 'Saving...' : 'Save & Activate Configuration'}
-          </button>
+        {canManage && (
+          <div className="flex items-center gap-3">
+            {isDirty && <span className="text-xs font-medium text-amber-400">Unsaved changes</span>}
+            {saved && !isDirty && <span className="text-xs font-medium text-emerald-400">Saved</span>}
+            {isDirty && <button type="button" onClick={reset} className="ui-button ui-button-ghost">Discard</button>}
+            <button type="button" onClick={save} disabled={isSaving || !isDirty} className="ui-button ui-button-primary whitespace-nowrap">
+              <Check className="w-4 h-4" /> {isSaving ? 'Saving...' : 'Save Matrix'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {(error || (isDirty && validationError)) && <div className="theme-feedback-error rounded-xl p-3 text-xs">{error || validationError}</div>}
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div className="md:col-span-1">
+          <label className={labelClass}>Matrix Name</label>
+          <input value={name} disabled={disabled} onChange={e => { setName(e.target.value); touch(); }} className={fieldClass} />
+        </div>
+        <div>
+          <label className={labelClass}>Risk Score</label>
+          <select value={method} disabled={disabled} onChange={e => { setMethod(e.target.value as 'multiplication' | 'addition'); touch(); }} className={fieldClass}>
+            <option value="multiplication">Likelihood x Impact</option>
+            <option value="addition">Likelihood + Impact</option>
+          </select>
+        </div>
+        <div>
+          <label className={labelClass}>Likelihood from factors</label>
+          <select value={likelihoodMethod} disabled={disabled} onChange={e => { setLikelihoodMethod(e.target.value as FactorCalculationMethod); touch(); }} className={fieldClass}>
+            {(Object.keys(METHOD_LABELS) as FactorCalculationMethod[]).map(m => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass}>Impact from factors</label>
+          <select value={impactMethod} disabled={disabled} onChange={e => { setImpactMethod(e.target.value as FactorCalculationMethod); touch(); }} className={fieldClass}>
+            {(Object.keys(METHOD_LABELS) as FactorCalculationMethod[]).map(m => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+          </select>
         </div>
       </div>
-      <div className="space-y-6">
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-grc-700 pb-2" role="tablist" aria-label="Scoring matrix configuration areas">
-          <button
-            type="button"
-            onClick={() => setActiveTab('matrix')}
-            role="tab"
-            aria-selected={activeTab === 'matrix'}
-            aria-controls="matrix-scale-panel"
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-              activeTab === 'matrix'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" /> Matrix Scale & Thresholds
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('factors')}
-            role="tab"
-            aria-selected={activeTab === 'factors'}
-            aria-controls="sub-factor-panel"
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-              activeTab === 'factors'
-                ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25'
-                : 'text-grc-400 hover:text-white hover:bg-grc-800'
-            }`}
-          >
-            <Scale className="w-3.5 h-3.5" /> Sub-Factor Scoring Architecture
-          </button>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_auto] gap-6">
+        <div className="space-y-2">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">Rating bands</h4>
+          <div className="space-y-2">
+            {RISK_RATINGS.map(rating => (
+              <div key={rating} className={`grid grid-cols-[24px_150px_1fr] items-center gap-3 rounded-xl border border-grc-700 p-2 ${bands[rating].enabled ? '' : 'opacity-50'}`}>
+                <input
+                  type="checkbox" checked={bands[rating].enabled} disabled={disabled} aria-label={`Use the ${bands[rating].label} band`}
+                  onChange={e => setBand(rating, { enabled: e.target.checked })}
+                />
+                <span className={`risk-rating-badge rating-${rating} px-2 py-0.5 text-[11px] justify-center`}>
+                  <input
+                    value={bands[rating].label} disabled={disabled || !bands[rating].enabled} aria-label="Band label"
+                    onChange={e => setBand(rating, { label: e.target.value })}
+                    className="bg-transparent text-center w-full outline-none"
+                  />
+                </span>
+                <div className="flex items-center gap-2 text-xs text-grc-300">
+                  Score
+                  <input
+                    type="number" value={bands[rating].min} disabled={disabled || !bands[rating].enabled} aria-label="Minimum score"
+                    onChange={e => setBand(rating, { min: e.target.value })}
+                    className="w-16 px-2 py-1 rounded-lg bg-grc-800 border border-grc-700 text-center text-white"
+                  />
+                  to
+                  <input
+                    type="number" value={bands[rating].max} disabled={disabled || !bands[rating].enabled} aria-label="Maximum score"
+                    onChange={e => setBand(rating, { max: e.target.value })}
+                    className="w-16 px-2 py-1 rounded-lg bg-grc-800 border border-grc-700 text-center text-white"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          {gaps.length > 0 && !validationError && (
+            <p className="text-[11px] text-amber-300">Scores {gaps.join(', ')} fall outside every band and are rated with the band below them.</p>
+          )}
         </div>
 
-        {/* TAB 1: MATRIX SCALE & THRESHOLDS */}
-        {activeTab === 'matrix' && (
-          <div id="matrix-scale-panel" role="tabpanel" className="space-y-6 animate-in fade-in duration-150">
-            {/* Matrix Name & Method */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-grc-300 uppercase tracking-wider mb-1.5">
-                  Matrix Profile Name
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => { setName(e.target.value); setIsDirty(true); }}
-                  className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-grc-300 uppercase tracking-wider mb-1.5">
-                  Overall Score Calculation Formula
-                </label>
-                <select
-                  value={method}
-                  onChange={(e: any) => { setMethod(e.target.value); setIsDirty(true); }}
-                  className="w-full px-3.5 py-2 bg-grc-800 border border-grc-700 rounded-xl text-white text-sm focus:border-brand-500 focus:outline-none"
-                >
-                  <option value="multiplication">Likelihood × Impact (Multiplication)</option>
-                  <option value="addition">Likelihood + Impact (Addition)</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Threshold Configuration */}
-            <div>
-              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
-                Rating Interval Thresholds
-              </h4>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-1">
-                  <span className="text-[11px] font-bold text-emerald-400 uppercase">Low Risk</span>
-                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
-                    <span>{thresholds.low[0]} to</span>
-                    <input
-                      type="number"
-                      value={thresholds.low[1]}
-                      onChange={(e) => { setThresholds({ ...thresholds, low: [thresholds.low[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
-                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-800/40 space-y-1">
-                  <span className="text-[11px] font-bold text-amber-400 uppercase">Medium Risk</span>
-                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
-                    <span>{thresholds.medium[0]} to</span>
-                    <input
-                      type="number"
-                      value={thresholds.medium[1]}
-                      onChange={(e) => { setThresholds({ ...thresholds, medium: [thresholds.medium[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
-                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-orange-950/20 border border-orange-800/40 space-y-1">
-                  <span className="text-[11px] font-bold text-orange-400 uppercase">High Risk</span>
-                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
-                    <span>{thresholds.high[0]} to</span>
-                    <input
-                      type="number"
-                      value={thresholds.high[1]}
-                      onChange={(e) => { setThresholds({ ...thresholds, high: [thresholds.high[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
-                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-800/40 space-y-1">
-                  <span className="text-[11px] font-bold text-rose-400 uppercase">Critical Risk</span>
-                  <div className="flex items-center gap-1.5 text-xs text-grc-300">
-                    <span>{thresholds.critical[0]} to</span>
-                    <input
-                      type="number"
-                      value={thresholds.critical[1]}
-                      onChange={(e) => { setThresholds({ ...thresholds, critical: [thresholds.critical[0], parseInt(e.target.value, 10)] }); setIsDirty(true); }}
-                      className="w-14 px-2 py-1 bg-grc-900 border border-grc-700 rounded text-center text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Likelihood Levels */}
-            <div>
-              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
-                Likelihood Scale (1 to 5)
-              </h4>
-              <div className="space-y-2">
-                {likelihoodLevels.map((lvl, index) => (
-                  <div key={lvl.level} className="flex flex-col sm:flex-row sm:items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                    <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
-                      L{lvl.level}
-                    </span>
-                    <input
-                      type="text"
-                      value={lvl.label}
-                      onChange={(e) => {
-                        const next = [...likelihoodLevels];
-                        next[index].label = e.target.value;
-                        setLikelihoodLevels(next); setIsDirty(true);
-                      }}
-                      placeholder="Level Label"
-                      className="w-full sm:w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
-                    />
-                    <input
-                      type="text"
-                      value={lvl.description}
-                      onChange={(e) => {
-                        const next = [...likelihoodLevels];
-                        next[index].description = e.target.value;
-                        setLikelihoodLevels(next); setIsDirty(true);
-                      }}
-                      placeholder="Operational Criteria / Frequency"
-                      className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Impact Levels */}
-            <div>
-              <h4 className="text-xs font-bold text-grc-300 uppercase tracking-wider mb-2">
-                Impact Scale (1 to 5)
-              </h4>
-              <div className="space-y-2">
-                {impactLevels.map((lvl, index) => (
-                  <div key={lvl.level} className="flex flex-col sm:flex-row sm:items-center gap-3 p-2.5 rounded-xl bg-grc-800/60 border border-grc-700/60">
-                    <span className="w-8 h-8 rounded-lg bg-grc-700 text-white font-bold flex items-center justify-center text-xs">
-                      I{lvl.level}
-                    </span>
-                    <input
-                      type="text"
-                      value={lvl.label}
-                      onChange={(e) => {
-                        const next = [...impactLevels];
-                        next[index].label = e.target.value;
-                        setImpactLevels(next); setIsDirty(true);
-                      }}
-                      placeholder="Level Label"
-                      className="w-full sm:w-36 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
-                    />
-                    <input
-                      type="text"
-                      value={lvl.description}
-                      onChange={(e) => {
-                        const next = [...impactLevels];
-                        next[index].description = e.target.value;
-                        setImpactLevels(next); setIsDirty(true);
-                      }}
-                      placeholder="Financial / Reputational / Operational Impact"
-                      className="flex-1 px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: SUB-FACTOR SCORING ARCHITECTURE */}
-        {activeTab === 'factors' && (
-          <div id="sub-factor-panel" role="tabpanel" className="space-y-6 animate-in fade-in duration-150">
-            {/* Calculation Method Selection */}
-            <div className="p-4 rounded-2xl bg-grc-900/80 border border-grc-700/80 space-y-3">
-              <span className="text-xs font-bold text-grc-300 uppercase tracking-wider block">
-                Sub-Factor Calculation Method
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
-                  factorMethod === 'equal_average'
-                    ? 'bg-brand-950/30 border-brand-500 text-white'
-                    : 'bg-grc-800/60 border-grc-700 text-grc-400'
-                }`}>
-                  <input
-                    type="radio"
-                    name="factMethod"
-                    checked={factorMethod === 'equal_average'}
-                    onChange={() => { setFactorMethod('equal_average'); setIsDirty(true); }}
-                    className="mt-0.5 text-brand-600"
-                  />
-                  <div>
-                    <strong className="block text-xs text-white font-semibold">Equal Average (Default)</strong>
-                    <span className="text-[11px] text-grc-400 leading-snug block mt-0.5">
-                      Likelihood & Impact are the simple arithmetic mean of active sub-factors: Σ(Factor) / N.
-                    </span>
-                  </div>
-                </label>
-
-                <label className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
-                  factorMethod === 'weighted_average'
-                    ? 'bg-brand-950/30 border-brand-500 text-white'
-                    : 'bg-grc-800/60 border-grc-700 text-grc-400'
-                }`}>
-                  <input
-                    type="radio"
-                    name="factMethod"
-                    checked={factorMethod === 'weighted_average'}
-                    onChange={() => { setFactorMethod('weighted_average'); setIsDirty(true); }}
-                    className="mt-0.5 text-brand-600"
-                  />
-                  <div>
-                    <strong className="block text-xs text-white font-semibold">Weighted Average</strong>
-                    <span className="text-[11px] text-grc-400 leading-snug block mt-0.5">
-                      Sub-factors contribute according to custom assigned weights: Σ(Factor × Weight) / Σ(Weights).
-                    </span>
-                  </div>
-                </label>
-              </div>
-            </div>
-
-            {/* Likelihood Sub-Factors Section */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-                    Likelihood Sub-Factors (Discoverability, Reproducibility, Exploitability)
-                  </h4>
-                  <p className="text-[11px] text-grc-400">Determines the probability component of inherent & current risk</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAddFactor('likelihood')}
-                  className="px-3 py-1.5 rounded-xl bg-grc-800 hover:bg-grc-700 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Likelihood Factor
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {orderedFactorEntries('likelihood').map(({ factor: f, index: idx }) => {
+        <div className="space-y-2">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">Preview</h4>
+          <div className="inline-grid grid-cols-[auto_repeat(5,2.75rem)] gap-1 text-[11px]">
+            {[5, 4, 3, 2, 1].map(l => (
+              <React.Fragment key={l}>
+                <span className="pr-1 text-right text-grc-400 self-center" title={likelihoodLevels[l - 1]?.label}>L{l}</span>
+                {[1, 2, 3, 4, 5].map(i => {
+                  const score = method === 'addition' ? l + i : l * i;
+                  const rating = validationError ? null : ratingForScore(score, previewMatrix);
                   return (
-                    <div key={f.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex flex-wrap items-center gap-3">
-                      <div className="flex-1 min-w-[160px]">
-                        <label className="text-[10px] text-grc-400 block mb-0.5">Factor Name</label>
-                        <input
-                          type="text"
-                          value={f.name}
-                          onChange={(e) => handleUpdateFactorField(idx, 'name', e.target.value)}
-                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
-                        />
-                      </div>
-                      <div className="w-36">
-                        <label className="text-[10px] text-grc-400 block mb-0.5">Category</label>
-                        <input
-                          type="text"
-                          value={f.category || ''}
-                          onChange={(e) => handleUpdateFactorField(idx, 'category', e.target.value)}
-                          placeholder="Category"
-                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
-                        />
-                      </div>
-                      {factorMethod === 'weighted_average' && (
-                        <div className="w-24">
-                          <label className="text-[10px] text-grc-400 block mb-0.5">Weight</label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0.1"
-                            value={f.weight || 1}
-                            onChange={(e) => handleUpdateFactorField(idx, 'weight', parseFloat(e.target.value) || 1)}
-                            className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white font-mono text-center"
-                          />
-                        </div>
-                      )}
-                      <div className="pt-4">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteFactor(f.id)}
-                          className="p-1.5 rounded-lg bg-grc-900 hover:bg-rose-600/30 text-rose-300 border border-grc-700"
-                          title="Remove Factor"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
+                    <span key={i} className={`risk-rating-badge ${rating ? `rating-${rating}` : 'rating-none'} h-9 justify-center rounded-md font-mono`} title={rating ? bands[rating].label : ''}>
+                      {score}
+                    </span>
                   );
                 })}
-              </div>
-            </div>
-
-            {/* Impact Sub-Factors Section */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-                    Impact Sub-Factors (Confidentiality, Integrity, Availability)
-                  </h4>
-                  <p className="text-[11px] text-grc-400">Determines the consequence component of inherent & current risk</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAddFactor('impact')}
-                  className="px-3 py-1.5 rounded-xl bg-grc-800 hover:bg-grc-700 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Impact Factor
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {orderedFactorEntries('impact').map(({ factor: f, index: idx }) => {
-                  return (
-                    <div key={f.id} className="p-3 rounded-xl bg-grc-800/60 border border-grc-700 flex flex-wrap items-center gap-3">
-                      <div className="flex-1 min-w-[160px]">
-                        <label className="text-[10px] text-grc-400 block mb-0.5">Factor Name</label>
-                        <input
-                          type="text"
-                          value={f.name}
-                          onChange={(e) => handleUpdateFactorField(idx, 'name', e.target.value)}
-                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white"
-                        />
-                      </div>
-                      <div className="w-36">
-                        <label className="text-[10px] text-grc-400 block mb-0.5">Category</label>
-                        <input
-                          type="text"
-                          value={f.category || ''}
-                          onChange={(e) => handleUpdateFactorField(idx, 'category', e.target.value)}
-                          placeholder="Category"
-                          className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-grc-200"
-                        />
-                      </div>
-                      {factorMethod === 'weighted_average' && (
-                        <div className="w-24">
-                          <label className="text-[10px] text-grc-400 block mb-0.5">Weight</label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0.1"
-                            value={f.weight || 1}
-                            onChange={(e) => handleUpdateFactorField(idx, 'weight', parseFloat(e.target.value) || 1)}
-                            className="w-full px-2.5 py-1 bg-grc-900 border border-grc-700 rounded text-xs text-white font-mono text-center"
-                          />
-                        </div>
-                      )}
-                      <div className="pt-4">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteFactor(f.id)}
-                          className="p-1.5 rounded-lg bg-grc-900 hover:bg-rose-600/30 text-rose-300 border border-grc-700"
-                          title="Remove Factor"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+              </React.Fragment>
+            ))}
+            <span />
+            {[1, 2, 3, 4, 5].map(i => <span key={i} className="text-center text-grc-400" title={impactLevels[i - 1]?.label}>I{i}</span>)}
           </div>
-        )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {levelEditor('Likelihood levels', likelihoodLevels, setLikelihoodLevels)}
+        {levelEditor('Impact levels', impactLevels, setImpactLevels)}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {factorGroup('likelihood')}
+        {factorGroup('impact')}
       </div>
     </section>
   );

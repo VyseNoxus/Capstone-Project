@@ -1,3 +1,5 @@
+import { FactorCalculationMethod, RiskScoringFactor, RiskScoringMatrix } from '../types';
+
 const API_BASE = '/api';
 
 const getHeaders = (isMultipart = false): HeadersInit => {
@@ -60,49 +62,81 @@ const buildQueryString = (params?: Record<string, any>): string => {
   return queryString ? `?${queryString}` : '';
 };
 
-export type AuditExcelImportAction = 'create' | 'append' | 'skip';
-
-export interface AuditExcelImportFindingPreview {
+export interface AuditExcelImportRow {
   rowNumber: number;
+  code: string | null;
   title: string;
-  issueDescription: string;
-  severity: string | null;
-  status: string | null;
-  actionParty: string | null;
-  dueDate: string | null;
-  actionsDone: string | null;
-  plannedActions: string | null;
-  governanceRemarks: string | null;
-  documentReference: string | null;
+  /** audit: a row without an issue, which only creates the audit. */
+  action: 'create' | 'update' | 'audit' | 'error';
+  errors: string[];
   warnings: string[];
-  duplicateFindingIds: string[];
 }
 
 export interface AuditExcelImportGroup {
   key: string;
   auditName: string;
   auditYear: number | null;
-  findings: AuditExcelImportFindingPreview[];
-  exactAudit?: { id: string; audit_code: string; name: string };
-  possibleAudits: Array<{ id: string; audit_code: string; name: string; audit_year: number | null }>;
+  auditCode: string | null;
+  action: 'create' | 'existing';
+  warnings: string[];
+  rows: AuditExcelImportRow[];
 }
 
 export interface AuditExcelImportStage {
-  worksheets?: string[];
-  token?: string;
-  groups?: AuditExcelImportGroup[];
+  token: string;
+  sheetName: string;
+  unknownHeaders: string[];
+  groups: AuditExcelImportGroup[];
 }
 
-export interface AuditExcelImportDecision {
-  key: string;
-  action: AuditExcelImportAction;
-  auditId?: string;
-  findingRows?: Array<{ rowNumber: number; import: boolean }>;
+export interface AuditExcelImportResult {
+  groups: Array<{ key: string; auditCode: string; auditName: string; auditCreated: boolean; created: string[]; updated: string[]; skipped: number }>;
 }
 
-export interface AuditExcelImportConfirmResult {
-  groups: Array<{ key: string; action: AuditExcelImportAction; imported: number; skipped: number }>;
+export type RiskExcelSheetKey = 'assessments' | 'register' | 'items' | 'exceptions';
+
+export interface RiskExcelImportRow {
+  rowNumber: number;
+  code: string | null;
+  title: string;
+  action: 'create' | 'update' | 'error';
+  errors: string[];
+  warnings: string[];
 }
+
+export interface RiskExcelImportStage {
+  token: string;
+  sheets: Array<{ key: RiskExcelSheetKey; sheetName: string; found: boolean; rows: RiskExcelImportRow[]; unknownHeaders: string[] }>;
+}
+
+export interface RiskExcelImportResult {
+  sheets: Partial<Record<RiskExcelSheetKey, { created: string[]; updated: string[]; skipped: number }>>;
+}
+
+/** API scoring factor (factor_key, category, is_enabled) -> frontend shape (code, factor_type, is_active). */
+const toScoringFactor = (factor: any): RiskScoringFactor => ({
+  id: factor.id,
+  matrix_id: factor.matrix_id,
+  factor_type: factor.category === 'impact' ? 'impact' : 'likelihood',
+  name: factor.name,
+  code: factor.factor_key,
+  description: factor.description || undefined,
+  weight: Number(factor.weight) || 1,
+  sort_order: Number(factor.sort_order) || 0,
+  is_active: factor.is_enabled !== false,
+  level_criteria: factor.level_criteria || {},
+});
+
+const fromScoringFactor = (factor: Partial<RiskScoringFactor>) => ({
+  name: factor.name,
+  factor_key: factor.code,
+  category: factor.factor_type,
+  description: factor.description,
+  weight: factor.weight,
+  is_enabled: factor.is_active,
+  sort_order: factor.sort_order,
+  level_criteria: factor.level_criteria,
+});
 
 export const api = {
   // Generic request passthrough (for components that need custom endpoints)
@@ -167,14 +201,13 @@ export const api = {
   createAudit: (data: any) => request<any>('/governance/audits', { method: 'POST', body: JSON.stringify(data) }),
   updateAudit: (id: string, data: any) => request<any>(`/governance/audits/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteAudit: (id: string) => request<any>(`/governance/audits/${id}`, { method: 'DELETE' }),
-  stageAuditExcelImport: (file: File, sheet?: string) => {
+  stageAuditExcelImport: (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    if (sheet) formData.append('sheet', sheet);
     return request<AuditExcelImportStage>('/governance/audits/import/stage', { method: 'POST', body: formData });
   },
-  confirmAuditExcelImport: (token: string, decisions: AuditExcelImportDecision[]) =>
-    request<AuditExcelImportConfirmResult>('/governance/audits/import/confirm', { method: 'POST', body: JSON.stringify({ token, decisions }) }),
+  confirmAuditExcelImport: (token: string, groupKeys: string[]) =>
+    request<AuditExcelImportResult>('/governance/audits/import/confirm', { method: 'POST', body: JSON.stringify({ token, groupKeys }) }),
   getAuditExcelExportUrl: () => `${API_BASE}/governance/audits/export`,
   getAuditExcelImportTemplateUrl: () => `${API_BASE}/governance/audits/import-template`,
   createFinding: (auditId: string, data: any) => request<any>(`/governance/audits/${auditId}/findings`, { method: 'POST', body: JSON.stringify(data) }),
@@ -285,16 +318,33 @@ export const api = {
   }),
 
   getScoringMatrices: () => request<{ matrices: any[] }>('/risk/matrices'),
-  getActiveMatrix: () => request<any>('/risk/matrices/active'),
-  saveScoringMatrix: (data: any) => request<any>('/risk/matrices', { method: 'POST', body: JSON.stringify(data) }),
-  listFactors: (matrixId?: string) => request<{ factors: any[]; factor_calculation_method: string }>(`/risk/matrices/factors${matrixId ? `?matrix_id=${matrixId}` : ''}`),
-  createFactor: (data: any) => request<any>('/risk/matrices/factors', { method: 'POST', body: JSON.stringify(data) }),
-  updateFactor: (id: string, data: any) => request<any>(`/risk/factors/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getActiveMatrix: async (): Promise<RiskScoringMatrix> => {
+    const matrix = await request<any>('/risk/matrices/active');
+    return { ...matrix, factors: (matrix.factors || []).map(toScoringFactor) };
+  },
+  saveScoringMatrix: (data: Partial<RiskScoringMatrix>) => request<any>('/risk/matrices', { method: 'POST', body: JSON.stringify(data) }),
+  listFactors: async (matrixId?: string): Promise<{ factors: RiskScoringFactor[] }> => {
+    const res = await request<{ factors: any[] }>(`/risk/matrices/factors${matrixId ? `?matrix_id=${matrixId}` : ''}`);
+    return { factors: (res.factors || []).map(toScoringFactor) };
+  },
+  createFactor: (matrixId: string, factor: Partial<RiskScoringFactor>) =>
+    request<any>(`/risk/matrices/${matrixId}/factors`, { method: 'POST', body: JSON.stringify(fromScoringFactor(factor)) }),
+  updateFactor: (id: string, factor: Partial<RiskScoringFactor>) =>
+    request<any>(`/risk/factors/${id}`, { method: 'PUT', body: JSON.stringify(fromScoringFactor(factor)) }),
   deleteFactor: (id: string) => request<any>(`/risk/factors/${id}`, { method: 'DELETE' }),
-  updateCalculationMethod: (matrixId: string, factor_calculation_method: string) => request<any>(`/risk/matrices/${matrixId}/calculation-method`, {
-    method: 'PUT',
-    body: JSON.stringify({ factor_calculation_method })
-  }),
+  updateCalculationMethod: (matrixId: string, methods: { factor_calculation_method?: FactorCalculationMethod; impact_factor_method?: FactorCalculationMethod }) =>
+    request<any>(`/risk/matrices/${matrixId}/calculation-method`, { method: 'PUT', body: JSON.stringify(methods) }),
+
+  // Risk workbook (Enterprise Risk Register, Risk Assessment, Risk Items and Risk Exceptions sheets)
+  getRiskExcelExportUrl: () => `${API_BASE}/risk/excel/export`,
+  getRiskExcelTemplateUrl: () => `${API_BASE}/risk/excel/template`,
+  stageRiskExcelImport: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<RiskExcelImportStage>('/risk/excel/import/stage', { method: 'POST', body: formData });
+  },
+  confirmRiskExcelImport: (token: string, sheets: RiskExcelSheetKey[]) =>
+    request<RiskExcelImportResult>('/risk/excel/import/confirm', { method: 'POST', body: JSON.stringify({ token, sheets }) }),
 
   // Risk Assessments (assessment exercises)
   getRiskAssessmentExercises: (params?: { status?: string; search?: string }) =>

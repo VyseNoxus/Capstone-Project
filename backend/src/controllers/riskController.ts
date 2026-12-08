@@ -1,7 +1,53 @@
 import { Request, Response, NextFunction } from 'express';
 import { RiskService } from '../services/riskService';
+import { RiskExcelService, RiskSheetKey } from '../services/riskExcelService';
+
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export class RiskController {
+  // Excel workbook (Enterprise Risk Register, Risk Assessment, Risk Items, Risk Exceptions)
+  static async exportWorkbook(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.attachment(`risk-register-${stamp}.xlsx`).type(XLSX_TYPE).send(await RiskExcelService.exportWorkbook());
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async downloadTemplate(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.attachment('risk-import-template.xlsx').type(XLSX_TYPE).send(await RiskExcelService.exportWorkbook({ empty: true }));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async stageImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.file?.buffer) {
+        res.status(400).json({ error: 'Validation Error', message: 'An .xlsx workbook is required.' });
+        return;
+      }
+      res.json(await RiskExcelService.stageWorkbook(req.file.buffer));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async confirmImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { token, sheets } = req.body as { token?: string; sheets?: RiskSheetKey[] };
+      if (!token) {
+        res.status(400).json({ error: 'Validation Error', message: 'An import token is required.' });
+        return;
+      }
+      res.json(await RiskExcelService.confirmImport(token, Array.isArray(sheets) ? sheets : undefined, req.user));
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async getDashboardMetrics(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const metrics = await RiskService.getDashboardMetrics();
@@ -82,8 +128,12 @@ export class RiskController {
     try {
       const { id } = req.params; // risk_id
       const { comment_type, comment_text } = req.body;
-      if (!comment_type || !comment_text) {
-        res.status(400).json({ error: 'Validation Error', message: 'comment_type and comment_text are required' });
+      if (!['c_and_g', 'bu'].includes(comment_type)) {
+        res.status(400).json({ error: 'Validation Error', message: 'Choose who the remark is from (C&G or BU).' });
+        return;
+      }
+      if (!String(comment_text || '').trim()) {
+        res.status(400).json({ error: 'Validation Error', message: 'Enter the remark text before adding it.' });
         return;
       }
       const remark = await RiskService.addRemark(id, comment_type, comment_text, req.user);
@@ -182,12 +232,7 @@ export class RiskController {
       const matrixId = (req.params.matrixId && req.params.matrixId !== 'factors')
         ? req.params.matrixId
         : (req.query.matrix_id as string | undefined);
-      const result = await RiskService.listFactors(matrixId);
-      // Return both factors array and calculation method for convenience
-      res.json({
-        factors: Array.isArray(result) ? result : result,
-        factor_calculation_method: 'average'
-      });
+      res.json({ factors: await RiskService.listFactors(matrixId) });
     } catch (err) {
       next(err);
     }
@@ -232,8 +277,11 @@ export class RiskController {
   static async updateCalculationMethod(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { matrixId } = req.params;
-      const { method } = req.body;
-      const matrix = await RiskService.updateCalculationMethod(matrixId, method, req.user);
+      const { factor_calculation_method, impact_factor_method, method } = req.body;
+      const matrix = await RiskService.updateCalculationMethod(matrixId, {
+        factor_calculation_method: factor_calculation_method ?? method,
+        impact_factor_method,
+      }, req.user);
       res.json(matrix);
     } catch (err) {
       next(err);

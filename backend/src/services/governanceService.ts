@@ -20,6 +20,75 @@ const logPolicyWorkflow = (action: string, policy: PolicyDraft, user: any, detai
     newValue: { status: policy.status, version: policy.version, ...details },
   });
 
+const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
+const present = (value: unknown) => value !== undefined && value !== null && String(value).trim() !== '';
+
+/** A real calendar date in YYYY-MM-DD form (rejects 2026-02-31 and free text). */
+const isValidDate = (value: unknown): boolean => {
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return false;
+  const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+  return date.getUTCFullYear() === +match[1] && date.getUTCMonth() === +match[2] - 1 && date.getUTCDate() === +match[3];
+};
+
+const requireText = (data: Record<string, any>, field: string, label: string, required: boolean, max = 255) => {
+  if (!(field in data) && !required) return;
+  const value = data[field];
+  if (!present(value)) throw badRequest(`${label} is required.`);
+  if (String(value).trim().length > max) throw badRequest(`${label} must be ${max} characters or fewer.`);
+  data[field] = String(value).trim();
+};
+
+const checkDate = (data: Record<string, any>, field: string, label: string, required = false) => {
+  if (!present(data[field])) {
+    if (required) throw badRequest(`${label} is required.`);
+    return;
+  }
+  if (!isValidDate(data[field])) throw badRequest(`${label} "${data[field]}" is not a valid date. Use the format YYYY-MM-DD.`);
+};
+
+const AUDIT_TYPES = ['internal', 'external', 'regulatory', 'third_party'];
+const AUDIT_STATUSES = ['planned', 'in_progress', 'under_review', 'completed', 'cancelled'];
+const FINDING_SEVERITIES = ['low', 'medium', 'high', 'critical', 'na'];
+
+const validateAuditInput = (data: Record<string, any>, isCreate: boolean, current?: Partial<Audit>) => {
+  requireText(data, 'name', 'Audit name', isCreate);
+  if (present(data.audit_type) && !AUDIT_TYPES.includes(data.audit_type)) {
+    throw badRequest(`Invalid audit type "${data.audit_type}". Allowed values: ${AUDIT_TYPES.join(', ')}.`);
+  }
+  if (present(data.status) && !AUDIT_STATUSES.includes(data.status)) {
+    throw badRequest(`Invalid audit status "${data.status}". Allowed values: ${AUDIT_STATUSES.join(', ')}.`);
+  }
+  if (present(data.audit_year)) {
+    const year = Number(data.audit_year);
+    if (!Number.isInteger(year) || year < 1990 || year > 2100) throw badRequest('Audit year must be a four-digit year between 1990 and 2100.');
+  }
+  checkDate(data, 'start_date', 'Start date');
+  checkDate(data, 'target_completion_date', 'Target completion date');
+  checkDate(data, 'actual_completion_date', 'Actual completion date');
+  const start = present(data.start_date) ? String(data.start_date).slice(0, 10) : current?.start_date ? new Date(current.start_date).toISOString().slice(0, 10) : null;
+  const target = present(data.target_completion_date) ? String(data.target_completion_date).slice(0, 10) : current?.target_completion_date ? new Date(current.target_completion_date).toISOString().slice(0, 10) : null;
+  if (start && target && target < start) throw badRequest('Target completion date cannot be before the start date.');
+};
+
+const validateFindingInput = (data: Record<string, any>, isCreate: boolean) => {
+  requireText(data, 'title', 'Finding title', isCreate);
+  requireText(data, 'description', 'Issue description', isCreate, 100000);
+  if ('responsible_owner' in data && !isCreate) requireText(data, 'responsible_owner', 'Action party / owner', false);
+  if (present(data.severity) && !FINDING_SEVERITIES.includes(String(data.severity))) {
+    throw badRequest(`Invalid risk level "${data.severity}". Allowed values: ${FINDING_SEVERITIES.join(', ')}.`);
+  }
+  checkDate(data, 'due_date', 'Remediation due date', isCreate);
+};
+
+/** The audit's reporting year: the given year, else the start date's year. */
+const auditYearFrom = (value: unknown, startDate: unknown): number | null => {
+  const year = Number(value);
+  if (Number.isInteger(year) && year >= 1990 && year <= 2100) return year;
+  const fromDate = startDate ? new Date(String(startDate)).getFullYear() : NaN;
+  return Number.isInteger(fromDate) && fromDate >= 1990 ? fromDate : null;
+};
+
 export class GovernanceService {
   static async listDocumentGovernance(filters?: { type?: string; status?: string; frameworkId?: string; search?: string }): Promise<any[]> {
     const params: any[] = [];
@@ -322,6 +391,7 @@ export class GovernanceService {
   }
 
   static async createAudit(data: Partial<Audit>, user?: any): Promise<Audit> {
+    validateAuditInput(data as Record<string, any>, true);
     return await withTransaction(async (client) => {
       const year = new Date().getFullYear();
       const sequenceKey = `audit:${year}`;
@@ -339,8 +409,8 @@ export class GovernanceService {
       const res = await client.query<Audit>(`
       INSERT INTO audits (
         audit_code, name, audit_type, scope, auditor, owner_id, audit_owner,
-        start_date, target_completion_date, status, progress, executive_summary, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        start_date, target_completion_date, status, progress, executive_summary, created_by, audit_year
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *
     `, [
       auditCode,
@@ -355,7 +425,8 @@ export class GovernanceService {
       data.status || 'planned',
       0,
       data.executive_summary || null,
-      user?.userId || null
+      user?.userId || null,
+      auditYearFrom(data.audit_year, data.start_date) ?? year
       ]);
 
       const created = res.rows[0];
@@ -383,6 +454,7 @@ export class GovernanceService {
       throw err;
     }
     const current = currentRes.rows[0];
+    validateAuditInput(updates as Record<string, any>, false, current);
 
     const res = await query<Audit>(`
       UPDATE audits SET
@@ -398,6 +470,7 @@ export class GovernanceService {
         status = COALESCE($10, status),
         progress = progress,
         executive_summary = COALESCE($11, executive_summary),
+        audit_year = COALESCE($13, audit_year),
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $12
       RETURNING *
@@ -413,7 +486,8 @@ export class GovernanceService {
       updates.actual_completion_date,
       updates.status,
       updates.executive_summary,
-      id
+      id,
+      auditYearFrom(updates.audit_year, null)
     ]);
 
     const updated = res.rows[0];
@@ -434,6 +508,7 @@ export class GovernanceService {
   }
 
   static async createFinding(auditId: string, data: Partial<AuditFinding>, user?: any): Promise<AuditFinding> {
+    validateFindingInput(data as Record<string, any>, true);
     const validStatuses = ['open', 'remediation_in_progress', 'pending_verification', 'closed'];
     const status = data.status || 'open';
     if (!validStatuses.includes(status)) {
@@ -462,8 +537,8 @@ export class GovernanceService {
     const res = await query<AuditFinding>(`
       INSERT INTO audit_findings (
         audit_id, finding_code, title, description, severity, recommendation,
-        remediation_plan, owner_id, responsible_owner, due_date, status, supporting_evidence, actions_done, governance_remarks, document_reference
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        remediation_plan, owner_id, responsible_owner, due_date, status, supporting_evidence, actions_done, governance_remarks, document_reference, responsible_bu
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *
     `, [
       auditId,
@@ -480,7 +555,8 @@ export class GovernanceService {
       data.supporting_evidence || null,
       data.actions_done || null,
       data.governance_remarks || null,
-      data.document_reference || null
+      data.document_reference || null,
+      data.responsible_bu || null
     ]);
 
     const created = res.rows[0];
@@ -508,6 +584,7 @@ export class GovernanceService {
     }
     const current = currentRes.rows[0];
 
+    validateFindingInput(updates as Record<string, any>, false);
     const validStatuses = ['open', 'remediation_in_progress', 'pending_verification', 'closed'];
     if (updates.status && !validStatuses.includes(updates.status)) {
       const err: any = new Error(`Invalid finding status "${updates.status}". Allowed values: ${validStatuses.join(', ')}`);
@@ -536,6 +613,7 @@ export class GovernanceService {
         governance_remarks = COALESCE($12, governance_remarks),
         document_reference = COALESCE($13, document_reference),
         closure_date = $14,
+        responsible_bu = COALESCE($16, responsible_bu),
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $15
       RETURNING *
@@ -554,7 +632,8 @@ export class GovernanceService {
       updates.governance_remarks,
       updates.document_reference,
       closureDate,
-      id
+      id,
+      updates.responsible_bu
     ]);
 
     const updated = res.rows[0];
