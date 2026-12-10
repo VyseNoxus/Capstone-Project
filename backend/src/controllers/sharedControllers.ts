@@ -32,6 +32,14 @@ export class NotificationController {
 }
 
 export class AuditTrailController {
+  static async getFacets(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(await AuditTrailService.getFacets());
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async listLogs(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { search, module, action, user_name, startDate, endDate, limit, offset } = req.query;
@@ -42,7 +50,7 @@ export class AuditTrailController {
         user_name: user_name as string,
         startDate: startDate as string,
         endDate: endDate as string,
-        limit: limit ? parseInt(limit as string, 10) : 50,
+        limit: limit ? Math.min(Math.max(parseInt(limit as string, 10) || 50, 1), 5000) : 50,
         offset: offset ? parseInt(offset as string, 10) : 0
       });
       res.json(result);

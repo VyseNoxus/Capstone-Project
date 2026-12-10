@@ -11,6 +11,7 @@ router.get('/calendar/events', authenticateJWT, CalendarController.getEvents);
 router.get('/notifications', authenticateJWT, NotificationController.getNotifications);
 
 // Audit Trail
+router.get('/audit-trail/facets', authenticateJWT, requireRoles(['admin', 'grc_user', 'viewer']), AuditTrailController.getFacets);
 router.get('/audit-trail', authenticateJWT, requireRoles(['admin', 'grc_user', 'viewer']), AuditTrailController.listLogs);
 
 // AI Assistant

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  History,
   Home,
   PresentationIcon,
   ShieldCheck,
@@ -16,11 +17,11 @@ import { UserRole, RiskView } from '../../types';
 import { api } from '../../services/api';
 
 interface SidebarProps {
-  currentTab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents';
+  currentTab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
   governanceView: 'dashboard' | 'activities' | 'audits' | 'drafting';
   riskView: RiskView;
   complianceView: 'dashboard' | 'library' | 'controls' | 'evidence';
-  onSelectTab: (tab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
+  onSelectTab: (tab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail') => void;
   onSelectGovernanceView: (view: 'dashboard' | 'activities' | 'audits' | 'drafting') => void;
   onSelectRiskView: (view: RiskView) => void;
   onSelectComplianceView: (view: 'dashboard' | 'library' | 'controls' | 'evidence') => void;
@@ -242,6 +243,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <FileText className={`w-5 h-5 ${currentTab === 'documents' ? 'text-white' : 'text-grc-400'}`} />
             Document Tracking
+          </button>
+          <button
+            onClick={() => {
+              setExpandedModule(null);
+              onSelectTab('audit_trail');
+            }}
+            aria-current={currentTab === 'audit_trail' ? 'page' : undefined}
+            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              currentTab === 'audit_trail' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+            }`}
+          >
+            <History className={`w-5 h-5 ${currentTab === 'audit_trail' ? 'text-white' : 'text-grc-400'}`} />
+            Application Audit Trail
           </button>
         </nav>
       </div>

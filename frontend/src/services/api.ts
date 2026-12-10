@@ -467,6 +467,7 @@ export const api = {
     return request<{ events: any[] }>(`/calendar/events${buildQueryString(params)}`);
   },
   getNotifications: () => request<any>('/notifications'),
+  getAuditTrailFacets: () => request<{ modules: string[]; actions: string[]; users: string[] }>('/audit-trail/facets'),
   getAuditTrail: (params?: any) => {
     return request<{ logs: any[]; total: number }>(`/audit-trail${buildQueryString(params)}`);
   },

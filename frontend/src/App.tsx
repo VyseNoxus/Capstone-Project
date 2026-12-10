@@ -10,11 +10,12 @@ import { RiskPage } from './pages/RiskPage';
 import { CompliancePage } from './pages/CompliancePage';
 import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
 import { ControlsPage } from './pages/ControlsPage';
+import { AuditTrailPage } from './pages/AuditTrailPage';
 import { ExecutiveOverviewPage } from './pages/ExecutiveOverviewPage';
 import { RISK_VIEWS, RiskView } from './types';
 import { ShieldCheck } from 'lucide-react';
 
-type ModuleTab = 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents';
+type ModuleTab = 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
 type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
 type ComplianceView = 'dashboard' | 'library' | 'controls' | 'evidence';
 
@@ -24,7 +25,7 @@ const isOneOf = <T extends string>(value: string | null, allowed: readonly T[], 
 const MainApp: React.FC = () => {
   const { user, token, isLoading } = useAuth();
   const { theme } = useTheme();
-  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'executive', 'governance', 'risk', 'compliance', 'documents'], 'home'));
+  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'executive', 'governance', 'risk', 'compliance', 'documents', 'audit_trail'], 'home'));
   const [governanceView, setGovernanceView] = useState<GovernanceView>(() => isOneOf(sessionStorage.getItem('grc_governance_view'), ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
   const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), RISK_VIEWS, 'dashboard'));
   const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library', 'controls', 'evidence'], 'dashboard'));
@@ -52,7 +53,7 @@ const MainApp: React.FC = () => {
   const pageHeaders: Record<string, { title: string; subtitle: string }> = {
     home: {
       title: 'GRC Operations Overview',
-      subtitle: 'Aggregated GRC calendar, real-time alert notifications, and historical audit ledger'
+      subtitle: 'Aggregated GRC calendar and real-time alert notifications'
     },
     executive: {
       title: 'Executive Overview',
@@ -69,6 +70,10 @@ const MainApp: React.FC = () => {
     compliance: {
       title: 'Regulatory & Framework Compliance',
       subtitle: 'Singapore CCoP 2.0, ISO/IEC 27001/2, clause assessments, evidence vault, and gap remediations'
+    },
+    audit_trail: {
+      title: 'Application Audit Trail',
+      subtitle: 'Who changed what and when, across every module, with the values before and after'
     },
     documents: {
       title: 'Document Lifecycle & Tracking',
@@ -123,6 +128,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'compliance' && complianceView === 'controls' && <ControlsPage activeView="controls" />}
           {currentTab === 'compliance' && complianceView === 'evidence' && <ControlsPage activeView="evidence" />}
           {currentTab === 'documents' && <DocumentTrackingPage />}
+          {currentTab === 'audit_trail' && <AuditTrailPage />}
         </main>
       </div>
     </div>

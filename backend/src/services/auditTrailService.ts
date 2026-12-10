@@ -2,6 +2,16 @@ import { query } from '../db';
 import { AuditLog } from '../types';
 
 export class AuditTrailService {
+  /** Values the audit trail filters can offer: modules, actions and users that appear in the log. */
+  static async getFacets(): Promise<{ modules: string[]; actions: string[]; users: string[] }> {
+    const [modules, actions, users] = await Promise.all([
+      query<{ v: string }>('SELECT DISTINCT module AS v FROM audit_logs WHERE module IS NOT NULL ORDER BY 1'),
+      query<{ v: string }>('SELECT DISTINCT action AS v FROM audit_logs WHERE action IS NOT NULL ORDER BY 1'),
+      query<{ v: string }>('SELECT DISTINCT user_name AS v FROM audit_logs WHERE user_name IS NOT NULL ORDER BY 1'),
+    ]);
+    return { modules: modules.rows.map(r => r.v), actions: actions.rows.map(r => r.v), users: users.rows.map(r => r.v) };
+  }
+
   static async listLogs(filters?: {
     search?: string;
     module?: string;
