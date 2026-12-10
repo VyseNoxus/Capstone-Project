@@ -1,35 +1,28 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { AlertTriangle, Check, Plus, ShieldAlert, ShieldCheck, ShieldOff, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Check, Plus, ShieldCheck, ShieldOff } from 'lucide-react';
 import { MetricCard } from '../components/common/MetricCard';
 import { DataTable } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
-import { RiskHeatMap } from '../components/risk/RiskHeatMap';
 import { ScoringMatrixConfiguration } from '../components/risk/ScoringMatrixConfiguration';
 import { RiskRecordModal } from '../components/risk/RiskRecordModal';
 import { RiskExcelControls } from '../components/risk/RiskExcelControls';
 import { riskRecordColumns } from '../components/risk/riskUi';
 import { canDeleteRecords, canEditItems, primaryButtonClass } from '../components/risk/riskProgramme';
 import { api } from '../services/api';
-import { Risk, RiskAssessmentExercise, RiskDeviation, RiskRating, RiskScoringMatrix, RiskScoringFactor, RiskView } from '../types';
+import { Risk, RiskAssessmentExercise, RiskDeviation, RiskItem, RiskScoringMatrix, RiskScoringFactor, RiskView } from '../types';
 import { RiskAssessmentsTab } from '../components/risk/RiskAssessmentsTab';
 import { RiskItemsTab } from '../components/risk/RiskItemsTab';
+import { RiskDashboard, ItemsPreset } from '../components/risk/RiskDashboard';
 import { useAuth } from '../contexts/AuthContext';
-import { DEFAULT_THRESHOLDS, activeRatings, ratingLabel } from '../utils/riskScoring';
+import { DEFAULT_THRESHOLDS } from '../utils/riskScoring';
 
 interface RiskPageProps {
   activeTab: RiskView;
   onSelectTab: (tab: RiskView) => void;
 }
 
-const BAND_CARD: Record<RiskRating, { icon: typeof ShieldAlert; variant: 'danger' | 'warning' | 'brand' | 'success' | 'purple' }> = {
-  critical: { icon: ShieldAlert, variant: 'purple' },
-  high: { icon: ShieldAlert, variant: 'danger' },
-  medium_high: { icon: AlertTriangle, variant: 'warning' },
-  medium: { icon: AlertTriangle, variant: 'brand' },
-  low: { icon: Check, variant: 'success' },
-};
 
-export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
+export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
 
   const [dashboardData, setDashboardData] = useState<any>(null);
@@ -41,8 +34,9 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [selectedCell, setSelectedCell] = useState<{ likelihood: number; impact: number } | null>(null);
-  const [ratingFilter, setRatingFilter] = useState<RiskRating | null>(null);
+  // Rating or heat-map cell picked on the dashboard; opens Risk Items pre-filtered to it.
+  const [itemsPreset, setItemsPreset] = useState<ItemsPreset | null>(null);
+  const [riskItems, setRiskItems] = useState<RiskItem[]>([]);
   /** Open register risk (full record, with remarks) or a new one. */
   const [riskModal, setRiskModal] = useState<{ record: Risk | null; mode: 'view' | 'edit' } | null>(null);
   const [exceptionModal, setExceptionModal] = useState<{ id: string | null; mode: 'view' | 'edit' } | null>(null);
@@ -51,15 +45,17 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
     try {
       setIsLoading(true);
       setLoadError(null);
-      const [dashRes, risksRes, matrixRes, devRes, factorsRes, assessmentsRes] = await Promise.all([
+      const [dashRes, risksRes, matrixRes, devRes, factorsRes, assessmentsRes, itemsRes] = await Promise.all([
         api.getRiskDashboard(),
         api.getRisks(),
         api.getActiveMatrix(),
         api.getDeviations(),
         api.listFactors(),
         api.getRiskAssessmentExercises(),
+        api.getRiskItems(),
       ]);
       setDashboardData(dashRes);
+      setRiskItems(itemsRes.items || []);
       setRisks(risksRes.risks || []);
       setActiveMatrix(matrixRes);
       setDeviations(devRes.deviations || []);
@@ -76,6 +72,11 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
   useEffect(() => {
     loadRiskData();
   }, []);
+  useEffect(() => { if (activeTab !== 'items') setItemsPreset(null); }, [activeTab]);
+  const openItemsFiltered = (preset: ItemsPreset) => {
+    setItemsPreset(preset);
+    onSelectTab('items');
+  };
 
   const hasLoaded = dashboardData !== null;
   const canEdit = canEditItems(user?.role);
@@ -110,19 +111,6 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
       alert(err instanceof Error ? err.message : 'Failed to delete risk exception');
     }
   };
-
-  // Mirrors how RiskService.getDashboard places risks in heat map cells (closed risks excluded,
-  // unscored values default to 3, clamped to 1-5) so the rows shown match the clicked cell's count.
-  const heatmapLevel = (value: unknown) => Math.max(1, Math.min(5, Math.round(Number(value) || 3)));
-  const dashboardRisks = useMemo(() => risks.filter(r => {
-    if (selectedCell && !(
-      r.status !== 'closed' &&
-      heatmapLevel(r.assessment?.current_likelihood) === selectedCell.likelihood &&
-      heatmapLevel(r.assessment?.current_impact) === selectedCell.impact
-    )) return false;
-    if (ratingFilter && !(r.status !== 'closed' && r.assessment?.current_rating === ratingFilter)) return false;
-    return true;
-  }), [risks, selectedCell, ratingFilter]);
 
   const riskColumns = riskRecordColumns<Risk>({
     toRow: r => ({
@@ -167,20 +155,21 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
     closed: deviations.filter(d => ['closed', 'expired', 'revoked'].includes(d.status)).length,
   }), [deviations]);
 
-  const bands = [...activeRatings(activeMatrix)].reverse();
   const thresholds = activeMatrix?.score_thresholds && Object.keys(activeMatrix.score_thresholds).length ? activeMatrix.score_thresholds : DEFAULT_THRESHOLDS;
   const openException = exceptionModal?.id ? deviations.find(d => d.id === exceptionModal.id) || null : null;
 
-  const header = (title: string, description: string, action?: React.ReactNode) => (
+  const header = (title: string, description: string, action?: React.ReactNode, withActions = true) => (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
       <div className="min-w-0">
         <h3 className="font-bold text-base text-white">{title}</h3>
         <p className="text-xs text-grc-400">{description}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
-        <RiskExcelControls onImported={loadRiskData} />
-        {action}
-      </div>
+      {withActions && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <RiskExcelControls onImported={loadRiskData} />
+          {action}
+        </div>
+      )}
     </div>
   );
 
@@ -192,7 +181,7 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
 
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
-      {activeTab === 'dashboard' && header('Risk Dashboard', 'Heat map and rating breakdown of active enterprise risks, by current likelihood and impact.', newRiskButton)}
+      {activeTab === 'dashboard' && header('Risk Dashboard', 'Where open risk items sit, what needs attention first, and the risk exceptions in force. Click any figure to see the items behind it.', undefined, false)}
       {activeTab === 'register' && header('Enterprise Risk Register', 'Enterprise risk scenarios with their current rating. Open a risk for its scenario, inherent and current scoring and treatment.', newRiskButton)}
       {activeTab === 'exceptions' && header(
         'Risk Exceptions',
@@ -215,96 +204,18 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab }) => {
       )}
 
       {activeTab === 'dashboard' && hasLoaded && !loadError && (
-        <div className="space-y-8">
-          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${bands.length >= 4 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
-            {bands.map(band => {
-              const range = thresholds[band];
-              return (
-                <MetricCard
-                  key={band}
-                  title={`${ratingLabel(band, activeMatrix)} Risks`}
-                  value={dashboardData.by_rating?.[band] || 0}
-                  subtitle={range ? `Current score ${range[0]} - ${range[1]}` : 'Open risks'}
-                  icon={BAND_CARD[band].icon}
-                  variant={BAND_CARD[band].variant}
-                  active={ratingFilter === band}
-                  onClick={() => setRatingFilter(current => (current === band ? null : band))}
-                />
-              );
-            })}
-            <MetricCard
-              title="Risk Posture Trend"
-              value={dashboardData.trend?.posture?.toUpperCase() || 'STABLE'}
-              subtitle={dashboardData.trend?.description || 'Posture steady'}
-              icon={dashboardData.trend?.posture === 'decreasing' ? TrendingDown : TrendingUp}
-              variant={dashboardData.trend?.posture === 'decreasing' ? 'success' : 'default'}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8">
-              <RiskHeatMap
-                heatmapData={dashboardData.heatmap || []}
-                matrix={activeMatrix || dashboardData.active_matrix}
-                selectedCell={selectedCell}
-                onSelectCell={setSelectedCell}
-              />
-            </div>
-
-            <div className="lg:col-span-4 space-y-6">
-              <div className="p-6 rounded-2xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm space-y-4">
-                <h3 className="font-bold text-base text-white">Risks by Category</h3>
-                <div className="space-y-3">
-                  {dashboardData.by_category?.map((cat: any) => (
-                    <div key={cat.category} className="flex items-center justify-between text-xs">
-                      <span className="text-grc-300">{String(cat.category || 'Uncategorised').replace(/_/g, ' ')}</span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-grc-800 text-white font-mono font-bold">{cat.count}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-6 rounded-2xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm space-y-4">
-                <h3 className="font-bold text-base text-white">Risks by Lifecycle Status</h3>
-                <div className="space-y-2.5">
-                  {dashboardData.by_status?.map((st: any) => (
-                    <div key={st.status} className="flex items-center justify-between">
-                      <StatusBadge status={st.status} size="sm" />
-                      <span className="text-xs font-mono font-bold text-white">{st.count}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-4 pt-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-white">
-                {selectedCell
-                  ? `Risks at Likelihood ${selectedCell.likelihood} x Impact ${selectedCell.impact}`
-                  : ratingFilter ? `Open ${ratingLabel(ratingFilter, activeMatrix)} Risks` : 'Enterprise Risk Register Overview'}
-              </h3>
-              {(selectedCell || ratingFilter) && (
-                <button onClick={() => { setSelectedCell(null); setRatingFilter(null); }} className="text-xs text-brand-400 hover:text-brand-300 font-semibold">
-                  Clear filter
-                </button>
-              )}
-            </div>
-
-            <DataTable
-              columns={riskColumns}
-              data={dashboardRisks}
-              searchPlaceholder="Search risks by ID, title, system, GAR, owner..."
-              searchKeys={['risk_name', 'system_name', 'risk_code', 'gar_number', 'risk_owner', 'category']}
-              onRowClick={r => openRisk(r, 'view')}
-            />
-          </div>
-        </div>
+        <RiskDashboard
+          items={riskItems}
+          deviations={deviations}
+          matrix={activeMatrix || dashboardData.active_matrix}
+          thresholds={thresholds}
+          onOpenItems={openItemsFiltered}
+          onOpenExceptions={() => onSelectTab('exceptions')}
+        />
       )}
 
       {activeTab === 'assessments' && <RiskAssessmentsTab risks={risks} matrix={activeMatrix} factors={factors} onDataChanged={loadRiskData} />}
-      {activeTab === 'items' && <RiskItemsTab risks={risks} matrix={activeMatrix} factors={factors} onDataChanged={loadRiskData} />}
+      {activeTab === 'items' && <RiskItemsTab initialRating={itemsPreset?.rating} initialCell={itemsPreset?.cell} initialFilter={itemsPreset?.filter} risks={risks} matrix={activeMatrix} factors={factors} onDataChanged={loadRiskData} />}
 
       {activeTab === 'register' && hasLoaded && !loadError && (
         <DataTable

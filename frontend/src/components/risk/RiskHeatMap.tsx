@@ -10,6 +10,7 @@ interface RiskHeatMapProps {
     risks: Array<{ id: string; risk_code: string; risk_name: string; rating: string }>;
   }>;
   matrix?: RiskScoringMatrix | null;
+  subtitle?: string;
   selectedCell?: { likelihood: number; impact: number } | null;
   onSelectCell?: (cell: { likelihood: number; impact: number } | null) => void;
 }
@@ -17,6 +18,7 @@ interface RiskHeatMapProps {
 export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
   heatmapData,
   matrix,
+  subtitle = 'Click any matrix cell to filter risk register scenarios',
   selectedCell,
   onSelectCell
 }) => {
@@ -52,7 +54,7 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="font-bold text-base text-white tracking-tight">5x5 Risk Heat Matrix</h3>
-          <p className="text-xs text-grc-400">Click any matrix cell to filter risk register scenarios</p>
+          <p className="text-xs text-grc-400">{subtitle}</p>
         </div>
         {selectedCell && (
           <button

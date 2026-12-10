@@ -6,7 +6,7 @@ interface MetricCardProps {
   value: string | number;
   subtitle?: string;
   icon?: LucideIcon;
-  variant?: 'brand' | 'success' | 'warning' | 'danger' | 'purple' | 'default';
+  variant?: 'brand' | 'success' | 'warning' | 'danger' | 'purple' | 'critical' | 'orange' | 'yellow' | 'default';
   trend?: {
     value: string;
     isPositive: boolean;
@@ -32,6 +32,9 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     warning: 'border-amber-500/30 bg-amber-950/20 hover:border-amber-500/50 text-amber-400',
     danger: 'border-rose-500/30 bg-rose-950/20 hover:border-rose-500/50 text-rose-400',
     purple: 'border-purple-500/30 bg-purple-950/20 hover:border-purple-500/50 text-purple-400',
+    critical: 'border-red-800/70 bg-red-950/40 hover:border-red-700 text-red-300',
+    orange: 'border-orange-500/30 bg-orange-950/20 hover:border-orange-500/50 text-orange-400',
+    yellow: 'border-yellow-400/30 bg-yellow-950/20 hover:border-yellow-400/50 text-yellow-300',
   };
 
   const iconBgStyles = {
@@ -41,6 +44,9 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     warning: 'bg-amber-500/20 text-amber-400',
     danger: 'bg-rose-500/20 text-rose-400',
     purple: 'bg-purple-500/20 text-purple-400',
+    critical: 'bg-[#8b1a1a] text-red-50',
+    orange: 'bg-orange-500/20 text-orange-400',
+    yellow: 'bg-yellow-400/20 text-yellow-300',
   };
 
   return (

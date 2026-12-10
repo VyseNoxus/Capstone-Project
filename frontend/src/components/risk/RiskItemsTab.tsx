@@ -18,19 +18,29 @@ const HIGH_RATINGS = ['high', 'critical'];
 const itemRating = (item: RiskItem) => item.current_rating || item.severity;
 
 export const RiskItemsTab: React.FC<{
+  /** Rating to filter by on open, e.g. when arriving from a Risk dashboard rating card. */
+  initialRating?: string | null;
+  /** Heat-map cell (current likelihood x impact) to filter by on open. */
+  initialCell?: { likelihood: number; impact: number } | null;
+  /** Status filter to apply on open. */
+  initialFilter?: 'open' | 'overdue' | 'high' | 'closed' | null;
   risks: Risk[];
   matrix: RiskScoringMatrix | null;
   factors: RiskScoringFactor[];
   onDataChanged: () => void;
-}> = ({ risks, matrix, factors, onDataChanged }) => {
+}> = ({ initialRating, initialCell, initialFilter, risks, matrix, factors, onDataChanged }) => {
   const { user } = useAuth();
   const [items, setItems] = useState<RiskItem[]>([]);
   const [assessments, setAssessments] = useState<RiskAssessmentExercise[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ItemFilter>('open');
+  const [filter, setFilter] = useState<ItemFilter>(initialFilter || 'open');
   const [assessmentFilter, setAssessmentFilter] = useState('all');
-  const [ratingFilter, setRatingFilter] = useState('all');
+  const [ratingFilter, setRatingFilter] = useState(initialRating || 'all');
+  const [cellFilter, setCellFilter] = useState(initialCell || null);
+  useEffect(() => { if (initialRating) { setRatingFilter(initialRating); setFilter('open'); } }, [initialRating]);
+  useEffect(() => { if (initialCell) { setCellFilter(initialCell); setFilter('open'); } }, [initialCell]);
+  useEffect(() => { if (initialFilter) setFilter(initialFilter); }, [initialFilter]);
   const [open, setOpen] = useState<{ id: string | null; mode: 'view' | 'edit' } | null>(null);
 
   const load = async () => {
@@ -65,11 +75,12 @@ export const RiskItemsTab: React.FC<{
     if (filter === 'overdue' && !item.is_overdue) return false;
     if (filter === 'high' && !(isItemOpen(item) && HIGH_RATINGS.includes(itemRating(item)))) return false;
     if (filter === 'closed' && isItemOpen(item)) return false;
+    if (cellFilter && !(Math.round(Number(item.current_likelihood)) === cellFilter.likelihood && Math.round(Number(item.current_impact)) === cellFilter.impact)) return false;
     if (assessmentFilter === 'none' && item.assessment_id) return false;
     if (assessmentFilter !== 'all' && assessmentFilter !== 'none' && item.assessment_id !== assessmentFilter) return false;
     if (ratingFilter !== 'all' && itemRating(item) !== ratingFilter) return false;
     return true;
-  }), [items, filter, assessmentFilter, ratingFilter]);
+  }), [items, filter, assessmentFilter, ratingFilter, cellFilter]);
 
   const toggleFilter = (next: ItemFilter) => setFilter(current => (current === next ? 'all' : next));
 
@@ -100,7 +111,7 @@ export const RiskItemsTab: React.FC<{
   });
 
   const filterLabel: Record<ItemFilter, string> = {
-    open: 'Open', overdue: 'Overdue', high: 'High & Very High (open)', closed: 'Closed', all: 'All',
+    open: 'Open', overdue: 'Overdue', high: 'High & Critical (open)', closed: 'Closed', all: 'All',
   };
   const openRecord = open?.id ? items.find(i => i.id === open.id) || null : null;
 
@@ -130,9 +141,9 @@ export const RiskItemsTab: React.FC<{
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Open Items" value={metrics.open} subtitle="Open or in progress" icon={ListChecks} variant="brand" active={filter === 'open'} onClick={() => toggleFilter('open')} />
+        <MetricCard title="Closed Items" value={metrics.closed} subtitle="Resolved with closure notes" icon={CheckCircle2} variant="success" active={filter === 'closed'} onClick={() => toggleFilter('closed')} />
         <MetricCard title="Overdue" value={metrics.overdue} subtitle="Open past remediation date" icon={Clock} variant="danger" active={filter === 'overdue'} onClick={() => toggleFilter('overdue')} />
         <MetricCard title="High Risk" value={metrics.high} subtitle="Open items rated High or above" icon={AlertOctagon} variant="warning" active={filter === 'high'} onClick={() => toggleFilter('high')} />
-        <MetricCard title="Closed Items" value={metrics.closed} subtitle="Resolved with closure notes" icon={CheckCircle2} variant="success" active={filter === 'closed'} onClick={() => toggleFilter('closed')} />
       </div>
 
       {isLoading ? (
@@ -147,6 +158,11 @@ export const RiskItemsTab: React.FC<{
           emptyMessage={filter === 'all' ? 'No risk items recorded yet.' : `No ${filterLabel[filter].toLowerCase()} risk items match the current filters.`}
           filterComponent={
             <div className="flex gap-2">
+              {cellFilter && (
+                <button type="button" onClick={() => setCellFilter(null)} title="Clear the heat-map cell filter" className="px-2.5 py-2 rounded-lg border border-brand-500/40 bg-brand-500/10 text-brand-300 text-xs font-semibold whitespace-nowrap">
+                  L{cellFilter.likelihood} x I{cellFilter.impact} ✕
+                </button>
+              )}
               <select value={filter} onChange={e => setFilter(e.target.value as ItemFilter)} aria-label="Filter by status" className="bg-grc-800 border border-grc-700 rounded-lg px-2 py-2 text-xs text-white">
                 {(Object.keys(filterLabel) as ItemFilter[]).map(key => <option key={key} value={key}>{filterLabel[key]}</option>)}
               </select>

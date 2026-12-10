@@ -408,10 +408,6 @@ export const api = {
   verifyFramework: (id: string) => request<any>(`/compliance/frameworks/${id}/verify`, { method: 'POST' }),
   updateFrameworkLifecycle: (id: string, data: { lifecycle_status: string; supersedes_framework_id?: string }) => request<any>(`/compliance/frameworks/${id}/lifecycle`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteFramework: (id: string) => request<any>(`/compliance/frameworks/${id}`, { method: 'DELETE' }),
-  importFrameworkCsv: (data: { code: string; name: string; version?: string; csv_content: string }) => request<any>('/compliance/frameworks/import-csv', {
-    method: 'POST',
-    body: JSON.stringify(data)
-  }),
   extractFrameworkFile: (formData: FormData) => request<{ clauses: any[]; total_clauses: number; file_type: string }>('/compliance/frameworks/extract-file', {
     method: 'POST',
     body: formData
@@ -439,6 +435,12 @@ export const api = {
   deleteGap: (gapId: string) => request<any>(`/compliance/gaps/${gapId}`, { method: 'DELETE' }),
 
   // Common controls, reusable evidence, and work management
+  // Executive Overview: read-only summary of all four modules
+  getExecutiveOverview: () => request<any>('/executive/overview'),
+  // Organisation settings (admin and GRC users can change them)
+  getSettings: () => request<{ settings: Array<{ key: string; label: string; value: unknown; default: unknown; updated_at: string | null; updated_by: string | null }> }>('/settings'),
+  updateSetting: (key: string, value: unknown) => request<{ key: string; value: unknown }>(`/settings/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
+
   getControls: (params?: any) => request<any>(`/controls${buildQueryString(params)}`),
   getControl: (id: string) => request<any>(`/controls/${id}`),
   stageControlExcelImport: (file: File) => {
@@ -450,6 +452,7 @@ export const api = {
     request<ControlExcelImportResult>('/controls/excel/import/confirm', { method: 'POST', body: JSON.stringify({ token }) }),
   getControlExcelExportUrl: () => `${API_BASE}/controls/excel/export`,
   getControlExcelTemplateUrl: () => `${API_BASE}/controls/excel/template`,
+  getFrameworkTemplateUrl: () => `${API_BASE}/compliance/frameworks/import-template`,
   createControl: (data: any) => request<any>('/controls', { method: 'POST', body: JSON.stringify(data) }),
   updateControl: (id: string, data: any) => request<any>(`/controls/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   addControlRequirement: (id: string, data: any) => request<any>(`/controls/${id}/requirements`, { method: 'POST', body: JSON.stringify(data) }),
@@ -470,10 +473,6 @@ export const api = {
 
   // AI Assistant
   aiDraftPolicy: (data: { title?: string; policy_type: string; category: string; context_prompt?: string; target_audience?: string }) => request<any>('/ai/draft-policy', {
-    method: 'POST',
-    body: JSON.stringify(data)
-  }),
-  aiExtractFramework: (data: { framework_name: string; framework_code: string; raw_text: string }) => request<any>('/ai/extract-framework', {
     method: 'POST',
     body: JSON.stringify(data)
   })

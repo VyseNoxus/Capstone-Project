@@ -15,6 +15,7 @@ import {
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
 import { selectFrameworkParser } from './frameworkParserService';
+import { ImportTable, MappingSuggestion, applyMapping, readImportTables, suggestMapping } from './frameworkImportService';
 import { extractPdfText } from './pdfExtractionService';
 
 export class ComplianceService {
@@ -1078,9 +1079,14 @@ export class ComplianceService {
   // =========================================================================
   // 7. MULTI-FORMAT FILE IMPORT PIPELINE (CSV, XLSX, PDF) & RAG SEARCH
   // =========================================================================
-  static async parseImportFile(filePath: string, originalName: string, parserChoice = 'auto'): Promise<{
+  static async parseImportFile(filePath: string, originalName: string, parserChoice = 'auto', customExample?: string): Promise<{
     framework_name: string;
     framework_code: string;
+    /** 'table' = spreadsheet returned as tables for column mapping; 'pdf' = clauses found by numbering style. */
+    kind: 'table' | 'pdf';
+    tables?: ImportTable[];
+    suggestion?: MappingSuggestion;
+    parser_used?: string;
     clauses: Array<{
       clause_number: string;
       title: string;
@@ -1117,82 +1123,25 @@ export class ComplianceService {
     }> = [];
     const warnings: string[] = [];
 
-    if (ext === '.xlsx' || ext === '.xls') {
+    let kind: 'table' | 'pdf' = 'table';
+    let tables: ImportTable[] | undefined;
+    let suggestion: MappingSuggestion | undefined;
+    let parserUsed: string | undefined;
+
+    if (ext === '.xlsx' || ext === '.xls' || ext === '.csv' || ext === '.txt') {
       if (ext === '.xls') {
         const error: any = new Error('Legacy .xls files are not supported. Save the workbook as .xlsx and try again.');
         error.statusCode = 400;
         throw error;
       }
-      const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.readFile(filePath);
-      const sheet = workbook.worksheets[0];
-      if (!sheet) {
-        const error: any = new Error('The workbook does not contain a worksheet.');
+      tables = await readImportTables(filePath, ext);
+      if (tables.length === 0) {
+        const error: any = new Error('The file does not contain any rows.');
         error.statusCode = 400;
         throw error;
       }
-      const rawRows = sheet.getSheetValues().slice(1).map((row) => {
-        const cells = Array.isArray(row) ? row : [];
-        return cells.slice(1).map((cell: ExcelJS.CellValue) => {
-          if (cell instanceof Date) return cell.toISOString().slice(0, 10);
-          if (typeof cell === 'object' && cell !== null && 'text' in cell) return String(cell.text);
-          return cell ?? '';
-        });
-      });
-
-      if (rawRows.length > 0) {
-        // Find header index
-        let headerRowIdx = 0;
-        let colMap = { clause: -1, title: -1, description: -1, category: -1, subcategory: -1 };
-
-        for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
-          const row = rawRows[i] || [];
-          for (let j = 0; j < row.length; j++) {
-            const cell = String(row[j] || '').toLowerCase().trim();
-            if (cell.includes('clause') || cell.includes('control') || cell.includes('section') || cell.includes('req')) {
-              colMap.clause = j;
-            } else if (cell.includes('title') || cell.includes('name')) {
-              colMap.title = j;
-            } else if (cell.includes('desc') || cell.includes('statement') || cell.includes('text')) {
-              colMap.description = j;
-            } else if (cell.includes('category') || cell.includes('domain')) {
-              colMap.category = j;
-            } else if (cell.includes('subcat')) {
-              colMap.subcategory = j;
-            }
-          }
-          if (colMap.clause !== -1 || colMap.title !== -1) {
-            headerRowIdx = i;
-            break;
-          }
-        }
-
-        // Fallback default column indices if headers weren't named standardly
-        if (colMap.clause === -1) colMap.clause = 0;
-        if (colMap.title === -1) colMap.title = 1;
-        if (colMap.description === -1) colMap.description = 2;
-        if (colMap.category === -1) colMap.category = 3;
-
-        for (let i = headerRowIdx + 1; i < rawRows.length; i++) {
-          const row = rawRows[i];
-          if (!row || row.length === 0) continue;
-          const clauseNum = String(row[colMap.clause] || '').trim();
-          const title = String(row[colMap.title] || '').trim();
-          const desc = colMap.description !== -1 ? String(row[colMap.description] || '').trim() : title;
-          const cat = colMap.category !== -1 ? String(row[colMap.category] || '').trim() : 'General Controls';
-          const subcat = colMap.subcategory !== -1 ? String(row[colMap.subcategory] || '').trim() : undefined;
-
-          if (clauseNum || title) {
-            clauses.push({
-              clause_number: clauseNum || `CLAUSE-${i}`,
-              title: title || `Control ${clauseNum}`,
-              description: desc || title || `Specification for ${clauseNum}`,
-              category: cat || 'General Controls',
-              subcategory: subcat
-            });
-          }
-        }
-      }
+      suggestion = suggestMapping(tables);
+      clauses = applyMapping(tables, suggestion);
     } else if (ext === '.pdf') {
       const dataBuffer = fs.readFileSync(filePath);
       let pdfData: { text: string; numPages: number };
@@ -1218,7 +1167,9 @@ export class ComplianceService {
       }
 
       warnings.push('PDF clause extraction is deterministic and requires human review before saving.');
-      const parser = selectFrameworkParser(parserChoice, text);
+      kind = 'pdf';
+      const parser = selectFrameworkParser(parserChoice, text, customExample);
+      parserUsed = parser.name;
       clauses = parser.parse(text).map(clause => ({
         ...clause,
         source_file_name: originalName,
@@ -1228,37 +1179,12 @@ export class ComplianceService {
       if (clauses.length === 0) {
         warnings.push('No structurally consistent clauses were found. Review the source or choose a different parser profile.');
       }
-    } else {
-      // Default CSV / TXT parser
-      const rawText = fs.readFileSync(filePath, 'utf8');
-      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-
-      for (let i = 0; i < lines.length; i++) {
-        // Skip header if line 0 looks like header
-        if (i === 0 && (lines[0].toLowerCase().includes('clause') || lines[0].toLowerCase().includes('number'))) {
-          continue;
-        }
-
-        // Split CSV by commas taking into account quotes
-        const parts = lines[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || lines[i].split(',');
-        const cleanParts = parts.map(p => p.trim().replace(/^["']|["']$/g, ''));
-
-        if (cleanParts.length >= 2) {
-          clauses.push({
-            clause_number: cleanParts[0] || `CLAUSE-${i + 1}`,
-            title: cleanParts[1] || `Requirement ${cleanParts[0]}`,
-            description: cleanParts[2] || cleanParts[1],
-            category: cleanParts[3] || 'General Controls',
-            subcategory: cleanParts[4] || undefined
-          });
-        }
-      }
     }
 
     clauses = clauses.map(clause => ({
       ...clause,
       source_file_name: clause.source_file_name || originalName,
-      parser_used: clause.parser_used || (parserChoice === 'auto' ? 'generic' : parserChoice)
+      parser_used: clause.parser_used || parserUsed || 'column_mapping'
     }));
 
     // Validation & Warnings
@@ -1282,6 +1208,10 @@ export class ComplianceService {
     return {
       framework_name: nameGuess,
       framework_code: codeGuess,
+      kind,
+      tables,
+      suggestion,
+      parser_used: parserUsed,
       clauses,
       warnings
     };

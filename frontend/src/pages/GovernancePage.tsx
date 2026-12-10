@@ -23,6 +23,7 @@ import { PolicyDetailModal } from '../components/governance/PolicyDetailModal';
 import { DocumentGovernanceRegister } from '../components/governance/DocumentGovernanceRegister';
 import { AuditDetailModal } from '../components/governance/AuditDetailModal';
 import { AuditExcelControls } from '../components/governance/AuditExcelControls';
+import { primaryButtonClass } from '../components/risk/riskProgramme';
 import { api } from '../services/api';
 import { Audit, AuditFinding, GovernanceActivity, GovernanceActivityLinkEntityType, PolicyDraft } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -520,45 +521,37 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
     }
   ];
 
+  const sectionHeader = (title: string, description: string, actions?: React.ReactNode) => (
+    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
+      <div className="min-w-0">
+        <h3 className="font-bold text-base text-white">{title}</h3>
+        <p className="text-xs text-grc-400">{description}</p>
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+    </div>
+  );
+
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
-      {/* Page actions */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
-        <div className="flex items-center gap-2">
-          {activeTab === 'audits' && (
-            <button
-              onClick={() => setIsAuditModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
-            >
-              <Plus className="w-4 h-4" /> New Audit Record
-            </button>
-          )}
-          {activeTab === 'activities' && (
-            <button
-              onClick={() => setIsActivityModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
-            >
-              <Plus className="w-4 h-4" /> New Governance Activity
-            </button>
-          )}
-          {activeTab === 'drafting' && (
-            <>
-              <button
-                onClick={() => setIsNewPolicyModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-brand-600/25 transition-all"
-              >
-                <Plus className="w-4 h-4" /> New Policy
-              </button>
-              <button
-                onClick={() => setIsAiDraftModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
-              >
-                <Sparkles className="w-4 h-4 text-amber-300" /> Draft Policy with AI
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      {/* Section header: title and description on the left, actions on the right (same layout as Risk and Compliance). */}
+      {activeTab === 'dashboard' && sectionHeader('Governance Dashboard', 'Ongoing audits and their findings, upcoming governance activities and policy review status.')}
+      {activeTab === 'audits' && sectionHeader(
+        'Audit Register',
+        'Internal and external audits with their findings, remediation progress and evidence. Open an audit for its findings and history.',
+        <>
+          <AuditExcelControls canImport={canManageAudits} onImported={loadData} />
+          <button onClick={() => setIsAuditModalOpen(true)} className={primaryButtonClass}>
+            <Plus className="w-4 h-4" /> New Audit Record
+          </button>
+        </>
+      )}
+      {activeTab === 'activities' && sectionHeader(
+        'Governance Activities',
+        'Recurring governance actions such as user access reviews and steering committee meetings, with their due dates and occurrences.',
+        <button onClick={() => setIsActivityModalOpen(true)} className={primaryButtonClass}>
+          <Plus className="w-4 h-4" /> New Governance Activity
+        </button>
+      )}
 
       {/* 1. Governance Dashboard */}
       {activeTab === 'dashboard' && dashboardData && (
@@ -739,9 +732,6 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
       {/* 2. Audit Register */}
       {activeTab === 'audits' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <AuditExcelControls canImport={canManageAudits} onImported={loadData} />
-          </div>
           <DataTable
             columns={auditColumns}
             data={audits}
@@ -766,7 +756,21 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({ activeTab, onSel
 
       {/* 4. Policy Governance Register */}
       {activeTab === 'drafting' && (
-        <DocumentGovernanceRegister />
+        <DocumentGovernanceRegister
+          actions={
+            <>
+              <button onClick={() => setIsNewPolicyModalOpen(true)} className={primaryButtonClass}>
+                <Plus className="w-4 h-4" /> New Policy
+              </button>
+              <button
+                onClick={() => setIsAiDraftModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-500/25 transition-all"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" /> Draft Policy with AI
+              </button>
+            </>
+          }
+        />
       )}
 
       {/* Audit Detail Modal with 4 Tabs: Overview, Findings, Documents/Evidence, History */}

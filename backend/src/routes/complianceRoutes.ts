@@ -11,6 +11,7 @@ router.get('/dashboard-metrics', authenticateJWT, ComplianceController.getDashbo
 // Framework Library
 router.get('/frameworks', authenticateJWT, ComplianceController.listFrameworks);
 router.get('/frameworks/search', authenticateJWT, ComplianceController.searchFrameworks);
+router.get('/frameworks/import-template', authenticateJWT, ComplianceController.downloadFrameworkTemplate);
 router.get('/frameworks/:id/hierarchy', authenticateJWT, ComplianceController.getFrameworkHierarchy);
 router.get('/frameworks/:id', authenticateJWT, ComplianceController.getFrameworkById);
 router.post('/frameworks', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.createFramework);

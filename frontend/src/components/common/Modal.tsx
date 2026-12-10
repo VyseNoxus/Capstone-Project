@@ -72,7 +72,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto flex-1 theme-text-primary">{children}</div>
+        <div className="modal-body p-6 overflow-y-auto flex-1 theme-text-primary">{children}</div>
 
         {/* Footer */}
         {footer && (

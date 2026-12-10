@@ -22,7 +22,6 @@ import { DataTable, Column } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { TagBadge } from '../components/common/TagBadge';
 import { Modal } from '../components/common/Modal';
-import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
 import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
 import { ClauseContent } from '../components/compliance/ClauseContent';
 import { ClauseRegister } from '../components/compliance/ClauseRegister';
@@ -55,20 +54,11 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
 
   // Modals
   const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
-  const [isAiIngestionOpen, setIsAiIngestionOpen] = useState(false);
   const [isAddEvidenceModalOpen, setIsAddEvidenceModalOpen] = useState(false);
   const [isAddGapModalOpen, setIsAddGapModalOpen] = useState(false);
   const [isLinkDocModalOpen, setIsLinkDocModalOpen] = useState(false);
 
   // Forms
-  const [csvForm, setCsvForm] = useState({
-    code: 'NIST-CSF-2.0',
-    name: 'NIST Cybersecurity Framework 2.0',
-    version: '2.0',
-    description: 'National Institute of Standards and Technology CSF v2.0',
-    csv_content: `Clause Number,Title,Description,Category\nGV.OC-01,Organizational Context,The organizational context is understood.,Governance\nPR.AA-01,Identity Management,Identities and credentials are managed.,Protection\nDE.CM-01,Security Monitoring,Network and systems are monitored.,Detection`
-  });
-
   const [assessmentForm, setAssessmentForm] = useState<{
     applicability: 'applicable' | 'not_applicable';
     compliance_status: ComplianceStatus;
@@ -225,17 +215,6 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
       setSelectedRequirement(updated);
     } catch (err) {
       console.error('Failed to unlink document:', err);
-    }
-  };
-
-  const handleImportCsv = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await api.importFrameworkCsv(csvForm);
-      setIsCsvImportOpen(false);
-      loadComplianceData();
-    } catch (err) {
-      console.error('Failed to import CSV framework:', err);
     }
   };
 
@@ -457,13 +436,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             onClick={() => setIsCsvImportOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700 transition-colors"
           >
-            <Upload className="w-4 h-4 text-emerald-400" /> Import Framework (CSV/XLSX/PDF)
-          </button>
-          <button
-            onClick={() => setIsAiIngestionOpen(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-brand-500/25 transition-all"
-          >
-            <FileText className="w-4 h-4 text-amber-300" /> Framework Ingestion
+            <Upload className="w-4 h-4 text-emerald-400" /> Import Framework
           </button>
         </div>
       </div>
@@ -1036,78 +1009,6 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
         </Modal>
       )}
 
-      {/* CSV Import Modal */}
-      <Modal
-        isOpen={isCsvImportOpen}
-        onClose={() => setIsCsvImportOpen(false)}
-        title="Import Compliance Framework via CSV"
-        subtitle="Parse structured framework clauses directly into PostgreSQL"
-        maxWidth="2xl"
-      >
-        <form onSubmit={handleImportCsv} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Framework Code</label>
-              <input
-                type="text"
-                required
-                value={csvForm.code}
-                onChange={(e) => setCsvForm({ ...csvForm, code: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-grc-300 uppercase mb-1">Version</label>
-              <input
-                type="text"
-                required
-                value={csvForm.version}
-                onChange={(e) => setCsvForm({ ...csvForm, version: e.target.value })}
-                className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-grc-300 uppercase mb-1">Framework Name</label>
-            <input
-              type="text"
-              required
-              value={csvForm.name}
-              onChange={(e) => setCsvForm({ ...csvForm, name: e.target.value })}
-              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block font-semibold text-grc-300 uppercase mb-1">CSV Structured Content</label>
-            <textarea
-              rows={6}
-              required
-              value={csvForm.csv_content}
-              onChange={(e) => setCsvForm({ ...csvForm, csv_content: e.target.value })}
-              className="w-full p-3 bg-grc-950 border border-grc-700 rounded-xl text-xs font-mono text-grc-200"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setIsCsvImportOpen(false)}
-              className="px-4 py-2 rounded-xl bg-grc-800 text-grc-300"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-            >
-              Import Framework
-            </button>
-          </div>
-        </form>
-      </Modal>
-
       {/* Map Document Modal */}
       <Modal
         isOpen={isLinkDocModalOpen}
@@ -1544,12 +1445,6 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
         onFrameworkCreated={loadComplianceData}
       />
 
-      {/* AI Framework Ingestion Modal */}
-      <FrameworkExtractionModal
-        isOpen={isAiIngestionOpen}
-        onClose={() => setIsAiIngestionOpen(false)}
-        onFrameworkCreated={loadComplianceData}
-      />
     </div>
   );
 };

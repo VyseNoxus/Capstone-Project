@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { buildFrameworkTemplate } from '../services/frameworkImportService';
 import path from 'path';
 import { ComplianceService } from '../services/complianceService';
 import { streamFileDownload } from '../services/fileStorageService';
@@ -286,8 +287,20 @@ export class ComplianceController {
         res.status(400).json({ error: 'Validation Error', message: 'File is required for clause extraction' });
         return;
       }
-      const result = await ComplianceService.parseImportFile(req.file.path, req.file.originalname, req.body.parser as string | undefined);
+      const result = await ComplianceService.parseImportFile(req.file.path, req.file.originalname, req.body.parser as string | undefined, req.body.custom_example as string | undefined);
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // GET /compliance/frameworks/import-template
+  static async downloadFrameworkTemplate(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const buffer = await buildFrameworkTemplate();
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="Framework Import Template.xlsx"');
+      res.send(Buffer.from(buffer as ArrayBuffer));
     } catch (err) {
       next(err);
     }

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Modal } from '../common/Modal';
-import { api } from '../../services/api';
+import { api, downloadAuthenticatedFile } from '../../services/api';
+import { applyColumnMapping, checkNumbering, ColumnMapping, ImportField, ImportTable } from '../../utils/frameworkImport';
 import {
   Upload,
   FileText,
@@ -13,8 +14,35 @@ import {
   Layers,
   Database,
   ChevronDown,
-  ChevronRight
+  ChevronRight,
+  Download,
+  Table2
 } from 'lucide-react';
+
+type ParserChoice = 'auto' | 'ccop' | 'iso' | 'dotted' | 'annex' | 'nist_csf' | 'nist_80053' | 'custom';
+const PARSER_OPTIONS: Array<[ParserChoice, string]> = [
+  ['auto', 'Auto detect'],
+  ['ccop', 'CCoP (Singapore CSA)'],
+  ['iso', 'ISO/IEC 27001/2 Annex A (5.x to 8.x)'],
+  ['dotted', 'Dotted numbers (1.2, 5.1.3)'],
+  ['annex', 'Letter prefix (A.5.15, B.2)'],
+  ['nist_csf', 'NIST CSF IDs (GV.OC-01)'],
+  ['nist_80053', 'NIST 800-53 IDs (AC-2, AC-2(1))'],
+  ['custom', 'Custom: from an example ID'],
+];
+const FIELD_LABELS: Array<[ImportField, string, boolean]> = [
+  ['clause_number', 'Clause ID', true],
+  ['title', 'Title', false],
+  ['description', 'Description', false],
+  ['category', 'Category', false],
+  ['subcategory', 'Subcategory', false],
+];
+const columnName = (index: number) => {
+  let name = '';
+  let n = index + 1;
+  while (n > 0) { const r = (n - 1) % 26; name = String.fromCharCode(65 + r) + name; n = Math.floor((n - 1) / 26); }
+  return name;
+};
 
 interface ExtractedClause {
   clause_number: string;
@@ -43,12 +71,16 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
   onClose,
   onFrameworkCreated
 }) => {
-  const [step, setStep] = useState<'upload' | 'review'>('upload');
+  const [step, setStep] = useState<'upload' | 'map' | 'review'>('upload');
+  const [tables, setTables] = useState<ImportTable[]>([]);
+  const [mapping, setMapping] = useState<ColumnMapping>({ sheet: 0, header_row: 0, columns: {}, carryCategory: true });
+  const [customExample, setCustomExample] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [parser, setParser] = useState<'auto' | 'ccop' | 'iso' | 'generic'>('auto');
+  const [parser, setParser] = useState<ParserChoice>('auto');
+  const isPdf = !!file && /\.pdf$/i.test(file.name);
 
   // Framework metadata
   const [metadata, setMetadata] = useState({
@@ -101,8 +133,16 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
       const formData = new FormData();
       formData.append('file', file);
       formData.append('parser', parser);
+      if (parser === 'custom') formData.append('custom_example', customExample);
 
-      const res = await api.extractFrameworkFile(formData);
+      const res: any = await api.extractFrameworkFile(formData);
+      if (res.kind === 'table' && res.tables?.length) {
+        // Spreadsheet: let the person confirm which column is which before reviewing clauses.
+        setTables(res.tables);
+        setMapping({ sheet: res.suggestion?.sheet ?? 0, header_row: res.suggestion?.header_row ?? 0, columns: res.suggestion?.columns || {}, carryCategory: true });
+        setStep('map');
+        return;
+      }
       if (!res.clauses || res.clauses.length === 0) {
         throw new Error('No clauses could be extracted from this file. Please ensure it contains structured clause text or table rows.');
       }
@@ -136,6 +176,28 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
 
     return warnings;
   }, [clauses]);
+
+  const mapped = useMemo(() => (step === 'map' ? applyColumnMapping(tables, mapping) : { clauses: [], skipped: 0 }), [step, tables, mapping]);
+  const numbering = useMemo(() => checkNumbering(clauses.map(c => c.clause_number).filter(Boolean)), [clauses]);
+  const activeTable = tables[mapping.sheet];
+  const headerCells = activeTable?.rows[mapping.header_row] || [];
+  const columnOptions = headerCells.map((header, index) => ({ index, label: `${columnName(index)}${header ? `: ${header.slice(0, 40)}` : ''}` }));
+  const setColumn = (field: ImportField, value: string) => setMapping(prev => {
+    const columns = { ...prev.columns };
+    if (value === '') delete columns[field]; else columns[field] = Number(value);
+    return { ...prev, columns };
+  });
+  const continueToReview = () => {
+    if (mapping.columns.clause_number === undefined) { setError('Choose which column holds the clause ID.'); return; }
+    if (mapped.clauses.length === 0) { setError('No rows have a clause ID in the chosen column. Check the sheet, header row and columns.'); return; }
+    setError(null);
+    setClauses(mapped.clauses.map((clause, i) => ({ ...clause, sort_order: i + 1 })));
+    setStep('review');
+  };
+  const downloadTemplate = async () => {
+    try { await downloadAuthenticatedFile(api.getFrameworkTemplateUrl(), 'Framework Import Template.xlsx'); }
+    catch (err: any) { setError(err.message || 'The template could not be downloaded.'); }
+  };
 
   // Clause editing
   const handleUpdateClause = (index: number, field: keyof ExtractedClause, value: string) => {
@@ -247,6 +309,8 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
   const handleClose = () => {
     setStep('upload');
     setFile(null);
+    setTables([]);
+    setCustomExample('');
     setClauses([]);
     setExpandedSections({});
     setError(null);
@@ -259,24 +323,30 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={step === 'upload' ? 'Import Compliance Framework (CSV / XLSX / PDF)' : `Review & Finalize Framework: ${metadata.name}`}
+      title={step === 'upload' ? 'Import Framework' : step === 'map' ? 'Match the spreadsheet columns' : `Review framework: ${metadata.name}`}
       subtitle={
-        step === 'upload' 
-          ? 'Upload compliance standards in CSV, XLSX spreadsheets, or PDF format for deterministic clause parsing'
-          : `Review ${clauses.length} parsed clauses, correct errors, and commit to PostgreSQL database`
+        step === 'upload'
+          ? 'A spreadsheet (XLSX or CSV) works for any framework. A PDF is read by its clause numbering and needs a careful review.'
+          : step === 'map'
+            ? 'Choose the sheet, the header row and which column holds each field. The preview updates as you change them.'
+            : `Check the ${clauses.length} clauses and edit anything that is wrong before saving`
       }
       maxWidth={step === 'upload' ? '2xl' : '6xl'}
       footer={
         <div className="flex items-center justify-between w-full">
-          {step === 'review' ? (
+          {step !== 'upload' ? (
             <button
-              onClick={() => setStep('upload')}
+              onClick={() => { setError(null); setStep(step === 'review' && tables.length ? 'map' : 'upload'); }}
               disabled={isSaving}
               className="px-4 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to Upload
+              <ArrowLeft className="w-3.5 h-3.5" /> {step === 'review' && tables.length ? 'Back to columns' : 'Back to upload'}
             </button>
-          ) : <div />}
+          ) : (
+            <button type="button" onClick={downloadTemplate} className="px-3 py-2 rounded-xl text-grc-300 hover:text-white text-xs font-semibold flex items-center gap-1.5" title="Download a blank framework spreadsheet with instructions">
+              <Download className="w-3.5 h-3.5" /> Download template
+            </button>
+          )}
 
           <div className="flex items-center gap-2">
             <button
@@ -287,7 +357,14 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
               Cancel
             </button>
 
-            {step === 'upload' ? (
+            {step === 'map' ? (
+              <button
+                onClick={continueToReview}
+                className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-2 shadow-md shadow-brand-600/25 transition-all"
+              >
+                <Table2 className="w-3.5 h-3.5" /> Review {mapped.clauses.length} clauses
+              </button>
+            ) : step === 'upload' ? (
               <button
                 onClick={handleExtract}
                 disabled={!file || isExtracting}
@@ -296,12 +373,12 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
                 {isExtracting ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Extracting Clauses...
+                    Reading file...
                   </>
                 ) : (
                   <>
                     <FileText className="w-3.5 h-3.5 text-amber-300" />
-                    Extract & Review Clauses
+                    Continue
                   </>
                 )}
               </button>
@@ -390,13 +467,20 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
                 </div>
 
               <div className="text-xs">
-                <label className="block font-semibold text-grc-300 uppercase mb-1">Parser Profile</label>
-                <select value={parser} onChange={(e) => setParser(e.target.value as typeof parser)} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white">
-                  <option value="auto">Auto Detect</option>
-                  <option value="ccop">CCoP</option>
-                  <option value="iso">ISO</option>
-                  <option value="generic">Generic</option>
+                <label className="block font-semibold text-grc-300 uppercase mb-1">Clause numbering (PDF only)</label>
+                <select value={parser} onChange={(e) => setParser(e.target.value as ParserChoice)} disabled={!isPdf} title={isPdf ? undefined : 'Spreadsheets are matched by column instead'} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white disabled:opacity-50">
+                  {PARSER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
+                {isPdf && parser === 'custom' && (
+                  <input
+                    type="text"
+                    value={customExample}
+                    onChange={(e) => setCustomExample(e.target.value)}
+                    placeholder="Example clause ID, e.g. SEC-01.2"
+                    maxLength={30}
+                    className="mt-2 w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white font-mono"
+                  />
+                )}
               </div>
                 <div>
                   <label className="block font-semibold text-grc-300 uppercase mb-1">Version</label>
@@ -448,7 +532,70 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
           </div>
         )}
 
-        {/* STEP 2: STRUCTURED CLAUSE REVIEW SCREEN */}
+        {/* STEP 2 (spreadsheets): COLUMN MAPPING */}
+        {step === 'map' && activeTable && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-grc-300 uppercase mb-1">Sheet</label>
+                <select value={mapping.sheet} onChange={(e) => setMapping(prev => ({ ...prev, sheet: Number(e.target.value), header_row: 0, columns: {} }))} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white">
+                  {tables.map((table, i) => <option key={table.name + i} value={i}>{table.name} ({table.rows.length} rows)</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-grc-300 uppercase mb-1">Header row</label>
+                <select value={mapping.header_row} onChange={(e) => setMapping(prev => ({ ...prev, header_row: Number(e.target.value) }))} className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white">
+                  {activeTable.rows.slice(0, 10).map((row, i) => <option key={i} value={i}>Row {i + 1}: {row.filter(Boolean).join(' | ').slice(0, 70) || '(empty)'}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              {FIELD_LABELS.map(([field, label, required]) => (
+                <div key={field}>
+                  <label className="block font-semibold text-grc-300 uppercase mb-1">{label}{required && ' *'}</label>
+                  <select value={mapping.columns[field] ?? ''} onChange={(e) => setColumn(field, e.target.value)} className={`w-full p-2 bg-grc-800 border rounded-xl text-white ${required && mapping.columns[field] === undefined ? 'border-rose-500/70' : 'border-grc-700'}`}>
+                    <option value="">{required ? 'Choose a column' : 'Not in this file'}</option>
+                    {columnOptions.map(option => <option key={option.index} value={option.index}>{option.label}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-grc-300">
+              <input type="checkbox" checked={mapping.carryCategory} onChange={(e) => setMapping(prev => ({ ...prev, carryCategory: e.target.checked }))} />
+              Carry the category down to the rows below it when their category cell is blank
+            </label>
+            <p className="text-grc-400">
+              If the clause ID and the title are in the same cell (e.g. "GV.OC-01: The mission is understood"), choose that column for both and the ID is split off.
+            </p>
+
+            <div className="flex items-center gap-3 text-grc-300">
+              <span><strong className="text-white font-mono">{mapped.clauses.length}</strong> clauses found</span>
+              {mapped.skipped > 0 && <span className="text-amber-300">{mapped.skipped} rows skipped because the clause ID cell is blank</span>}
+            </div>
+            <div className="max-h-[320px] overflow-auto rounded-2xl border border-grc-700/80">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-grc-800/90 sticky top-0 text-grc-300 uppercase text-[10px]">
+                  <tr><th className="p-2 w-28">Clause ID</th><th className="p-2 w-56">Title</th><th className="p-2">Description</th><th className="p-2 w-40">Category</th></tr>
+                </thead>
+                <tbody className="divide-y divide-grc-800">
+                  {mapped.clauses.slice(0, 12).map((clause, i) => (
+                    <tr key={i} className="align-top">
+                      <td className="p-2 font-mono text-white">{clause.clause_number}</td>
+                      <td className="p-2 text-white">{clause.title}</td>
+                      <td className="p-2 text-grc-300"><span className="line-clamp-2">{clause.description}</span></td>
+                      <td className="p-2 text-grc-300">{[clause.category, clause.subcategory].filter(Boolean).join(' / ') || '-'}</td>
+                    </tr>
+                  ))}
+                  {mapped.clauses.length === 0 && <tr><td colSpan={4} className="p-4 text-center text-grc-400">No rows have a value in the Clause ID column yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {mapped.clauses.length > 12 && <p className="text-grc-400">Showing the first 12 of {mapped.clauses.length}. You can check and edit all of them in the next step.</p>}
+          </div>
+        )}
+
+        {/* STEP 3: STRUCTURED CLAUSE REVIEW SCREEN */}
         {step === 'review' && (
           <div className="space-y-4">
             {/* Validation Warnings Box */}
@@ -463,6 +610,29 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
                     <li key={i}>{w} You can edit the values directly in the review table below before committing.</li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {/* Numbering check: gaps and duplicates in the clause IDs */}
+            {(numbering.gaps.length > 0 || numbering.duplicates.length > 0) ? (
+              <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-800/60 space-y-2 text-xs">
+                <div className="flex items-center gap-2 text-amber-300 font-bold">
+                  <AlertTriangle className="w-4 h-4 text-amber-400" />
+                  <span>Numbering check</span>
+                </div>
+                {numbering.duplicates.length > 0 && (
+                  <p className="text-amber-200">Duplicate clause IDs (must be fixed before saving): <span className="font-mono">{numbering.duplicates.join(', ')}</span></p>
+                )}
+                {numbering.gaps.length > 0 && (
+                  <p className="text-amber-200">
+                    Possibly missing between existing numbers: <span className="font-mono">{numbering.gaps.join(', ')}{numbering.gaps.length >= 60 ? ', ...' : ''}</span>.
+                    {' '}Check the source: some frameworks skip numbers on purpose (for example withdrawn controls).
+                  </p>
+                )}
+              </div>
+            ) : clauses.length > 1 && (
+              <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-800/50 text-emerald-300 text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" /> Numbering check: no gaps or duplicates found{numbering.groupsChecked ? ` across ${numbering.groupsChecked} numbered sequences` : ''}.
               </div>
             )}
 

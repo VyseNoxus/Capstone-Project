@@ -10,10 +10,11 @@ import { RiskPage } from './pages/RiskPage';
 import { CompliancePage } from './pages/CompliancePage';
 import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
 import { ControlsPage } from './pages/ControlsPage';
+import { ExecutiveOverviewPage } from './pages/ExecutiveOverviewPage';
 import { RISK_VIEWS, RiskView } from './types';
 import { ShieldCheck } from 'lucide-react';
 
-type ModuleTab = 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
+type ModuleTab = 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents';
 type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
 type ComplianceView = 'dashboard' | 'library' | 'controls' | 'evidence';
 
@@ -23,7 +24,7 @@ const isOneOf = <T extends string>(value: string | null, allowed: readonly T[], 
 const MainApp: React.FC = () => {
   const { user, token, isLoading } = useAuth();
   const { theme } = useTheme();
-  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'governance', 'risk', 'compliance', 'documents'], 'home'));
+  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'executive', 'governance', 'risk', 'compliance', 'documents'], 'home'));
   const [governanceView, setGovernanceView] = useState<GovernanceView>(() => isOneOf(sessionStorage.getItem('grc_governance_view'), ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
   const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), RISK_VIEWS, 'dashboard'));
   const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library', 'controls', 'evidence'], 'dashboard'));
@@ -50,8 +51,12 @@ const MainApp: React.FC = () => {
 
   const pageHeaders: Record<string, { title: string; subtitle: string }> = {
     home: {
-      title: 'Executive GRC Overview',
+      title: 'GRC Operations Overview',
       subtitle: 'Aggregated GRC calendar, real-time alert notifications, and historical audit ledger'
+    },
+    executive: {
+      title: 'Executive Overview',
+      subtitle: 'Risk exposure, compliance, audit findings and document reviews in one printable summary for senior management'
     },
     governance: {
       title: 'Cybersecurity Governance',
@@ -109,8 +114,9 @@ const MainApp: React.FC = () => {
           }}
         />
 
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto print:overflow-visible">
           {currentTab === 'home' && <HomePage onNavigateTab={(tab) => setCurrentTab(tab as ModuleTab)} />}
+          {currentTab === 'executive' && <ExecutiveOverviewPage onNavigate={(tab) => setCurrentTab(tab)} />}
           {currentTab === 'governance' && <GovernancePage activeTab={governanceView} onSelectTab={setGovernanceView} />}
           {currentTab === 'risk' && <RiskPage activeTab={riskView} onSelectTab={setRiskView} />}
           {currentTab === 'compliance' && (complianceView === 'dashboard' || complianceView === 'library') && <CompliancePage activeTab={complianceView} onSelectTab={setComplianceView} />}

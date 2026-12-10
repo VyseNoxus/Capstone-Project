@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Home,
+  PresentationIcon,
   ShieldCheck,
   AlertTriangle,
   ClipboardCheck,
@@ -15,11 +16,11 @@ import { UserRole, RiskView } from '../../types';
 import { api } from '../../services/api';
 
 interface SidebarProps {
-  currentTab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents';
+  currentTab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents';
   governanceView: 'dashboard' | 'activities' | 'audits' | 'drafting';
   riskView: RiskView;
   complianceView: 'dashboard' | 'library' | 'controls' | 'evidence';
-  onSelectTab: (tab: 'home' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
+  onSelectTab: (tab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents') => void;
   onSelectGovernanceView: (view: 'dashboard' | 'activities' | 'audits' | 'drafting') => void;
   onSelectRiskView: (view: RiskView) => void;
   onSelectComplianceView: (view: 'dashboard' | 'library' | 'controls' | 'evidence') => void;
@@ -129,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const currentRoleConfig = roleLabels[userRole] || roleLabels.viewer;
 
   return (
-    <aside className="w-72 theme-sidebar flex flex-col justify-between shrink-0 h-screen sticky top-0 select-none z-30">
+    <aside className="w-72 print:hidden theme-sidebar flex flex-col justify-between shrink-0 h-screen sticky top-0 select-none z-30">
       {/* Brand Header */}
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="px-6 py-5 border-b theme-border flex items-center gap-3">
@@ -161,6 +162,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Home className={`w-5 h-5 ${currentTab === 'home' ? 'text-white' : 'text-grc-400'}`} />
             Home
+          </button>
+          <button
+            onClick={() => {
+              setExpandedModule(null);
+              onSelectTab('executive');
+            }}
+            aria-current={currentTab === 'executive' ? 'page' : undefined}
+            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              currentTab === 'executive' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+            }`}
+          >
+            <PresentationIcon className={`w-5 h-5 ${currentTab === 'executive' ? 'text-white' : 'text-grc-400'}`} />
+            Executive Overview
           </button>
           {modules.map((item) => {
             const Icon = item.icon;

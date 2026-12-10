@@ -11,7 +11,7 @@ import { DocumentGovernanceStatus, GovernedDocument } from '../../types';
 const statuses: DocumentGovernanceStatus[] = ['draft', 'under_review', 'pending_approval', 'approved', 'rejected', 'superseded', 'archived'];
 type SummaryFilter = 'all' | 'pending_review' | 'pending_approval' | 'approved' | 'unmapped';
 
-export const DocumentGovernanceRegister: React.FC = () => {
+export const DocumentGovernanceRegister: React.FC<{ actions?: React.ReactNode }> = ({ actions }) => {
   const [documents, setDocuments] = useState<GovernedDocument[]>([]);
   const [type, setType] = useState('all');
   const [status, setStatus] = useState('all');
@@ -182,9 +182,12 @@ export const DocumentGovernanceRegister: React.FC = () => {
   ];
 
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h3 className="font-bold text-base text-white">Document Governance Register</h3><p className="text-xs text-grc-400">Controlled documents from Document Tracking. Governance adds workflow and framework mappings without copying files.</p></div>
-      <button onClick={loadDocuments} className="p-2 rounded-lg border border-grc-700 text-grc-300 hover:bg-grc-800" title="Refresh register"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></button>
+    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-grc-700/80 pb-4">
+      <div className="min-w-0"><h3 className="font-bold text-base text-white">Document Governance Register</h3><p className="text-xs text-grc-400">Controlled documents from Document Tracking. Governance adds workflow and framework mappings without copying files.</p></div>
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <button onClick={loadDocuments} className="p-2 rounded-lg border border-grc-700 text-grc-300 hover:bg-grc-800" title="Refresh register" aria-label="Refresh register"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></button>
+        {actions}
+      </div>
     </div>
     <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
       <MetricCard title="Total Governed" value={metrics.total} icon={FileText} variant="brand" active={summaryFilter === 'all'} onClick={() => selectSummaryFilter('all')} />

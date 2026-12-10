@@ -7,12 +7,12 @@ export interface ParsedFrameworkClause {
 }
 
 export interface FrameworkParser {
-  readonly name: 'ccop' | 'iso' | 'generic';
+  readonly name: string;
   parse(rawText: string): ParsedFrameworkClause[];
 }
 
 abstract class StructuredFrameworkParser implements FrameworkParser {
-  abstract readonly name: 'ccop' | 'iso' | 'generic';
+  abstract readonly name: string;
   protected abstract readonly clausePattern: RegExp;
   protected abstract readonly category: string;
 
@@ -127,11 +127,74 @@ export class GenericFrameworkParser extends StructuredFrameworkParser {
   protected readonly clausePattern = /^(?:clause\s+|section\s+|article\s+)?(\d+(?:\.\d+){1,3}|[A-Z]\.?\d+(?:\.\d+)*)(?:\s*[:.-]\s+)(.+)$/i;
 }
 
-export function selectFrameworkParser(choice: string | undefined, rawText: string): FrameworkParser {
+/**
+ * Numbering styles for frameworks without a dedicated profile. Each style is a line pattern:
+ * group 1 = clause ID, group 2 = the heading text that follows it on the same line.
+ */
+export const NUMBERING_STYLES = {
+  dotted: { label: 'Dotted numbers (1.2, 5.1.3)', example: '5.1.3', pattern: /^(?:clause\s+|section\s+|article\s+)?(\d{1,2}(?:\.\d{1,3}){1,3})\.?(?:\s*[:\-–]\s*|\s+)(.+)$/i },
+  annex: { label: 'Letter prefix (A.5.15, B.2)', example: 'A.5.15', pattern: /^(?:annex\s+|control\s+)?([A-Z]\.\d{1,2}(?:\.\d{1,3}){0,2})\.?(?:\s*[:\-–]\s*|\s+)(.+)$/ },
+  nist_csf: { label: 'NIST CSF IDs (GV.OC-01)', example: 'GV.OC-01', pattern: /^([A-Z]{2}\.[A-Z]{2,3}-\d{2})(?:\s*[:\-–]\s*|\s+)(.+)$/ },
+  nist_80053: { label: 'NIST 800-53 IDs (AC-2, AC-2(1))', example: 'AC-2(1)', pattern: /^([A-Z]{2}-\d{1,2}(?:\s?\(\d{1,2}\))?)(?:\s*[:\-–]\s*|\s+)(.+)$/ },
+} as const;
+export type NumberingStyle = keyof typeof NUMBERING_STYLES;
+
+export class PatternFrameworkParser extends StructuredFrameworkParser {
+  protected readonly category = 'Framework Controls';
+  constructor(readonly name: string, protected readonly clausePattern: RegExp) { super(); }
+}
+
+/**
+ * Builds a safe line pattern from an example clause ID typed by the user, e.g. "SEC-01.2":
+ * letter runs, digit runs and punctuation become [A-Z]+, \d+ and literals (no user regex is run).
+ */
+export function patternFromExample(example: string): RegExp {
+  const sample = example.trim();
+  if (!sample || sample.length > 30 || !/\d/.test(sample)) {
+    throw Object.assign(new Error('Give an example clause ID of up to 30 characters that contains a number, e.g. SEC-01.2'), { statusCode: 400 });
+  }
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\\-]/g, '\\$&');
+  const tokens = sample.match(/[A-Z]+|[a-z]+|\d+|\s+|[^A-Za-z\d\s]/g) || [];
+  const body = tokens.map(token => {
+    if (/^[A-Z]+$/.test(token)) return `[A-Z]{1,${Math.max(token.length + 2, 4)}}`;
+    if (/^[a-z]+$/.test(token)) return escape(token);
+    if (/^\d+$/.test(token)) return '\\d{1,4}';
+    if (/^\s+$/.test(token)) return '\\s?';
+    return escape(token);
+  }).join('');
+  return new RegExp(`^(${body})\\.?(?:\\s*[:\\-\\u2013]\\s*|\\s+)(.+)$`);
+}
+
+/** Lines of the text that look like a clause heading in the given style. */
+const countMatches = (rawText: string, pattern: RegExp) =>
+  rawText.split('\n').reduce((n, line) => n + (pattern.test(line.replace(/\s+/g, ' ').trim()) ? 1 : 0), 0);
+
+/** Picks the numbering style with the most heading-like lines, for "Auto detect". */
+export function detectNumberingStyle(rawText: string): NumberingStyle {
+  let best: NumberingStyle = 'dotted';
+  let bestCount = -1;
+  (Object.keys(NUMBERING_STYLES) as NumberingStyle[]).forEach(style => {
+    const count = countMatches(rawText, NUMBERING_STYLES[style].pattern);
+    if (count > bestCount) { best = style; bestCount = count; }
+  });
+  return best;
+}
+
+export function selectFrameworkParser(choice: string | undefined, rawText: string, customExample?: string): FrameworkParser {
+  if (choice === 'custom') return new PatternFrameworkParser('custom', patternFromExample(customExample || ''));
+  if (choice && choice in NUMBERING_STYLES) {
+    return new PatternFrameworkParser(choice, NUMBERING_STYLES[choice as NumberingStyle].pattern);
+  }
   const lower = rawText.toLowerCase();
-  const selected = choice === 'auto'
-    ? (lower.includes('ccop') || lower.includes('code of practice') ? 'ccop' : lower.includes('iso/iec') || lower.includes('iso 27001') ? 'iso' : 'generic')
-    : choice;
+  let selected = choice;
+  if (!choice || choice === 'auto') {
+    if (lower.includes('ccop') || lower.includes('code of practice')) selected = 'ccop';
+    else if (lower.includes('iso/iec') || lower.includes('iso 27001')) selected = 'iso';
+    else {
+      const style = detectNumberingStyle(rawText);
+      return new PatternFrameworkParser(style, NUMBERING_STYLES[style].pattern);
+    }
+  }
   if (selected === 'ccop') return new CCOPParser();
   if (selected === 'iso') return new ISOParser();
   return new GenericFrameworkParser();

@@ -45,7 +45,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, onNavigate }) =
   }, []);
 
   return (
-    <header className="h-20 border-b theme-border theme-header backdrop-blur-md px-8 flex items-center justify-between sticky top-0 z-20">
+    <header className="h-20 print:hidden border-b theme-border theme-header backdrop-blur-md px-8 flex items-center justify-between sticky top-0 z-20">
       {/* Title & Context */}
       <div>
         <div className="flex items-center gap-2 text-xs font-mono theme-text-muted">
