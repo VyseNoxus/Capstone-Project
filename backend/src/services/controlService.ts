@@ -135,14 +135,35 @@ export class ControlService {
     const before = await query('SELECT * FROM controls WHERE id = $1', [id]);
     if (!before.rows[0]) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
     const allowed = ['control_name', 'description', 'control_objective', 'control_category', 'control_type', 'implementation_status', 'control_owner_id', 'business_owner_id', 'test_frequency', 'next_test_date', 'is_active'];
+    if (data.control_name !== undefined && !String(data.control_name).trim()) throw Object.assign(new Error('Control name is required'), { statusCode: 400 });
     const fields = allowed.filter((field) => data[field] !== undefined);
     if (!fields.length) return before.rows[0];
-    const values = fields.map((field) => data[field]);
+    // Blank strings clear optional values; dates and IDs must be NULL rather than ''.
+    const values = fields.map((field) => (data[field] === '' ? null : data[field]));
     const assignments = fields.map((field, index) => `${field} = $${index + 1}`);
     values.push(user?.userId || null, id);
     const result = await query(`UPDATE controls SET ${assignments.join(', ')}, updated_by = $${values.length - 1}, updated_at = CURRENT_TIMESTAMP WHERE id = $${values.length} RETURNING *`, values);
     await this.log(user, 'UPDATE_CONTROL', id, result.rows[0].control_code, before.rows[0], result.rows[0]);
     return result.rows[0];
+  }
+
+  /**
+   * Deletes a control. Its framework mappings, evidence links, risk links, finding links and test
+   * history go with it (ON DELETE CASCADE); the evidence records themselves stay in the register.
+   * The full control and the counts removed are kept in the audit trail.
+   */
+  static async deleteControl(id: string, user: any): Promise<{ removed: Record<string, number> }> {
+    const control = (await query('SELECT * FROM controls WHERE id = $1', [id])).rows[0];
+    if (!control) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
+    const counts = (await query(`SELECT
+        (SELECT COUNT(*) FROM control_requirement_links WHERE control_id = $1)::int AS mappings,
+        (SELECT COUNT(*) FROM control_evidence_links WHERE control_id = $1)::int AS evidence_links,
+        (SELECT COUNT(*) FROM control_risk_links WHERE control_id = $1)::int AS risk_links,
+        (SELECT COUNT(*) FROM control_tests WHERE control_id = $1)::int AS tests,
+        (SELECT COUNT(*) FROM audit_finding_control_links WHERE control_id = $1)::int AS finding_links`, [id])).rows[0];
+    await query('DELETE FROM controls WHERE id = $1', [id]);
+    await this.log(user, 'DELETE_CONTROL', id, control.control_code, { ...control, removed_links: counts });
+    return { removed: counts };
   }
 
   static async addRequirementLink(controlId: string, data: any, user: any): Promise<any> {
@@ -204,6 +225,31 @@ export class ControlService {
     const evidence = result.rows[0];
     await this.log(user, 'CREATE_EVIDENCE', evidence.id, evidence.name, undefined, evidence);
     return evidence;
+  }
+
+  static async updateEvidence(id: string, data: any, user: any): Promise<any> {
+    const before = (await query('SELECT * FROM evidence WHERE id = $1', [id])).rows[0];
+    if (!before) throw Object.assign(new Error('Evidence not found'), { statusCode: 404 });
+    if (data.name !== undefined && !String(data.name).trim()) throw Object.assign(new Error('Evidence name is required'), { statusCode: 400 });
+    const allowed = ['name', 'description', 'evidence_type', 'document_id', 'collection_date', 'valid_from', 'valid_until', 'next_refresh_date', 'refresh_frequency', 'external_link', 'owner_id'];
+    const fields = allowed.filter(field => data[field] !== undefined);
+    if (!fields.length) return before;
+    // Blank strings clear optional values; dates and IDs must be NULL rather than ''.
+    const values = fields.map(field => (data[field] === '' ? null : data[field]));
+    const assignments = fields.map((field, index) => `${field} = $${index + 1}`);
+    if (fields.includes('document_id')) {
+      const p = fields.indexOf('document_id') + 1;
+      assignments.push(`source_type = CASE WHEN $${p}::uuid IS NOT NULL THEN 'document' WHEN source_type = 'document' THEN 'manual' ELSE source_type END`);
+    }
+    if (fields.includes('owner_id')) {
+      const p = fields.indexOf('owner_id') + 1;
+      assignments.push(`owner = COALESCE((SELECT full_name FROM users WHERE id = $${p}::uuid), owner)`);
+    }
+    values.push(user?.userId || null, id);
+    const result = await query(`UPDATE evidence SET ${assignments.join(', ')}, updated_by = $${values.length - 1}, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $${values.length} RETURNING *`, values);
+    await this.log(user, 'UPDATE_EVIDENCE', id, result.rows[0].name, before, result.rows[0]);
+    return result.rows[0];
   }
 
   static async linkEvidence(controlId: string, data: any, user: any): Promise<any> {

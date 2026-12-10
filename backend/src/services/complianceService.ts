@@ -14,6 +14,7 @@ import {
   FrameworkLifecycleStatus
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
+import { uploadsDir } from '../middleware/upload';
 import { selectFrameworkParser } from './frameworkParserService';
 import { ImportTable, MappingSuggestion, applyMapping, readImportTables, suggestMapping } from './frameworkImportService';
 import { extractPdfText } from './pdfExtractionService';
@@ -783,6 +784,14 @@ export class ComplianceService {
     const current = currentRes.rows[0];
 
     await query('DELETE FROM evidence WHERE id = $1', [id]);
+
+    // Remove the uploaded file as well, but only when it sits inside the uploads folder.
+    if (current.file_path) {
+      const stored = path.resolve(current.file_path);
+      if (stored.startsWith(path.resolve(uploadsDir) + path.sep)) {
+        await fs.promises.unlink(stored).catch(() => undefined);
+      }
+    }
 
     await logAuditTrail({
       userId: user?.userId,

@@ -17,6 +17,7 @@ router.get('/controls', authenticateJWT, ControlController.listControls);
 router.post('/controls', authenticateJWT, managers, ControlController.createControl);
 router.get('/controls/:id', authenticateJWT, ControlController.getControl);
 router.put('/controls/:id', authenticateJWT, managers, ControlController.updateControl);
+router.delete('/controls/:id', authenticateJWT, managers, ControlController.deleteControl);
 router.post('/controls/:id/requirements', authenticateJWT, managers, ControlController.addRequirementLink);
 router.delete('/controls/:id/requirements/:requirementId', authenticateJWT, managers, ControlController.removeRequirementLink);
 router.post('/controls/:id/risks', authenticateJWT, managers, ControlController.addRiskLink);
@@ -25,5 +26,6 @@ router.post('/controls/:id/tests', authenticateJWT, editors, ControlController.c
 
 router.get('/evidence', authenticateJWT, ControlController.listEvidence);
 router.post('/evidence', authenticateJWT, editors, ControlController.createEvidence);
+router.put('/evidence/:id', authenticateJWT, editors, ControlController.updateEvidence);
 
 export default router;

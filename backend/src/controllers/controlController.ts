@@ -43,6 +43,10 @@ export class ControlController {
     try { res.json(await ControlService.updateControl(req.params.id, req.body, req.user)); } catch (error) { next(error); }
   }
 
+  static async deleteControl(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.json(await ControlService.deleteControl(req.params.id, req.user)); } catch (error) { next(error); }
+  }
+
   static async addRequirementLink(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.body.framework_requirement_id) {
@@ -76,6 +80,10 @@ export class ControlController {
 
   static async createEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
     try { res.status(201).json(await ControlService.createEvidence(req.body, req.user)); } catch (error) { next(error); }
+  }
+
+  static async updateEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.json(await ControlService.updateEvidence(req.params.id, req.body, req.user)); } catch (error) { next(error); }
   }
 
   static async linkEvidence(req: Request, res: Response, next: NextFunction): Promise<void> {
