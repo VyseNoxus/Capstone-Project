@@ -1,21 +1,11 @@
 import { query } from '../db';
 import { logAuditTrail } from '../middleware/audit';
-import { ComplianceService } from './complianceService';
+import { EvidenceService, normaliseFrequency } from './evidenceService';
 
 const isActiveFilter = (value?: string) => value && value !== 'all' && value !== 'undefined' && value !== 'null';
+const EVIDENCE_STATUSES = ['up_to_date', 'due_soon', 'overdue', 'awaiting'];
 
 export class ControlService {
-  private static freshnessExpression = `
-    CASE
-      WHEN e.is_archived THEN 'archived'
-      WHEN e.next_refresh_date IS NOT NULL AND e.next_refresh_date < CURRENT_DATE THEN 'expired'
-      WHEN e.next_refresh_date IS NOT NULL AND e.next_refresh_date <= CURRENT_DATE + INTERVAL '30 days' THEN 'expiring'
-      WHEN e.next_refresh_date IS NOT NULL THEN 'current'
-      WHEN e.valid_until IS NOT NULL AND e.valid_until < CURRENT_DATE THEN 'expired'
-      WHEN e.valid_until IS NOT NULL AND e.valid_until <= CURRENT_DATE + INTERVAL '30 days' THEN 'expiring'
-      ELSE 'current'
-    END`;
-
   private static async nextControlCode(): Promise<string> {
     const result = await query<{ allocated: string }>(`
       UPDATE grc_number_sequences
@@ -101,9 +91,9 @@ export class ControlService {
       query(`SELECT crl.*, fr.clause_number, fr.title AS requirement_title, f.code AS framework_code, f.name AS framework_name
         FROM control_requirement_links crl JOIN framework_requirements fr ON fr.id = crl.framework_requirement_id
         JOIN frameworks f ON f.id = fr.framework_id WHERE crl.control_id = $1 ORDER BY f.code, fr.clause_number`, [id]),
-      query(`SELECT e.*, ${this.freshnessExpression} AS freshness, d.title AS document_title, d.document_number, d.repository_web_url
-        FROM control_evidence_links cel JOIN evidence e ON e.id = cel.evidence_id
-        LEFT JOIN documents d ON d.id = e.document_id WHERE cel.control_id = $1 ORDER BY e.next_refresh_date NULLS LAST, e.name`, [id]),
+      query(`SELECT e.*, s.status, s.open_due_date, s.last_period_end, d.title AS document_title, d.document_number, d.repository_web_url
+        FROM control_evidence_links cel JOIN evidence e ON e.id = cel.evidence_id JOIN evidence_status_v s ON s.evidence_id = e.id
+        LEFT JOIN documents d ON d.id = e.document_id WHERE cel.control_id = $1 ORDER BY s.open_due_date NULLS LAST, e.name`, [id]),
       query(`SELECT ct.*, u.full_name AS tester_name,
         COALESCE(json_agg(json_build_object('id', e.id, 'name', e.name)) FILTER (WHERE e.id IS NOT NULL), '[]') AS evidence
         FROM control_tests ct LEFT JOIN users u ON u.id = ct.tester_id
@@ -199,39 +189,42 @@ export class ControlService {
       values.push(term, term);
       conditions.push(`(e.name ILIKE $${base} OR e.description ILIKE $${base + 1})`);
     }
-    if (isActiveFilter(filters.freshness)) conditions.push(`${this.freshnessExpression} = '${filters.freshness}'`);
-    const rows = await query(`SELECT e.*, ${this.freshnessExpression} AS freshness, u.full_name AS owner_name,
-      d.title AS document_title, d.document_number, d.repository_web_url, COUNT(DISTINCT cel.control_id)::int AS linked_controls
-      FROM evidence e LEFT JOIN users u ON u.id = e.owner_id LEFT JOIN documents d ON d.id = e.document_id
+    const status = filters.status || filters.freshness;
+    if (isActiveFilter(status) && EVIDENCE_STATUSES.includes(status)) add('s.status', status);
+    const rows = await query(`SELECT e.*, s.status, s.open_period_id, s.open_period_start, s.open_period_end, s.open_due_date,
+      s.last_period_start, s.last_period_end, s.last_submitted_at, s.last_submitted_by, s.submitted_count,
+      u.full_name AS owner_name, d.title AS document_title, d.document_number, d.repository_web_url,
+      fr.clause_number AS requirement_clause, f.code AS requirement_framework,
+      COUNT(DISTINCT cel.control_id)::int AS linked_controls,
+      (SELECT COUNT(DISTINCT ce.requirement_id)::int FROM clause_evidence_v ce WHERE ce.evidence_id = e.id) AS linked_clauses
+      FROM evidence e JOIN evidence_status_v s ON s.evidence_id = e.id
+      LEFT JOIN users u ON u.id = e.owner_id LEFT JOIN documents d ON d.id = e.document_id
+      LEFT JOIN framework_requirements fr ON fr.id = e.requirement_id LEFT JOIN frameworks f ON f.id = fr.framework_id
       LEFT JOIN control_evidence_links cel ON cel.evidence_id = e.id
-      WHERE ${conditions.join(' AND ')} GROUP BY e.id, u.full_name, d.title, d.document_number, d.repository_web_url
-      ORDER BY e.next_refresh_date NULLS LAST, e.created_at DESC`, values);
-    const metricRows = await query(`SELECT ${this.freshnessExpression} AS freshness, COUNT(*)::int AS count FROM evidence e WHERE e.is_archived = FALSE GROUP BY freshness`);
-    const metrics = { current: 0, expiring: 0, expired: 0 } as Record<string, number>;
-    metricRows.rows.forEach((row: any) => { metrics[row.freshness] = row.count; });
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY e.id, s.evidence_id, s.status, s.open_period_id, s.open_period_start, s.open_period_end, s.open_due_date,
+        s.last_period_start, s.last_period_end, s.last_submitted_at, s.last_submitted_by, s.submitted_count,
+        u.full_name, d.title, d.document_number, d.repository_web_url, fr.clause_number, f.code
+      ORDER BY CASE s.status WHEN 'overdue' THEN 0 WHEN 'due_soon' THEN 1 WHEN 'awaiting' THEN 2 ELSE 3 END,
+        s.open_due_date NULLS LAST, e.name`, values);
+    const metricRows = await query(`SELECT s.status, COUNT(*)::int AS count FROM evidence e JOIN evidence_status_v s ON s.evidence_id = e.id
+      WHERE e.is_archived = FALSE GROUP BY s.status`);
+    const metrics = { up_to_date: 0, due_soon: 0, overdue: 0, awaiting: 0 } as Record<string, number>;
+    metricRows.rows.forEach((row: any) => { metrics[row.status] = row.count; });
     return { evidence: rows.rows, metrics };
   }
 
   static async createEvidence(data: any, user: any): Promise<any> {
-    if (!data.name) throw Object.assign(new Error('Evidence name is required'), { statusCode: 400 });
-    await ComplianceService.assertAssessable(data.requirement_id || undefined);
-    const sourceType = data.document_id ? 'document' : (data.source_type || 'manual');
-    const result = await query(`INSERT INTO evidence (requirement_id, name, description, owner_id, owner, evidence_date, evidence_type, source_type,
-      document_id, collection_date, valid_from, valid_until, next_refresh_date, refresh_frequency, external_link, updated_by)
-      VALUES ($1,$2,$3,$4,$5,COALESCE($6,CURRENT_DATE),$7,$8,$9,COALESCE($10,CURRENT_DATE),$11,$12,$13,$14,$15,$16) RETURNING *`,
-      [data.requirement_id || null, data.name, data.description || null, data.owner_id || user?.userId || null, data.owner || user?.fullName || 'Evidence Owner',
-        data.evidence_date || null, data.evidence_type || null, sourceType, data.document_id || null, data.collection_date || null,
-        data.valid_from || null, data.valid_until || null, data.next_refresh_date || null, data.refresh_frequency || null, data.external_link || null, user?.userId || null]);
-    const evidence = result.rows[0];
-    await this.log(user, 'CREATE_EVIDENCE', evidence.id, evidence.name, undefined, evidence);
-    return evidence;
+    return EvidenceService.createRequirement(data, user);
   }
 
   static async updateEvidence(id: string, data: any, user: any): Promise<any> {
     const before = (await query('SELECT * FROM evidence WHERE id = $1', [id])).rows[0];
     if (!before) throw Object.assign(new Error('Evidence not found'), { statusCode: 404 });
     if (data.name !== undefined && !String(data.name).trim()) throw Object.assign(new Error('Evidence name is required'), { statusCode: 400 });
-    const allowed = ['name', 'description', 'evidence_type', 'document_id', 'collection_date', 'valid_from', 'valid_until', 'next_refresh_date', 'refresh_frequency', 'external_link', 'owner_id'];
+    // Dates, files and links belong to periods now (see EvidenceService); only the requirement itself is edited here.
+    const allowed = ['name', 'description', 'evidence_type', 'document_id', 'refresh_frequency', 'owner_id'];
+    if (data.refresh_frequency !== undefined) data = { ...data, refresh_frequency: normaliseFrequency(data.refresh_frequency) ?? '' };
     const fields = allowed.filter(field => data[field] !== undefined);
     if (!fields.length) return before;
     // Blank strings clear optional values; dates and IDs must be NULL rather than ''.
@@ -248,6 +241,16 @@ export class ControlService {
     values.push(user?.userId || null, id);
     const result = await query(`UPDATE evidence SET ${assignments.join(', ')}, updated_by = $${values.length - 1}, updated_at = CURRENT_TIMESTAMP
       WHERE id = $${values.length} RETURNING *`, values);
+    // Made recurring after its last submission: open the next period straight away.
+    if (fields.includes('refresh_frequency') && result.rows[0].refresh_frequency) {
+      const hasOpen = (await query(`SELECT 1 FROM evidence_periods WHERE evidence_id = $1 AND status = 'pending'`, [id])).rows[0];
+      const last = (await query(`SELECT * FROM evidence_periods WHERE evidence_id = $1 AND status = 'submitted'
+        ORDER BY period_end DESC NULLS LAST, submitted_at DESC NULLS LAST LIMIT 1`, [id])).rows[0];
+      if (!hasOpen && last) {
+        await EvidenceService.openNextPeriod(id, result.rows[0].refresh_frequency, last);
+        await EvidenceService.sync(id);
+      }
+    }
     await this.log(user, 'UPDATE_EVIDENCE', id, result.rows[0].name, before, result.rows[0]);
     return result.rows[0];
   }

@@ -463,6 +463,15 @@ export const api = {
   getEvidenceRegister: (params?: any) => request<any>(`/evidence${buildQueryString(params)}`),
   createReusableEvidence: (data: any) => request<any>('/evidence', { method: 'POST', body: JSON.stringify(data) }),
   updateReusableEvidence: (id: string, data: any) => request<any>(`/evidence/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  // Recurring evidence: one requirement, one period per year/quarter/...
+  getEvidenceItem: (id: string) => request<any>(`/evidence/${id}`),
+  openEvidencePeriod: (id: string, data: any) => request<any>(`/evidence/${id}/periods`, { method: 'POST', body: JSON.stringify(data) }),
+  updateEvidencePeriod: (id: string, periodId: string, data: any) =>
+    request<any>(`/evidence/${id}/periods/${periodId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  submitEvidencePeriod: (id: string, periodId: string, formData: FormData) =>
+    request<any>(`/evidence/${id}/periods/${periodId}/submit`, { method: 'POST', body: formData }),
+  reopenEvidencePeriod: (id: string, periodId: string) => request<any>(`/evidence/${id}/periods/${periodId}/reopen`, { method: 'POST' }),
+  getEvidencePeriodDownloadUrl: (id: string, periodId: string) => `${API_BASE}/evidence/${id}/periods/${periodId}/download`,
 
   // Shared
   getCalendarEvents: (params?: { start?: string; end?: string; module?: string }) => {

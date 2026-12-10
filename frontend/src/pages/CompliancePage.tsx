@@ -27,6 +27,7 @@ import { ClauseContent } from '../components/compliance/ClauseContent';
 import { ClauseRegister } from '../components/compliance/ClauseRegister';
 import { GuidanceSections } from '../components/compliance/GuidanceSections';
 import { NON_ASSESSABLE_EXPLANATION, requirementTypeLabel } from '../components/compliance/clauseDisplay';
+import { FREQUENCY_OPTIONS } from '../components/controls/EvidenceRegister';
 import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -77,8 +78,10 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
     owner: user?.full_name || 'Evidence Owner',
     evidence_date: new Date().toISOString().split('T')[0],
     external_link: '',
+    refresh_frequency: '',
     file: null as File | null
   });
+  const [evidenceError, setEvidenceError] = useState('');
 
   const [gapForm, setGapForm] = useState({
     gap_description: '',
@@ -169,14 +172,18 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
       formData.append('evidence_date', evidenceForm.evidence_date);
       if (evidenceForm.external_link) formData.append('external_link', evidenceForm.external_link);
       if (evidenceForm.file) formData.append('file', evidenceForm.file);
+      if (evidenceForm.refresh_frequency) formData.append('refresh_frequency', evidenceForm.refresh_frequency);
 
+      setEvidenceError('');
       await api.addEvidence(selectedRequirement.id, formData);
       setIsAddEvidenceModalOpen(false);
+      setEvidenceForm({ ...evidenceForm, name: '', description: '', external_link: '', refresh_frequency: '', file: null });
       const updated = await api.getRequirement(selectedRequirement.id);
       setSelectedRequirement(updated);
       loadComplianceData();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to add evidence:', err);
+      setEvidenceError(err?.message || 'The evidence could not be saved.');
     }
   };
 
@@ -886,8 +893,17 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                             <Paperclip className="w-4 h-4 text-emerald-400" />
                             <h5 className="font-bold text-white text-xs">{ev.name}</h5>
                             <span className="text-grc-400 font-mono text-[11px]">({new Date(ev.evidence_date).toLocaleDateString()})</span>
+                            {ev.status && <StatusBadge status={ev.status} size="sm" />}
                           </div>
                           {ev.description && <p className="text-grc-300">{ev.description}</p>}
+                          <p className="text-[11px] text-grc-400">
+                            {ev.via_control_code
+                              ? <>Proves control <span className="font-semibold text-grc-200">{ev.via_control_code}</span>{ev.via_control_name ? ` (${ev.via_control_name})` : ''} · managed in the Evidence Register</>
+                              : 'Uploaded on this clause'}
+                            {ev.open_due_date && <> · next due {new Date(String(ev.open_due_date).slice(0, 10) + 'T00:00:00').toLocaleDateString()}</>}
+                            {ev.status === 'overdue' && <span className="text-rose-400"> · overdue, does not count as evidence until renewed</span>}
+                            {ev.status === 'awaiting' && <span className="text-amber-300"> · nothing submitted yet</span>}
+                          </p>
                         </div>
                         <div className="flex items-center gap-2">
                           {ev.file_path && (
@@ -905,13 +921,15 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                               Link <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
-                          <button
-                            onClick={() => handleDeleteEvidence(ev)}
-                            className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
-                            title="Delete Evidence"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                          {!ev.via_control_code && (
+                            <button
+                              onClick={() => handleDeleteEvidence(ev)}
+                              className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
+                              title="Delete Evidence"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))
@@ -1073,6 +1091,9 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
         maxWidth="lg"
       >
         <form onSubmit={handleAddEvidence} className="space-y-4 text-xs">
+          {evidenceError && (
+            <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-rose-300">{evidenceError}</p>
+          )}
           <div>
             <label className="block font-semibold text-grc-300 uppercase mb-1">Evidence Title</label>
             <input
@@ -1113,6 +1134,21 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
               onChange={(e) => setEvidenceForm({ ...evidenceForm, file: e.target.files?.[0] || null })}
               className="w-full p-2 bg-grc-800 border border-grc-700 rounded-xl text-grc-300"
             />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-grc-300 uppercase mb-1" htmlFor="clause-evidence-repeats">Needed again</label>
+            <select
+              id="clause-evidence-repeats"
+              value={evidenceForm.refresh_frequency}
+              onChange={(e) => setEvidenceForm({ ...evidenceForm, refresh_frequency: e.target.value })}
+              className="w-full p-2.5 bg-grc-800 border border-grc-700 rounded-xl text-white"
+            >
+              {FREQUENCY_OPTIONS.map(([key, text]) => <option key={key} value={key}>{key ? text : 'No, one-off'}</option>)}
+            </select>
+            <p className="mt-1 text-[11px] text-grc-500">
+              If this proof must be renewed, the next period opens in the Evidence Register and the clause shows a gap once it is overdue.
+            </p>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

@@ -14,7 +14,7 @@ import {
   FrameworkLifecycleStatus
 } from '../types';
 import { logAuditTrail } from '../middleware/audit';
-import { uploadsDir } from '../middleware/upload';
+import { EvidenceService, normaliseFrequency, removeStoredFile } from './evidenceService';
 import { selectFrameworkParser } from './frameworkParserService';
 import { ImportTable, MappingSuggestion, applyMapping, readImportTables, suggestMapping } from './frameworkImportService';
 import { extractPdfText } from './pdfExtractionService';
@@ -97,12 +97,13 @@ export class ComplianceService {
       SELECT COUNT(fr.id)::int as missing_evidence_count
       FROM framework_requirements fr
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
-      LEFT JOIN evidence e ON fr.id = e.requirement_id
+      LEFT JOIN clause_evidence_v ce ON ce.requirement_id = fr.id
+      LEFT JOIN evidence_status_v es ON es.evidence_id = ce.evidence_id AND es.status IN ('up_to_date', 'due_soon')
       WHERE fr.is_assessable = TRUE
         AND (ca.applicability = 'applicable' OR ca.applicability IS NULL)
         AND (ca.compliance_status != 'compliant' OR ca.compliance_status IS NULL)
       GROUP BY fr.id
-      HAVING COUNT(e.id) = 0
+      HAVING COUNT(es.evidence_id) = 0
     `);
     const missingEvidenceCount = missingEvidenceRes.rows.length;
 
@@ -296,12 +297,16 @@ export class ComplianceService {
           'business_unit', ca.business_unit
         ) as assessment,
         COUNT(DISTINCT rdl.id)::int as linked_docs_count,
-        COUNT(DISTINCT e.id)::int as evidence_count,
+        COUNT(DISTINCT CASE WHEN es.status IN ('up_to_date', 'due_soon') THEN es.evidence_id END)::int as evidence_count,
+        COUNT(DISTINCT CASE WHEN es.status = 'overdue' THEN es.evidence_id END)::int as overdue_evidence_count,
         COUNT(DISTINCT cg.id)::int as gaps_count
       FROM framework_requirements fr
       LEFT JOIN compliance_assessments ca ON fr.id = ca.requirement_id
       LEFT JOIN requirement_document_links rdl ON fr.id = rdl.requirement_id
-      LEFT JOIN evidence e ON fr.id = e.requirement_id
+      -- Evidence uploaded on the clause or linked through a mapped control; only evidence whose
+      -- current period is covered counts (overdue is counted separately, awaiting not at all).
+      LEFT JOIN clause_evidence_v ce ON ce.requirement_id = fr.id
+      LEFT JOIN evidence_status_v es ON es.evidence_id = ce.evidence_id AND es.status IN ('up_to_date', 'due_soon', 'overdue')
       LEFT JOIN compliance_gaps cg ON fr.id = cg.requirement_id
       WHERE fr.framework_id = $1 AND fr.requirement_type IS DISTINCT FROM 'superseded'
       GROUP BY fr.id, ca.id
@@ -535,10 +540,19 @@ export class ComplianceService {
     req.linked_documents = docRes.rows;
 
     // 3. Evidence Tab
-    const evRes = await query<Evidence>(
-      'SELECT * FROM evidence WHERE requirement_id = $1 ORDER BY evidence_date DESC',
+    // Uploaded on this clause, or proving a control mapped to it (marked with via_control_code).
+    const evRes = await query<Evidence>(`
+      SELECT DISTINCT ON (e.id) e.*, es.status, es.open_due_date, es.last_period_end, es.last_submitted_at,
+        c.id AS via_control_id, c.control_code AS via_control_code, c.control_name AS via_control_name
+      FROM clause_evidence_v ce
+      JOIN evidence e ON e.id = ce.evidence_id
+      JOIN evidence_status_v es ON es.evidence_id = e.id
+      LEFT JOIN controls c ON c.id = ce.via_control_id
+      WHERE ce.requirement_id = $1 AND e.is_archived = FALSE
+      ORDER BY e.id, (ce.via_control_id IS NULL) DESC, c.control_code`,
       [id]
     );
+    evRes.rows.sort((a: any, b: any) => new Date(b.evidence_date || 0).getTime() - new Date(a.evidence_date || 0).getTime());
     req.evidence_list = evRes.rows;
 
     // 4. Gap / Remediation Tab
@@ -739,8 +753,9 @@ export class ComplianceService {
   }
 
   // Operational Evidence
-  static async addEvidence(data: Partial<Evidence>, user?: any): Promise<Evidence> {
+  static async addEvidence(data: Partial<Evidence> & { refresh_frequency?: string; file_mime_type?: string }, user?: any): Promise<Evidence> {
     await this.assertAssessable(data.requirement_id);
+    const frequency = normaliseFrequency(data.refresh_frequency);
     const res = await query<Evidence>(`
       INSERT INTO evidence (requirement_id, name, description, owner_id, owner, evidence_date, file_path, file_name, file_size, external_link)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -759,6 +774,9 @@ export class ComplianceService {
     ]);
 
     const created = res.rows[0];
+    // The upload is this evidence's first submitted period; a repeating one also gets its next period.
+    await EvidenceService.recordInitialSubmission(created, frequency,
+      data.file_path ? { path: data.file_path, name: data.file_name, size: data.file_size, mime: data.file_mime_type } : null, user);
 
     await logAuditTrail({
       userId: user?.userId,
@@ -782,16 +800,12 @@ export class ComplianceService {
       throw err;
     }
     const current = currentRes.rows[0];
+    const storedFiles = await EvidenceService.storedFiles(id);
 
     await query('DELETE FROM evidence WHERE id = $1', [id]);
 
-    // Remove the uploaded file as well, but only when it sits inside the uploads folder.
-    if (current.file_path) {
-      const stored = path.resolve(current.file_path);
-      if (stored.startsWith(path.resolve(uploadsDir) + path.sep)) {
-        await fs.promises.unlink(stored).catch(() => undefined);
-      }
-    }
+    // Remove the uploaded files of every period as well (only ones inside the uploads folder).
+    for (const filePath of storedFiles) await removeStoredFile(filePath);
 
     await logAuditTrail({
       userId: user?.userId,

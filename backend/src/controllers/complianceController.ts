@@ -144,13 +144,15 @@ export class ComplianceController {
         description: data.description,
         owner: data.owner,
         evidence_date: data.evidence_date,
-        external_link: data.external_link
+        external_link: data.external_link,
+        refresh_frequency: data.refresh_frequency
       };
 
       if (file) {
         evidenceData.file_path = file.path;
         evidenceData.file_name = file.originalname;
         evidenceData.file_size = file.size;
+        evidenceData.file_mime_type = file.mimetype;
       }
 
       const evidence = await ComplianceService.addEvidence(evidenceData, req.user);

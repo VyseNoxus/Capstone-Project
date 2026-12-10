@@ -53,13 +53,23 @@ export const translateDatabaseError = (err: AppError): { statusCode: number; mes
   }
 };
 
+/** Multer rejects files before the route runs; without this they surfaced as a 500 with no message. */
+const translateUploadError = (err: AppError): { statusCode: number; message: string } | null => {
+  if (err.name !== 'MulterError') return null;
+  switch (err.code) {
+    case 'LIMIT_FILE_SIZE': return { statusCode: 400, message: 'The file is larger than the 50 MB limit.' };
+    case 'LIMIT_UNEXPECTED_FILE': return { statusCode: 400, message: 'This file type is not allowed. Upload a PDF, Word, Excel (.xlsx), CSV, text, Markdown, PNG or JPG file.' };
+    default: return { statusCode: 400, message: 'The file could not be uploaded.' };
+  }
+};
+
 export const errorHandler = (
   err: AppError,
   req: Request,
   res: Response,
   next: NextFunction
 ): void => {
-  const translated = !err.statusCode ? translateDatabaseError(err) : null;
+  const translated = !err.statusCode ? (translateUploadError(err) || translateDatabaseError(err)) : null;
   const statusCode = translated?.statusCode || err.statusCode || 500;
   const isClientError = statusCode >= 400 && statusCode < 500;
   const message = translated?.message || (isClientError ? (err.message || 'Request could not be processed') : 'Internal Server Error');

@@ -6,6 +6,7 @@ import { MetricCard } from '../components/common/MetricCard';
 import { Modal } from '../components/common/Modal';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { ControlExcelControls } from '../components/controls/ControlExcelControls';
+import { EvidenceRegister } from '../components/controls/EvidenceRegister';
 import { useAuth } from '../contexts/AuthContext';
 
 type ControlsView = 'controls' | 'evidence';
@@ -20,10 +21,6 @@ const emptyControl = {
   control_name: '', control_category: '', control_type: 'preventive', implementation_status: 'not_implemented',
   control_owner_id: '', test_frequency: '', next_test_date: '', description: '', control_objective: ''
 };
-const emptyEvidence = () => ({
-  name: '', evidence_type: '', source_type: 'manual', collection_date: today(), valid_until: '', next_refresh_date: '',
-  refresh_frequency: '', external_link: '', owner_id: '', description: '', document_id: ''
-});
 const emptyTest = () => ({
   overall_result: 'not_tested', design_effectiveness: 'not_assessed', operating_effectiveness: 'not_assessed',
   test_date: today(), next_test_date: '', notes: ''
@@ -65,10 +62,6 @@ export const ControlsPage: React.FC<ControlsPageProps> = ({ activeView }) => {
   const [isControlOpen, setIsControlOpen] = useState(false);
   const [editingControlId, setEditingControlId] = useState<string | null>(null);
   const [controlForm, setControlForm] = useState<any>(emptyControl);
-  // Evidence form: editingEvidenceId is null when creating.
-  const [isEvidenceOpen, setIsEvidenceOpen] = useState(false);
-  const [editingEvidenceId, setEditingEvidenceId] = useState<string | null>(null);
-  const [evidenceForm, setEvidenceForm] = useState<any>(emptyEvidence());
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   // Delete confirmation for either a control or an evidence item.
@@ -146,50 +139,6 @@ export const ControlsPage: React.FC<ControlsPageProps> = ({ activeView }) => {
     setPendingDelete({ kind: 'control', record: control, impact });
   };
 
-  // ---- Evidence create / edit / delete ----
-  const openCreateEvidence = () => {
-    setEditingEvidenceId(null); setEvidenceForm(emptyEvidence()); setFormError(''); setIsEvidenceOpen(true);
-  };
-  const openEditEvidence = (item: any) => {
-    setEditingEvidenceId(item.id);
-    setEvidenceForm({
-      name: item.name || '', evidence_type: item.evidence_type || '', source_type: item.source_type || 'manual',
-      collection_date: toDateInput(item.collection_date), valid_until: toDateInput(item.valid_until),
-      next_refresh_date: toDateInput(item.next_refresh_date), refresh_frequency: item.refresh_frequency || '',
-      external_link: item.external_link || '', owner_id: item.owner_id || '', description: item.description || '',
-      document_id: item.document_id || ''
-    });
-    setFormError(''); setIsEvidenceOpen(true);
-  };
-  const saveEvidence = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setSaving(true); setFormError('');
-    try {
-      if (editingEvidenceId) {
-        const { source_type, ...changes } = evidenceForm;
-        await api.updateReusableEvidence(editingEvidenceId, changes);
-      } else {
-        await api.createReusableEvidence({
-          ...evidenceForm, document_id: evidenceForm.document_id || null, owner_id: evidenceForm.owner_id || null,
-          collection_date: evidenceForm.collection_date || null, valid_until: evidenceForm.valid_until || null,
-          next_refresh_date: evidenceForm.next_refresh_date || null
-        });
-      }
-      setIsEvidenceOpen(false); setEvidenceForm(emptyEvidence()); setEditingEvidenceId(null);
-      if (selected) refreshSelected();
-      load();
-    } catch (error: any) {
-      setFormError(error?.message || 'Could not save the evidence.');
-    } finally { setSaving(false); }
-  };
-  const askDeleteEvidence = (item: any) => {
-    setDeleteError('');
-    const linked = Number(item.linked_controls || 0);
-    const impact = [`${linked} control link(s)`];
-    if (item.file_name) impact.push(`the uploaded file "${item.file_name}"`);
-    setPendingDelete({ kind: 'evidence', record: item, impact });
-  };
-
   const confirmDelete = async () => {
     if (!pendingDelete) return;
     setSaving(true); setDeleteError('');
@@ -254,15 +203,6 @@ export const ControlsPage: React.FC<ControlsPageProps> = ({ activeView }) => {
     { header: 'Next Test', accessor: control => formatDate(control.next_test_date) },
     ...(canManageControls ? [{ header: 'Actions', sortable: false, accessor: (control: any) => rowActions(() => openEditControl(control), () => askDeleteControl(control), 'control') }] : [])
   ];
-  const evidenceColumns: Column<any>[] = [
-    { header: 'Evidence', accessor: item => <div><p className="font-medium text-white">{item.name}</p><p className="text-xs text-grc-400">{item.evidence_type || 'General evidence'}</p></div> },
-    { header: 'Owner', accessor: item => item.owner_name || item.owner },
-    { header: 'Source', accessor: 'source_type' },
-    { header: 'Linked Controls', accessor: 'linked_controls' },
-    { header: 'Next Refresh', accessor: item => formatDate(item.next_refresh_date) },
-    { header: 'Freshness', accessor: item => <StatusBadge status={item.freshness} size="sm" /> },
-    ...(canEditEvidence ? [{ header: 'Actions', sortable: false, accessor: (item: any) => rowActions(() => openEditEvidence(item), () => askDeleteEvidence(item), 'evidence') }] : [])
-  ];
 
   const formErrorBanner = formError && (
     <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-rose-300">{formError}</p>
@@ -300,73 +240,9 @@ export const ControlsPage: React.FC<ControlsPageProps> = ({ activeView }) => {
 
   if (activeView === 'evidence') {
     return (
-      <div className="p-6 lg:p-8 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <MetricCard title="Current Evidence" value={evidenceMetrics.current || 0} icon={ShieldCheck} variant="success" />
-          <MetricCard title="Expiring Soon" value={evidenceMetrics.expiring || 0} icon={FilePlus2} variant="warning" />
-          <MetricCard title="Expired Evidence" value={evidenceMetrics.expired || 0} icon={FilePlus2} variant="danger" />
-        </div>
-        <DataTable
-          columns={evidenceColumns}
-          data={evidence}
-          searchPlaceholder="Search evidence..."
-          searchKeys={['name', 'evidence_type', 'owner_name']}
-          actions={<button onClick={openCreateEvidence} className={primaryButton}><Plus className="w-4 h-4" /> Add Evidence</button>}
-          emptyMessage="No reusable evidence recorded yet."
-        />
-
-        <Modal isOpen={isEvidenceOpen} onClose={() => setIsEvidenceOpen(false)} title={editingEvidenceId ? 'Edit Evidence' : 'Add Evidence'}>
-          <form onSubmit={saveEvidence} className="space-y-3 text-sm">
-            {formErrorBanner}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Evidence name *" wide>
-                <input required value={evidenceForm.name} onChange={event => setEvidenceForm({ ...evidenceForm, name: event.target.value })} className="w-full input" />
-              </Field>
-              <Field label="Evidence type">
-                <input placeholder="e.g. Policy, Screenshot, Report" value={evidenceForm.evidence_type} onChange={event => setEvidenceForm({ ...evidenceForm, evidence_type: event.target.value })} className="w-full input" />
-              </Field>
-              <Field label="Owner">
-                <select value={evidenceForm.owner_id} onChange={event => setEvidenceForm({ ...evidenceForm, owner_id: event.target.value })} className="w-full input">
-                  <option value="">{editingEvidenceId ? 'Unassigned' : 'Me (default)'}</option>
-                  {users.map(person => <option key={person.id} value={person.id}>{person.full_name}</option>)}
-                </select>
-              </Field>
-              <Field label="Linked document" wide>
-                <select value={evidenceForm.document_id} onChange={event => setEvidenceForm({ ...evidenceForm, document_id: event.target.value })} className="w-full input">
-                  <option value="">No linked document</option>
-                  {documents.map(document => <option key={document.id} value={document.id}>{document.document_number} - {document.title}</option>)}
-                </select>
-              </Field>
-              <Field label="Collection date">
-                <input type="date" value={evidenceForm.collection_date} onChange={event => setEvidenceForm({ ...evidenceForm, collection_date: event.target.value })} className="w-full input" />
-              </Field>
-              <Field label="Valid until">
-                <input type="date" value={evidenceForm.valid_until} onChange={event => setEvidenceForm({ ...evidenceForm, valid_until: event.target.value })} className="w-full input" />
-              </Field>
-              <Field label="Next refresh">
-                <input type="date" value={evidenceForm.next_refresh_date} onChange={event => setEvidenceForm({ ...evidenceForm, next_refresh_date: event.target.value })} className="w-full input" />
-              </Field>
-              <Field label="Refresh frequency">
-                <select value={evidenceForm.refresh_frequency} onChange={event => setEvidenceForm({ ...evidenceForm, refresh_frequency: event.target.value })} className="w-full input">
-                  <option value="">Not set</option>
-                  {FREQUENCIES.map(frequency => <option key={frequency} value={frequency}>{label(frequency)}</option>)}
-                  {evidenceForm.refresh_frequency && !FREQUENCIES.includes(evidenceForm.refresh_frequency) && <option value={evidenceForm.refresh_frequency}>{evidenceForm.refresh_frequency}</option>}
-                </select>
-              </Field>
-              <Field label="External link" wide>
-                <input type="url" placeholder="https://..." value={evidenceForm.external_link} onChange={event => setEvidenceForm({ ...evidenceForm, external_link: event.target.value })} className="w-full input" />
-              </Field>
-              <Field label="Description" wide>
-                <textarea rows={3} value={evidenceForm.description} onChange={event => setEvidenceForm({ ...evidenceForm, description: event.target.value })} className="w-full input" />
-              </Field>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setIsEvidenceOpen(false)} className="ui-button ui-button-secondary">Cancel</button>
-              <button type="submit" disabled={saving} className="ui-button ui-button-primary">{saving ? 'Saving...' : editingEvidenceId ? 'Save Changes' : 'Save Evidence'}</button>
-            </div>
-          </form>
-        </Modal>
-        {deleteModal}
+      <div className="p-6 lg:p-8">
+        <EvidenceRegister evidence={evidence} metrics={evidenceMetrics} users={users} documents={documents} controls={controls}
+          canEdit={canEditEvidence} isAdmin={user?.role === 'admin'} onChanged={load} />
       </div>
     );
   }
@@ -482,7 +358,7 @@ export const ControlsPage: React.FC<ControlsPageProps> = ({ activeView }) => {
             <h4 className="font-semibold text-white">Evidence</h4>
             <div className="mt-2 space-y-1">
               {selected?.evidence?.length
-                ? selected.evidence.map((item: any) => <p key={item.id} className="text-grc-300">{item.name} <StatusBadge status={item.freshness} size="sm" /></p>)
+                ? selected.evidence.map((item: any) => <p key={item.id} className="text-grc-300">{item.name} <StatusBadge status={item.status} size="sm" /></p>)
                 : <p className="text-grc-400">No evidence linked.</p>}
             </div>
             <div className="flex gap-2 mt-2">

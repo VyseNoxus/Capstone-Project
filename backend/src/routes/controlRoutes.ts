@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ControlController } from '../controllers/controlController';
 import { authenticateJWT, requireRoles } from '../middleware/auth';
-import { memoryUpload, validateUploadedFile } from '../middleware/upload';
+import { memoryUpload, upload, validateUploadedFile } from '../middleware/upload';
 
 const router = Router();
 const editors = requireRoles(['admin', 'grc_user', 'bu_user']);
@@ -26,6 +26,13 @@ router.post('/controls/:id/tests', authenticateJWT, editors, ControlController.c
 
 router.get('/evidence', authenticateJWT, ControlController.listEvidence);
 router.post('/evidence', authenticateJWT, editors, ControlController.createEvidence);
+router.get('/evidence/:id', authenticateJWT, ControlController.getEvidence);
 router.put('/evidence/:id', authenticateJWT, editors, ControlController.updateEvidence);
+// Periods of a recurring evidence requirement
+router.post('/evidence/:id/periods', authenticateJWT, editors, ControlController.openEvidencePeriod);
+router.put('/evidence/:id/periods/:periodId', authenticateJWT, editors, ControlController.updateEvidencePeriod);
+router.post('/evidence/:id/periods/:periodId/submit', authenticateJWT, editors, upload.single('file'), validateUploadedFile, ControlController.submitEvidencePeriod);
+router.post('/evidence/:id/periods/:periodId/reopen', authenticateJWT, requireRoles(['admin']), ControlController.reopenEvidencePeriod);
+router.get('/evidence/:id/periods/:periodId/download', authenticateJWT, ControlController.downloadEvidencePeriod);
 
 export default router;
