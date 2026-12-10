@@ -9,6 +9,8 @@ import { CcopClassification, CcopOverride, findSequenceGaps, parseCcop } from '.
 
 const projectRoot = path.resolve(__dirname, '../../..');
 const manifestFile = path.join(projectRoot, 'database/frameworks/builtin-frameworks.json');
+/** Source PDFs of the built-in frameworks. */
+const standardsDir = path.join(projectRoot, 'docs/standards');
 const classificationDir = path.join(projectRoot, 'database/frameworks/classification');
 const ccopOverridesFile = path.join(classificationDir, 'ccop-assessability.json');
 const ccopReportFile = path.join(classificationDir, 'ccop-classification-report.md');
@@ -18,7 +20,7 @@ const ISO_AUTHORITY = 'International Organization for Standardization (ISO) and 
 type OverrideWithReview = CcopOverride & { needs_review?: boolean };
 
 const extractSource = async (fileName: string): Promise<PdfExtraction> => {
-  const sourcePath = path.join(projectRoot, fileName);
+  const sourcePath = path.join(standardsDir, fileName);
   if (!fs.existsSync(sourcePath)) throw new Error(`Source PDF not found: ${sourcePath}`);
   return extractPdf(fs.readFileSync(sourcePath));
 };
@@ -111,6 +113,9 @@ export const buildBuiltinFrameworkManifest = async (): Promise<void> => {
   writeCcopReport(ccop.classification, overrides);
 
   // ---- ISO ----------------------------------------------------------------------------------
+  // ISO/IEC 27002 is not a framework of its own here: its purpose, guidance and attributes are attached
+  // to the matching ISO/IEC 27001 Annex A controls, which together form the "ISO/IEC 27001/2" framework.
+  // It is still parsed and checked, because a broken 27002 extraction would mean missing guidance.
   const iso27002Requirements = iso27002ToRequirements(parseIso27002Controls(iso27002Pdf.items));
   const iso27001Requirements = parseIso27001(iso27001Pdf.items, iso27002Pdf.items);
   const iso42001Requirements = parseIso42001(iso42001Pdf.items);
@@ -133,23 +138,13 @@ export const buildBuiltinFrameworkManifest = async (): Promise<void> => {
       },
       {
         code: 'ISO-IEC-27001-2022',
-        name: 'ISO/IEC 27001:2022',
+        name: 'ISO/IEC 27001/2',
         version: '2022',
-        description: 'Information security, cybersecurity and privacy protection - Information security management systems - Requirements. Management-system clauses 4-10 and the Annex A control statements; ISO/IEC 27002:2022 supplies implementation guidance for each Annex A control.',
+        description: 'ISO/IEC 27001:2022 information security management system requirements (clauses 4-10) and Annex A controls, with the ISO/IEC 27002:2022 purpose, implementation guidance and attributes attached to each control.',
         category: 'Cybersecurity',
         authority_body: ISO_AUTHORITY,
         framework_type: 'standard',
         requirements: iso27001Requirements.map(toManifestRequirement)
-      },
-      {
-        code: 'ISO-IEC-27002-2022',
-        name: 'ISO/IEC 27002:2022',
-        version: '2022',
-        description: 'Information security, cybersecurity and privacy protection - Information security controls.',
-        category: 'Cybersecurity',
-        authority_body: ISO_AUTHORITY,
-        framework_type: 'control_framework',
-        requirements: iso27002Requirements.map(toManifestRequirement)
       },
       {
         code: 'ISO-IEC-42001-2023',

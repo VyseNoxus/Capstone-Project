@@ -1,10 +1,10 @@
 # Built-in framework datasets
 
-`builtin-frameworks.json` holds structured datasets for CCoP 2026, ISO/IEC 27001:2022 (management-system clauses 4-10 and Annex A), ISO/IEC 27002:2022, and ISO/IEC 42001:2023 (clauses 4-10, Annex A objectives and controls, Annex B guidance, Annex C/D reference material). It is generated from the source PDFs in the repository root:
+`builtin-frameworks.json` holds structured datasets for CCoP 2026 (chapters, sections and provisions), ISO/IEC 27001/2 (ISO/IEC 27001:2022 management-system clauses 4-10 and Annex A, with the ISO/IEC 27002:2022 purpose, guidance and attributes attached to each Annex A control; 27002 is parsed for that guidance but is not a separate framework), and ISO/IEC 42001:2023 (clauses 4-10, Annex A objectives and controls, Annex B guidance, Annex C/D reference material). It is generated from the source PDFs in the repository root:
 
 ```
 cd backend
-npm run frameworks:build-builtin   # PDFs -> builtin-frameworks.json (+ classification report)
+npm run frameworks:build-builtin   # docs/standards/*.pdf -> builtin-frameworks.json (+ classification report)
 npm run frameworks:seed-builtin    # JSON -> database
 ```
 

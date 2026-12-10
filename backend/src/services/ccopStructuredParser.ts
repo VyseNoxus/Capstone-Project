@@ -1,7 +1,7 @@
 /**
  * Structured parser for the Cybersecurity Code of Practice (CCoP).
  *
- * CCoP is organised as numbered level-2 headings ("8.1 Backup and Restoration Plan", often with a
+ * CCoP is organised as numbered chapters ("5 PROTECTION REQUIREMENTS"), numbered level-2 headings ("8.1 Backup and Restoration Plan", often with a
  * short preamble) and numbered level-3 provisions ("8.1.1 The CIIO shall ..."). The provisions have
  * no title of their own, so they take their heading as the title and keep their text as the
  * requirement statement; the two are never mixed.
@@ -44,6 +44,19 @@ const STRUCTURAL_SUBJECT = new RegExp(
   + ')\\b',
   'i'
 );
+
+/** Words kept upper case when a chapter title is converted from the PDF's all-caps form. */
+const CHAPTER_ACRONYMS = new Set(['CII', 'OT', 'IT', 'DNS', 'DNSSEC']);
+const SMALL_WORDS = new Set(['and', 'of', 'the', 'for', 'in', 'to', 'or']);
+
+/** "OPERATIONAL TECHNOLOGY (OT) SECURITY REQUIREMENTS" -> "Operational Technology (OT) Security Requirements" */
+export const chapterTitleCase = (text: string): string => text.trim().split(/\s+/).map((word, index) => word.split('-').map(part => {
+  const bare = part.replace(/[^A-Za-z]/g, '');
+  if (CHAPTER_ACRONYMS.has(bare)) return part;
+  const lower = part.toLowerCase();
+  if (index > 0 && SMALL_WORDS.has(lower)) return lower;
+  return lower.replace(/[a-z]/, letter => letter.toUpperCase());
+}).join('-')).join(' ');
 
 const clauseKey = (clause: string): number[] => clause.split('.').map(Number);
 const isAfter = (candidate: number[], previous: number[] | null): boolean => {
@@ -94,6 +107,19 @@ export const parseCcop = (
     headings.push({ index: start + offset, clause: match[1], rest: match[2].trim(), page: item.page, fontSize: item.fontSize });
   });
 
+  // Chapter titles ("5 PROTECTION REQUIREMENTS") are all-caps lines that come before the chapter's
+  // first numbered heading. The last such line before x.1 is the body heading, not a contents entry.
+  const chapterTitle = new Map<string, { title: string; page: number }>();
+  headings.filter(heading => heading.clause.split('.').length === 2 && heading.clause.endsWith('.1')).forEach(first => {
+    const chapter = first.clause.split('.')[0];
+    for (let index = first.index - 1; index >= 0; index--) {
+      const item = items[index];
+      if (item.kind !== 'line') continue;
+      const match = item.text.trim().match(/^(\d{1,2})\s+([A-Z][A-Z0-9 &(),'’-]{2,})$/);
+      if (match && match[1] === chapter) { chapterTitle.set(chapter, { title: chapterTitleCase(match[2]), page: item.page }); break; }
+    }
+  });
+
   const titleOfHeading = new Map<string, string>();
   headings.filter(heading => heading.clause.split('.').length === 2).forEach(heading => titleOfHeading.set(heading.clause, heading.rest));
 
@@ -108,6 +134,27 @@ export const parseCcop = (
     const depth = heading.clause.split('.').length;
     const section = heading.clause.split('.')[0];
     const parent = heading.clause.split('.').slice(0, -1).join('.');
+
+    if (depth === 2 && chapterTitle.has(section) && !requirements.some(r => r.clause_number === section)) {
+      const chapter = chapterTitle.get(section)!;
+      requirements.push({
+        clause_number: section,
+        title: chapter.title,
+        requirement_statement: null,
+        description: chapter.title,
+        category: 'CCoP Controls',
+        subcategory: `Section ${section}`,
+        section_reference: section,
+        section_title: chapter.title,
+        requirement_level: 1,
+        requirement_type: 'heading',
+        is_assessable: false,
+        parent_clause: null,
+        source_page: chapter.page,
+        guidance: []
+      });
+      classification.push({ clause_number: section, title: chapter.title, requirement_type: 'heading', is_assessable: false, basis: 'structure', reason: 'Chapter heading; its sections are assessed individually.' });
+    }
 
     if (depth === 2) {
       const preamble = body.length ? assembleParagraphs(body) : '';
@@ -124,7 +171,7 @@ export const parseCcop = (
         requirement_level: 2,
         requirement_type: 'heading',
         is_assessable: false,
-        parent_clause: null,
+        parent_clause: chapterTitle.has(section) ? section : null,
         source_page: heading.page,
         guidance: []
       });

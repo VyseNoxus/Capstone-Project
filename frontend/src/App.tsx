@@ -63,7 +63,7 @@ const MainApp: React.FC = () => {
     },
     compliance: {
       title: 'Regulatory & Framework Compliance',
-      subtitle: 'Singapore CCoP 2.0, ISO/IEC 27001:2022, clause assessments, evidence vault, and gap remediations'
+      subtitle: 'Singapore CCoP 2.0, ISO/IEC 27001/2, clause assessments, evidence vault, and gap remediations'
     },
     documents: {
       title: 'Document Lifecycle & Tracking',

@@ -25,6 +25,7 @@ import { Modal } from '../components/common/Modal';
 import { FrameworkExtractionModal } from '../components/ai/FrameworkExtractionModal';
 import { FrameworkImportModal } from '../components/compliance/FrameworkImportModal';
 import { ClauseContent } from '../components/compliance/ClauseContent';
+import { ClauseRegister } from '../components/compliance/ClauseRegister';
 import { GuidanceSections } from '../components/compliance/GuidanceSections';
 import { NON_ASSESSABLE_EXPLANATION, requirementTypeLabel } from '../components/compliance/clauseDisplay';
 import { api } from '../services/api';
@@ -439,60 +440,6 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
   const isAssessable = selectedRequirement?.is_assessable !== false;
   const hasGuidance = (selectedRequirement?.guidance?.length || 0) > 0;
 
-  const clauseColumns: Column<FrameworkRequirement>[] = [
-    { header: 'Clause #', accessor: (r) => <span className="font-mono font-bold text-brand-400">{r.clause_number}</span>, sortable: true },
-    { header: 'Requirement Title', accessor: 'title', sortable: true },
-    {
-      header: 'Type',
-      accessor: (r) => (
-        <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
-          r.is_assessable === false ? 'bg-grc-800 border-grc-700 text-grc-400' : 'bg-brand-600/10 border-brand-500/30 text-brand-300'
-        }`}>
-          {requirementTypeLabel(r.requirement_type)}
-        </span>
-      ),
-      sortable: true
-    },
-    { header: 'Domain / Category', accessor: (r) => <span className="text-xs text-grc-300">{r.category || 'General'}</span>, sortable: true },
-    {
-      header: 'Compliance Status',
-      accessor: (r) => r.is_assessable === false
-        ? <span className="text-xs text-grc-500" title="Not assessed on its own">Not assessed</span>
-        : <StatusBadge status={r.assessment?.compliance_status || 'not_assessed'} size="sm" />,
-      sortable: true
-    },
-    {
-      header: 'Artifacts',
-      accessor: (r) => r.is_assessable === false ? <span className="text-xs text-grc-600">-</span> : (
-        <div className="flex items-center gap-3 text-xs text-grc-400 font-mono">
-          <span title="Linked Documents" className="flex items-center gap-1 text-purple-300">
-            <FileText className="w-3.5 h-3.5" /> {r.linked_docs_count || 0}
-          </span>
-          <span title="Attached Evidence" className="flex items-center gap-1 text-emerald-300">
-            <Paperclip className="w-3.5 h-3.5" /> {r.evidence_count || 0}
-          </span>
-          <span title="Open Gaps" className="flex items-center gap-1 text-rose-300">
-            <AlertCircle className="w-3.5 h-3.5" /> {r.gaps_count || 0}
-          </span>
-        </div>
-      )
-    },
-    {
-      header: 'Actions',
-      accessor: (r) => (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleOpenRequirement(r);
-          }}
-          className="px-2.5 py-1 rounded-lg bg-grc-800 hover:bg-brand-600/30 text-brand-300 text-xs font-semibold flex items-center gap-1 border border-grc-700 hover:border-brand-500/50 transition-colors"
-        >
-          {r.is_assessable === false ? 'View detail' : 'Assess & Evidence'} <ChevronRight className="w-3 h-3" />
-        </button>
-      )
-    }
-  ];
-
   return (
     <div className="p-8 space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-200">
       {/* Page actions */}
@@ -667,10 +614,22 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                 </div>
 
                 <div className="flex items-center gap-4 bg-grc-950 p-4 rounded-xl border border-grc-800 shrink-0">
-                  <div className="text-center">
-                    <span className="text-[10px] uppercase font-bold text-grc-400 block">Clauses</span>
-                    <span className="text-lg font-bold text-white font-mono">{selectedFramework.requirements?.length || 0}</span>
-                  </div>
+                  {(() => {
+                    // Only assessable clauses count; chapter/section headings, objectives,
+                    // informational and reference records are structure, not clauses.
+                    const records = selectedFramework.requirements || [];
+                    const clauses = records.filter(r => r.is_assessable !== false).length;
+                    const other = records.length - clauses;
+                    return (
+                      <div
+                        className="text-center"
+                        title={other > 0 ? `Assessable clauses. ${other} headings and other non-assessable records (objectives, informational, reference) are not counted.` : 'Assessable clauses'}
+                      >
+                        <span className="text-[10px] uppercase font-bold text-grc-400 block">Clauses</span>
+                        <span className="text-lg font-bold text-white font-mono">{clauses}</span>
+                      </div>
+                    );
+                  })()}
                   <div className="h-8 w-px bg-grc-800" />
                   <div className="text-center">
                     <span className="text-[10px] uppercase font-bold text-emerald-400 block">Compliance</span>
@@ -681,13 +640,12 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                 </div>
               </div>
 
-              {/* Clauses Table */}
-              <DataTable
-                columns={clauseColumns}
-                data={selectedFramework.requirements || []}
-                searchPlaceholder="Search clauses by number, title, description, category..."
-                searchKeys={['clause_number', 'title', 'description', 'category']}
-                onRowClick={handleOpenRequirement}
+              {/* Clause register grouped by section */}
+              <ClauseRegister
+                key={selectedFramework.id}
+                frameworkId={selectedFramework.id}
+                requirements={selectedFramework.requirements || []}
+                onOpen={handleOpenRequirement}
               />
             </div>
           )}

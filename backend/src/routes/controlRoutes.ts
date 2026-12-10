@@ -1,10 +1,17 @@
 import { Router } from 'express';
 import { ControlController } from '../controllers/controlController';
 import { authenticateJWT, requireRoles } from '../middleware/auth';
+import { memoryUpload, validateUploadedFile } from '../middleware/upload';
 
 const router = Router();
 const editors = requireRoles(['admin', 'grc_user', 'bu_user']);
 const managers = requireRoles(['admin', 'grc_user']);
+
+// Excel import / export of the "Existing Controls" sheet (before /controls/:id)
+router.get('/controls/excel/export', authenticateJWT, ControlController.exportExcel);
+router.get('/controls/excel/template', authenticateJWT, ControlController.downloadExcelTemplate);
+router.post('/controls/excel/import/stage', authenticateJWT, managers, memoryUpload.single('file'), validateUploadedFile, ControlController.stageExcelImport);
+router.post('/controls/excel/import/confirm', authenticateJWT, managers, ControlController.confirmExcelImport);
 
 router.get('/controls', authenticateJWT, ControlController.listControls);
 router.post('/controls', authenticateJWT, managers, ControlController.createControl);

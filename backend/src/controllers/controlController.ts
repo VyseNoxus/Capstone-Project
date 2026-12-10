@@ -1,7 +1,32 @@
 import { NextFunction, Request, Response } from 'express';
 import { ControlService } from '../services/controlService';
+import { ControlExcelService } from '../services/controlExcelService';
+
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export class ControlController {
+  static async exportExcel(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.attachment('control-library.xlsx').type(XLSX_TYPE).send(await ControlExcelService.exportWorkbook()); } catch (error) { next(error); }
+  }
+
+  static async downloadExcelTemplate(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try { res.attachment('control-library-template.xlsx').type(XLSX_TYPE).send(await ControlExcelService.templateWorkbook()); } catch (error) { next(error); }
+  }
+
+  static async stageExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.file) { res.status(400).json({ error: 'Validation Error', message: 'Choose an Excel workbook (.xlsx) to import.' }); return; }
+      res.json(await ControlExcelService.stageWorkbook(req.file.buffer));
+    } catch (error) { next(error); }
+  }
+
+  static async confirmExcelImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.body?.token) { res.status(400).json({ error: 'Validation Error', message: 'token is required' }); return; }
+      res.json(await ControlExcelService.confirmImport(req.body.token, req.user));
+    } catch (error) { next(error); }
+  }
+
   static async listControls(req: Request, res: Response, next: NextFunction): Promise<void> {
     try { res.json(await ControlService.listControls(req.query)); } catch (error) { next(error); }
   }

@@ -119,7 +119,13 @@ Capstone-Project/
 +-- docker-compose.yml          # Single-command container orchestration
 +-- .env.example                # Template for environment variables
 +-- README.md                   # Project summary
-+-- GUIDE.md                    # You are here
++-- SECURITY.md                 # Security controls and known limitations
++-- docs/
+|   +-- GUIDE.md                # You are here
+|   +-- WEB_APP_TEST_CHECKLIST.md
+|   +-- standards/              # Source framework PDFs for the built-in datasets
+|   +-- templates/              # Risk and audit Excel workbooks
+|   +-- notes/                  # Working notes
 |
 +-- frontend/
 |   +-- Dockerfile              # Multi-stage: Vite build -> Nginx

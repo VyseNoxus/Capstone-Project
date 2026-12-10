@@ -93,6 +93,34 @@ export interface AuditExcelImportResult {
   groups: Array<{ key: string; auditCode: string; auditName: string; auditCreated: boolean; created: string[]; updated: string[]; skipped: number }>;
 }
 
+export interface ControlExcelImportRow {
+  rowNumber: number;
+  /** The template's "No" column. */
+  no: string | null;
+  code: string | null;
+  title: string;
+  /** duplicate: the same measure as an earlier row, which is imported once. */
+  action: 'create' | 'update' | 'duplicate' | 'error';
+  duplicateOf?: number;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface ControlExcelImportStage {
+  token: string;
+  sheetName: string;
+  unknownHeaders: string[];
+  rows: ControlExcelImportRow[];
+}
+
+export interface ControlExcelImportResult {
+  created: string[];
+  updated: string[];
+  mappingsAdded: number;
+  skipped: number;
+  duplicates: number;
+}
+
 export type RiskExcelSheetKey = 'assessments' | 'register' | 'items' | 'exceptions';
 
 export interface RiskExcelImportRow {
@@ -413,6 +441,15 @@ export const api = {
   // Common controls, reusable evidence, and work management
   getControls: (params?: any) => request<any>(`/controls${buildQueryString(params)}`),
   getControl: (id: string) => request<any>(`/controls/${id}`),
+  stageControlExcelImport: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<ControlExcelImportStage>('/controls/excel/import/stage', { method: 'POST', body: formData });
+  },
+  confirmControlExcelImport: (token: string) =>
+    request<ControlExcelImportResult>('/controls/excel/import/confirm', { method: 'POST', body: JSON.stringify({ token }) }),
+  getControlExcelExportUrl: () => `${API_BASE}/controls/excel/export`,
+  getControlExcelTemplateUrl: () => `${API_BASE}/controls/excel/template`,
   createControl: (data: any) => request<any>('/controls', { method: 'POST', body: JSON.stringify(data) }),
   updateControl: (id: string, data: any) => request<any>(`/controls/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   addControlRequirement: (id: string, data: any) => request<any>(`/controls/${id}/requirements`, { method: 'POST', body: JSON.stringify(data) }),

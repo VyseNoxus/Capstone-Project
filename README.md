@@ -106,7 +106,7 @@ Roles are enforced on the backend API routes, not only by hiding UI controls. Th
 
 ### Compliance
 - **Dashboard** — framework-level posture metrics.
-- **Framework Library** — built-in frameworks (CCoP 2026, ISO/IEC 27001:2022 Annex A, ISO/IEC 27002:2022, ISO/IEC 42001:2023 Annex A) plus custom framework import from PDF/DOCX with clause extraction and human review.
+- **Framework Library** — built-in frameworks (CCoP 2026, ISO/IEC 27001/2 — ISO/IEC 27001:2022 with ISO/IEC 27002:2022 guidance on each Annex A control — and ISO/IEC 42001:2023 Annex A) plus custom framework import from PDF/DOCX with clause extraction and human review.
 - **Control Library** — reusable controls mapped to framework requirements and risks, with implementation status and control testing.
 - **Evidence Register** — reusable evidence with refresh dates and current / expiring / expired tracking.
 - Assessments, gaps and remediation, and assessment history.
@@ -145,11 +145,15 @@ Policy drafting and framework clause extraction can call OpenAI when `OPENAI_API
 │   ├── migrations/           # Ordered SQL migrations (001 … 019)
 │   ├── seeds/                # Demo seed and clean scripts
 │   └── frameworks/           # Built-in framework dataset (builtin-frameworks.json)
-├── *.pdf                     # Source framework documents for built-in datasets
+├── docs/
+│   ├── standards/            # Source framework PDFs for the built-in datasets
+│   ├── templates/            # Organisation's risk and audit Excel workbooks
+│   ├── notes/                # Working notes
+│   ├── GUIDE.md              # In-depth guide (API reference, schema, architecture)
+│   └── WEB_APP_TEST_CHECKLIST.md
 ├── docker-compose.yml
 ├── .env.example              # Configuration template (no demo data)
 ├── .env.dev                  # Development/demo configuration
-├── GUIDE.md                  # In-depth guide (API reference, schema, architecture)
 └── SECURITY.md               # Implemented controls and known limitations
 ```
 
@@ -198,7 +202,7 @@ Database commands (run from `backend/`, with DB variables pointing at your datab
 npm run db:migrate                # apply pending migrations
 npm run db:seed                   # load demo records
 npm run db:clean                  # remove demo/application records
-npm run frameworks:build-builtin  # regenerate builtin-frameworks.json from the source PDFs
+npm run frameworks:build-builtin  # regenerate builtin-frameworks.json from the PDFs in docs/standards
 npm run frameworks:seed-builtin   # upsert built-in frameworks into the database
 ```
 
@@ -242,7 +246,7 @@ cd backend && npm test        # Jest unit tests: risk scoring, compliance maths,
 cd frontend && npm run build  # type-check + production build
 ```
 
-Manual end-to-end checks are listed in [WEB_APP_TEST_CHECKLIST.md](WEB_APP_TEST_CHECKLIST.md).
+Manual end-to-end checks are listed in [docs/WEB_APP_TEST_CHECKLIST.md](docs/WEB_APP_TEST_CHECKLIST.md).
 
 ---
 
@@ -281,7 +285,7 @@ Rebuild the frontend image: `docker compose up -d --build frontend`.
 
 ## Further Documentation
 
-- [GUIDE.md](GUIDE.md) — detailed architecture, API reference, schema and module walkthrough
+- [docs/GUIDE.md](docs/GUIDE.md) — detailed architecture, API reference, schema and module walkthrough
 - [SECURITY.md](SECURITY.md) — implemented security controls, known limitations, production checklist
-- [WEB_APP_TEST_CHECKLIST.md](WEB_APP_TEST_CHECKLIST.md) — manual test checklist
+- [docs/WEB_APP_TEST_CHECKLIST.md](docs/WEB_APP_TEST_CHECKLIST.md) — manual test checklist
 - [database/frameworks/README.md](database/frameworks/README.md) — built-in framework datasets

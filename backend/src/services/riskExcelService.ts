@@ -8,6 +8,7 @@ import { scoreFactors, ScoringDefinitions } from '../utils/riskMatrixEngine';
 import { RiskProgrammeService } from './riskProgrammeService';
 import { RiskScoringService } from './riskScoringService';
 import { RiskService } from './riskService';
+import { ControlExcelService } from './controlExcelService';
 
 /**
  * Import and export of the organisation's risk workbook (docs/templates/Risk Template.xlsx):
@@ -662,7 +663,7 @@ export class RiskExcelService {
   // ---------------------------------------------------------------------------
   // Export
   // ---------------------------------------------------------------------------
-  /** The four sheets in the template's layout, plus a Scoring Matrix reference sheet. */
+  /** The four sheets in the template's layout, a Scoring Matrix reference sheet and the Existing Controls sheet. */
   static async exportWorkbook(options: { empty?: boolean } = {}): Promise<Buffer> {
     const definitions = await RiskScoringService.loadDefinitions();
     const matrix = definitions.matrix;
@@ -825,6 +826,8 @@ export class RiskExcelService {
     }
 
     this.addScoringMatrixSheet(workbook, definitions);
+    // The template keeps the control library on its own sheet; it is imported from the Control Library page.
+    await ControlExcelService.addControlsSheet(workbook, options);
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 

@@ -82,8 +82,8 @@ export const seedBuiltinFrameworks = async (): Promise<void> => {
           jurisdiction = EXCLUDED.jurisdiction, framework_type = EXCLUDED.framework_type,
           source_url = COALESCE(EXCLUDED.source_url, frameworks.source_url),
           source_type = 'builtin', is_verified = TRUE,
-          lifecycle_status = CASE WHEN frameworks.code = 'ISO-IEC-27002-2022' THEN 'archived' ELSE 'active' END,
-          applicability_status = CASE WHEN frameworks.code = 'ISO-IEC-27002-2022' THEN 'reference_only' ELSE 'applicable' END,
+          lifecycle_status = 'active',
+          applicability_status = 'applicable',
           updated_at = CURRENT_TIMESTAMP
         RETURNING id
       `, [framework.code, framework.name, framework.version, framework.description || null, framework.category || null,

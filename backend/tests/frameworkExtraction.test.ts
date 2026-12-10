@@ -1,6 +1,6 @@
 /**
- * Acceptance tests for the six framework-extraction defects, run against the real source PDFs in the
- * repository root. They are slower than the unit tests (each PDF is parsed once, in beforeAll).
+ * Acceptance tests for the six framework-extraction defects, run against the real source PDFs in
+ * docs/standards. They are slower than the unit tests (each PDF is parsed once, in beforeAll).
  */
 import fs from 'fs';
 import path from 'path';
@@ -12,7 +12,8 @@ import {
 import { findSequenceGaps, parseCcop } from '../src/services/ccopStructuredParser';
 
 const root = path.resolve(__dirname, '../..');
-const load = (file: string) => extractPdf(fs.readFileSync(path.join(root, file)));
+const standards = path.join(root, 'docs/standards');
+const load = (file: string) => extractPdf(fs.readFileSync(path.join(standards, file)));
 const find = (list: StructuredRequirement[], clause: string): StructuredRequirement => {
   const match = list.find(item => item.clause_number === clause);
   if (!match) throw new Error(`clause ${clause} not found`);
@@ -146,6 +147,18 @@ describe('Defect 5 - informational and structural CCoP records are not assessabl
     for (const clause of ['1.4.3', '1.6', '12.1', '12.2', '12.5', '12.6', '3.2.1']) expect(ids).toContain(clause);
     expect(findSequenceGaps(ids)).toEqual([]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('CCoP chapters 1-12 are level-1 headings that their sections point to', () => {
+    const chapters = ccop.requirements.filter(r => r.requirement_level === 1);
+    expect(chapters.map(r => r.clause_number)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
+    expect(chapters.every(r => r.requirement_type === 'heading' && !r.is_assessable)).toBe(true);
+    expect(find(ccop.requirements, '5').title).toBe('Protection Requirements');
+    expect(find(ccop.requirements, '10').title).toBe('Operational Technology (OT) Security Requirements');
+    expect(find(ccop.requirements, '12').title).toBe('Securing CII Interconnected Systems');
+    expect(find(ccop.requirements, '5.1').parent_clause).toBe('5');
+    const ids = ccop.requirements.map(r => r.clause_number);
+    expect(ids.indexOf('5')).toBe(ids.indexOf('5.1') - 1);
   });
 
   test('CCoP provisions take their section heading as title and keep their text as the statement', () => {
