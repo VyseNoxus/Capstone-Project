@@ -102,12 +102,14 @@ export class ExecutiveService {
 
     // Ratings the Risk headline tracks: the configured lowest rating and everything above it.
     const minRating = await SettingsService.get('executive_risk_min_rating');
+    const headlineLabel = await SettingsService.get('executive_risk_headline_label');
     const trackedRatings = RISK_RATINGS.slice(RISK_RATINGS.indexOf(minRating)).reverse() as RiskRating[]; // RISK_RATINGS runs low -> critical
 
     return {
       open_total: rows.length,
       tracking: {
         min_rating: minRating,
+        label: headlineLabel,
         ratings: trackedRatings,
         open: trackedRatings.reduce((sum, rating) => sum + byRating[rating], 0),
       },

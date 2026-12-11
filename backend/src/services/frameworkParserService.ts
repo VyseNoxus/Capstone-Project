@@ -73,7 +73,7 @@ abstract class StructuredFrameworkParser implements FrameworkParser {
       .replace(/[\u2010-\u2015]/g, '-')
       .replace(/#/g, ' ')
       .replace(/\r/g, '');
-    const sourceLines = normalized.split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const sourceLines = normalized.split('\n').map(line => stripBullet(line.replace(/\s+/g, ' ').trim())).filter(Boolean);
     const frequencies = new Map<string, number>();
     sourceLines.forEach(line => frequencies.set(line.toLowerCase(), (frequencies.get(line.toLowerCase()) || 0) + 1));
 
@@ -128,6 +128,12 @@ export class GenericFrameworkParser extends StructuredFrameworkParser {
 }
 
 /**
+ * Removes a list bullet in front of a clause ID ("o GV.OC-01: ...", "• 5.1 ..."), so bulleted
+ * outlines are read like numbered ones. A lone "o" only counts when a capital or digit follows.
+ */
+export const stripBullet = (line: string) => line.replace(/^(?:[•●▪◦■□‣∙*]\s*|o\s+(?=[A-Z0-9]))/, '');
+
+/**
  * Numbering styles for frameworks without a dedicated profile. Each style is a line pattern:
  * group 1 = clause ID, group 2 = the heading text that follows it on the same line.
  */
@@ -135,6 +141,7 @@ export const NUMBERING_STYLES = {
   dotted: { label: 'Dotted numbers (1.2, 5.1.3)', example: '5.1.3', pattern: /^(?:clause\s+|section\s+|article\s+)?(\d{1,2}(?:\.\d{1,3}){1,3})\.?(?:\s*[:\-–]\s*|\s+)(.+)$/i },
   annex: { label: 'Letter prefix (A.5.15, B.2)', example: 'A.5.15', pattern: /^(?:annex\s+|control\s+)?([A-Z]\.\d{1,2}(?:\.\d{1,3}){0,2})\.?(?:\s*[:\-–]\s*|\s+)(.+)$/ },
   nist_csf: { label: 'NIST CSF IDs (GV.OC-01)', example: 'GV.OC-01', pattern: /^([A-Z]{2}\.[A-Z]{2,3}-\d{2})(?:\s*[:\-–]\s*|\s+)(.+)$/ },
+  nist_ai_rmf: { label: 'NIST AI RMF IDs (GOVERN 1.1)', example: 'GOVERN 1.1', pattern: /^((?:GOVERN|MAP|MEASURE|MANAGE)\s\d{1,2}(?:\.\d{1,2})?):\s*(.+)$/ },
   nist_80053: { label: 'NIST 800-53 IDs (AC-2, AC-2(1))', example: 'AC-2(1)', pattern: /^([A-Z]{2}-\d{1,2}(?:\s?\(\d{1,2}\))?)(?:\s*[:\-–]\s*|\s+)(.+)$/ },
 } as const;
 export type NumberingStyle = keyof typeof NUMBERING_STYLES;
@@ -167,7 +174,7 @@ export function patternFromExample(example: string): RegExp {
 
 /** Lines of the text that look like a clause heading in the given style. */
 const countMatches = (rawText: string, pattern: RegExp) =>
-  rawText.split('\n').reduce((n, line) => n + (pattern.test(line.replace(/\s+/g, ' ').trim()) ? 1 : 0), 0);
+  rawText.split('\n').reduce((n, line) => n + (pattern.test(stripBullet(line.replace(/\s+/g, ' ').trim())) ? 1 : 0), 0);
 
 /** Picks the numbering style with the most heading-like lines, for "Auto detect". */
 export function detectNumberingStyle(rawText: string): NumberingStyle {
@@ -188,7 +195,8 @@ export function selectFrameworkParser(choice: string | undefined, rawText: strin
   const lower = rawText.toLowerCase();
   let selected = choice;
   if (!choice || choice === 'auto') {
-    if (lower.includes('ccop') || lower.includes('code of practice')) selected = 'ccop';
+    // "Code of practice" alone is not enough: ISO/IEC 27002 calls itself a code of practice too.
+    if (lower.includes('ccop') || lower.includes('cybersecurity code of practice')) selected = 'ccop';
     else if (lower.includes('iso/iec') || lower.includes('iso 27001')) selected = 'iso';
     else {
       const style = detectNumberingStyle(rawText);

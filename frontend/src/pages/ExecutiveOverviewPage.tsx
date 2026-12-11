@@ -17,7 +17,7 @@ interface Overview {
   generated_at: string;
   risk: {
     open_total: number;
-    tracking: { min_rating: Rating; ratings: Rating[]; open: number };
+    tracking: { min_rating: Rating; label?: string; ratings: Rating[]; open: number };
     items: { total: number; open: number; in_progress: number; closed: number; overdue: number };
     by_rating: Record<Rating, number>;
     unrated: number;
@@ -263,9 +263,7 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
   const scoreTicks = Array.from({ length: Math.floor(maxScore / tickStep) + 1 }, (_, index) => index * tickStep);
   const ratingLabel = (rating: Rating) => risk.rating_labels[rating] || RATING_DEFAULT_LABEL[rating];
   const tracked = risk.tracking.ratings; // highest first
-  const trackedLabel = tracked.length === 1 ? ratingLabel(tracked[0])
-    : tracked.length === 2 ? `${ratingLabel(tracked[0])} / ${ratingLabel(tracked[1])}`
-    : `${ratingLabel(tracked[tracked.length - 1])} to ${ratingLabel(tracked[0])}`;
+  const trackedLabel = autoTrackedLabel(tracked, ratingLabel);
   const items = risk.items;
   const ratingMax = Math.max(1, ...RATING_ORDER.map(rating => risk.by_rating[rating]));
   const ageingMax = Math.max(1, ...governance.ageing.map(bucket => bucket.total));
@@ -303,7 +301,7 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
           <KpiTile
             module="Risk"
             value={String(risk.tracking.open)}
-            caption={`${trackedLabel} risk items open`}
+            caption={risk.tracking.label || `${trackedLabel} risk items open`}
             detail={`${tracked.map(rating => `${risk.by_rating[rating]} ${ratingLabel(rating)}`).join(', ')} of ${plural(risk.open_total, 'open risk item')}${risk.exceptions.active ? ` · ${plural(risk.exceptions.active, 'active exception')}` : ''}`}
             tone={riskTone}
             onOpen={() => onNavigate('risk')}
@@ -354,7 +352,7 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
               <div><p className="ex-muted">Open</p><p className="ex-strong text-lg font-bold">{items.open}</p>{items.in_progress > 0 && <p className="ex-muted">{items.in_progress} in progress</p>}</div>
               <div><p className="ex-muted">Closed</p><p className="ex-strong text-lg font-bold">{items.closed}</p></div>
             </div>
-            <RiskTrackingEditor value={risk.tracking.min_rating} ratingLabel={ratingLabel} canEdit={canEditTarget} onSaved={load} />
+            <RiskTrackingEditor value={risk.tracking.min_rating} label={risk.tracking.label || ''} ratingLabel={ratingLabel} canEdit={canEditTarget} onSaved={load} />
             <div className="space-y-2.5">
               {RATING_ORDER.map(rating => (
                 <BarRow
@@ -590,19 +588,34 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
   );
 };
 
-/** Inline editor for the lowest risk rating the Risk headline tracks (setting executive_risk_min_rating). */
-const RiskTrackingEditor: React.FC<{ value: Rating; ratingLabel: (rating: Rating) => string; canEdit: boolean; onSaved: () => void }> = ({ value, ratingLabel, canEdit, onSaved }) => {
+/** The Risk headline's automatic wording, built from the tracked ratings' labels ("Critical / High"). */
+const autoTrackedLabel = (tracked: Rating[], ratingLabel: (rating: Rating) => string) => (
+  tracked.length === 1 ? ratingLabel(tracked[0])
+    : tracked.length === 2 ? `${ratingLabel(tracked[0])} / ${ratingLabel(tracked[1])}`
+    : `${ratingLabel(tracked[tracked.length - 1])} to ${ratingLabel(tracked[0])}`
+);
+/** Ratings tracked from a given lowest rating, highest first. */
+const trackedFrom = (min: Rating) => RATING_ORDER.slice(0, RATING_ORDER.indexOf(min) + 1);
+
+/**
+ * Inline editor for the Risk headline: the lowest rating it tracks (setting executive_risk_min_rating)
+ * and, optionally, the organisation's own wording for it (setting executive_risk_headline_label).
+ */
+const RiskTrackingEditor: React.FC<{ value: Rating; label: string; ratingLabel: (rating: Rating) => string; canEdit: boolean; onSaved: () => void }> = ({ value, label, ratingLabel, canEdit, onSaved }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Rating>(value);
+  const [draftLabel, setDraftLabel] = useState(label);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const describe = (rating: Rating) => (rating === 'critical' ? `${ratingLabel(rating)} only` : `${ratingLabel(rating)} and above`);
+  const automatic = `${autoTrackedLabel(trackedFrom(draft), ratingLabel)} risk items open`;
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      await api.updateSetting('executive_risk_min_rating', draft);
+      if (draft !== value) await api.updateSetting('executive_risk_min_rating', draft);
+      if (draftLabel.trim() !== label) await api.updateSetting('executive_risk_headline_label', draftLabel.trim());
       setEditing(false);
       onSaved();
     } catch (err) {
@@ -614,9 +627,12 @@ const RiskTrackingEditor: React.FC<{ value: Rating; ratingLabel: (rating: Rating
   if (!editing) {
     return (
       <div className="-mt-1 mb-4 flex items-center justify-between gap-2 text-xs">
-        <p className="ex-muted">Risk headline tracks <strong className="ex-strong">{describe(value)}</strong></p>
+        <p className="ex-muted">
+          Risk headline tracks <strong className="ex-strong">{describe(value)}</strong>
+          {label && <> · shown as <strong className="ex-strong">“{label}”</strong></>}
+        </p>
         {canEdit && (
-          <button type="button" onClick={() => { setDraft(value); setEditing(true); }} className="ex-link print:hidden" title="Choose which risk ratings the Risk headline counts">
+          <button type="button" onClick={() => { setDraft(value); setDraftLabel(label); setEditing(true); }} className="ex-link print:hidden" title="Choose which risk ratings the Risk headline counts and how it is worded">
             <Pencil className="w-3.5 h-3.5" aria-hidden /> Change
           </button>
         )}
@@ -624,12 +640,27 @@ const RiskTrackingEditor: React.FC<{ value: Rating; ratingLabel: (rating: Rating
     );
   }
   return (
-    <form onSubmit={save} className="-mt-1 mb-4 space-y-1 print:hidden">
+    <form onSubmit={save} className="-mt-1 mb-4 space-y-2 print:hidden">
       <div className="flex flex-wrap items-center gap-1.5">
-        <label className="ex-muted text-xs" htmlFor="ex-track-select">Risk headline tracks</label>
+        <label className="ex-muted text-xs w-28" htmlFor="ex-track-select">Tracks</label>
         <select id="ex-track-select" value={draft} onChange={event => setDraft(event.target.value as Rating)} className="input !py-1 text-xs" autoFocus>
           {RATING_ORDER.map(rating => <option key={rating} value={rating}>{describe(rating)}</option>)}
         </select>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label className="ex-muted text-xs w-28" htmlFor="ex-track-label">Headline wording</label>
+        <input
+          id="ex-track-label"
+          type="text"
+          value={draftLabel}
+          onChange={event => setDraftLabel(event.target.value)}
+          maxLength={60}
+          placeholder={automatic}
+          className="input !py-1 text-xs min-w-0 flex-1"
+        />
+      </div>
+      <p className="ex-muted text-xs">Leave the wording empty to use “{automatic}”, which follows the rating labels in the Scoring Matrix.</p>
+      <div className="flex items-center gap-1.5">
         <button type="submit" disabled={saving} className="ui-button ui-button-primary !py-1 !px-2 text-xs">{saving ? 'Saving...' : 'Save'}</button>
         <button type="button" onClick={() => { setEditing(false); setError(null); }} className="ui-button ui-button-secondary !py-1 !px-2 text-xs">Cancel</button>
       </div>

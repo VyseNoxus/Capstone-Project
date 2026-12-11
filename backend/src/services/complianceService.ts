@@ -18,34 +18,8 @@ import { EvidenceService, normaliseFrequency, removeStoredFile } from './evidenc
 import { selectFrameworkParser } from './frameworkParserService';
 import { ImportTable, MappingSuggestion, applyMapping, readImportTables, suggestMapping } from './frameworkImportService';
 import { PdfItem, extractPdf, itemsToPlainText } from './pdfExtractionService';
-import { CcopOverride, parseCcop } from './ccopStructuredParser';
-import { StructuredRequirement } from './isoStructuredParsers';
-
-/** The reviewed assessability decisions used for the built-in CCoP, applied to imported copies too. */
-const readCcopOverrides = (): Record<string, CcopOverride> => {
-  const candidates = [
-    path.resolve(__dirname, '../../../database/frameworks/classification/ccop-assessability.json'),
-    path.resolve(__dirname, '../../database/frameworks/classification/ccop-assessability.json'),
-    path.resolve(process.cwd(), 'database/frameworks/classification/ccop-assessability.json')
-  ];
-  const file = candidates.find(candidate => fs.existsSync(candidate));
-  if (!file) return {};
-  try {
-    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { overrides?: Record<string, CcopOverride> }).overrides || {};
-  } catch {
-    return {};
-  }
-};
-
-/** Structured CCoP extraction, or null when the document does not follow the CCoP layout. */
-const parseStructuredCcop = (items: PdfItem[]): StructuredRequirement[] | null => {
-  try {
-    const { requirements } = parseCcop(items, readCcopOverrides());
-    return requirements.length > 0 ? requirements : null;
-  } catch {
-    return null;
-  }
-};
+import { GuidanceSection } from './isoStructuredParsers';
+import { detectStructuredFramework } from './structuredFrameworkDetection';
 
 export class ComplianceService {
   private static readonly lifecycleStatuses: FrameworkLifecycleStatus[] = ['draft', 'active', 'superseded', 'archived'];
@@ -451,7 +425,7 @@ export class ComplianceService {
       if (Array.isArray(clauses) && clauses.length > 0) {
         let sortOrder = 1;
         const idByClause = new Map<string, string>();
-        for (const clause of clauses as Array<Partial<FrameworkRequirement> & { purpose?: string | null; is_assessable?: boolean; parent_clause?: string | null }>) {
+        for (const clause of clauses as Array<Partial<FrameworkRequirement> & { purpose?: string | null; objective?: string | null; attributes?: Record<string, string[]>; guidance?: GuidanceSection[]; is_assessable?: boolean; parent_clause?: string | null }>) {
           if (!clause.clause_number?.trim() || !clause.title?.trim() || !clause.description?.trim()) {
             const err: any = new Error('Each framework requirement must include clause_number, title, and description');
             err.statusCode = 422;
@@ -462,8 +436,8 @@ export class ComplianceService {
           const isHeading = clause.requirement_type === 'heading';
 
           const reqInsert = await client.query<FrameworkRequirement>(`
-            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used, requirement_statement, purpose, is_assessable)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used, requirement_statement, purpose, is_assessable, objective, attributes)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
             RETURNING id
           `, [
             framework.id,
@@ -484,11 +458,29 @@ export class ComplianceService {
             clause.parser_used || null,
             clause.requirement_statement !== undefined ? clause.requirement_statement : (isHeading ? null : (clause.description || clause.title)),
             clause.purpose || null,
-            clause.is_assessable !== undefined ? clause.is_assessable !== false : !isHeading
+            clause.is_assessable !== undefined ? clause.is_assessable !== false : !isHeading,
+            clause.objective || null,
+            JSON.stringify(clause.attributes && typeof clause.attributes === 'object' ? clause.attributes : {})
           ]);
 
           const reqId = reqInsert.rows[0].id;
           idByClause.set(clause.clause_number.trim(), reqId);
+
+          // Guidance found by a structured parser (for example ISO/IEC 27002 purpose and implementation guidance).
+          for (const section of Array.isArray(clause.guidance) ? clause.guidance : []) {
+            if (!section?.text?.trim()) continue;
+            await client.query(`
+              INSERT INTO framework_requirement_guidance (requirement_id, source_standard, guidance_reference, guidance_type, guidance_text, source_page)
+              VALUES ($1, $2, $3, $4, $5, $6)
+            `, [
+              reqId,
+              String(section.source_standard || data.name).slice(0, 255),
+              String(section.guidance_reference || clause.clause_number).slice(0, 100),
+              ['purpose', 'implementation_guidance', 'other_information', 'note'].includes(section.guidance_type) ? section.guidance_type : 'implementation_guidance',
+              section.text,
+              Number.isInteger(section.source_page) ? section.source_page : null
+            ]);
+          }
 
           // Create default unassessed record (headings and informational text are never assessed)
           if (clause.is_assessable !== false && !isHeading) {
@@ -1183,6 +1175,9 @@ export class ComplianceService {
       parser_used?: string;
       requirement_statement?: string | null;
       purpose?: string | null;
+      objective?: string | null;
+      attributes?: Record<string, string[]>;
+      guidance?: GuidanceSection[];
       is_assessable?: boolean;
       parent_clause?: string | null;
     }>;
@@ -1206,6 +1201,9 @@ export class ComplianceService {
       parser_used?: string;
       requirement_statement?: string | null;
       purpose?: string | null;
+      objective?: string | null;
+      attributes?: Record<string, string[]>;
+      guidance?: GuidanceSection[];
       is_assessable?: boolean;
       parent_clause?: string | null;
     }> = [];
@@ -1259,19 +1257,30 @@ export class ComplianceService {
 
       warnings.push('PDF clause extraction is deterministic and requires human review before saving.');
       kind = 'pdf';
-      const parser = selectFrameworkParser(parserChoice, text, customExample);
-      // A CCoP document goes through the same structured parser as the built-in CCoP, so an import
-      // gets the same chapters, sections, titles and assessability. The line parser is the fallback
-      // for documents that are laid out differently.
-      const structured = parser.name === 'ccop' ? parseStructuredCcop(pdfItems) : null;
-      if (structured) {
-        parserUsed = 'ccop_structured';
-        clauses = structured.map(requirement => ({
+      // A standard the platform knows (CCoP, ISO/IEC 27001, 27002 and 42001, NIST CSF 2.0 and the
+      // NIST AI RMF) goes through the same structured parser as the built-in copy, so an import gets
+      // the same clauses, titles, headings, assessability and guidance. The document is recognised by
+      // whether a parser's own validation passes, not by keywords. Other documents use the line parsers.
+      const custom = parserChoice === 'custom';
+      const detected = custom ? null : detectStructuredFramework(pdfItems, parserChoice);
+      if (detected) {
+        parserUsed = detected.parser;
+        warnings.push(`Recognised as ${detected.label}: clauses, headings and assessability follow the platform's structured parser for this standard.`);
+        if (detected.parser === 'iso27001_structured') {
+          warnings.push('ISO/IEC 27001 Annex A has no implementation guidance of its own. Import ISO/IEC 27002 as well, or use the built-in ISO/IEC 27001:2022, for control guidance.');
+        }
+        if (detected.parser === 'nist_ai_rmf_structured') {
+          warnings.push('The AI RMF tables have two columns that the PDF sometimes merges, so a few category words can appear inside a subcategory. Check the statements before saving.');
+        }
+        clauses = detected.requirements.map(requirement => ({
           clause_number: requirement.clause_number,
           title: requirement.title,
           description: requirement.description,
           requirement_statement: requirement.requirement_statement,
           purpose: requirement.purpose ?? null,
+          objective: requirement.objective ?? null,
+          attributes: requirement.attributes,
+          guidance: requirement.guidance,
           category: requirement.category,
           subcategory: requirement.subcategory,
           section_reference: requirement.section_reference,
@@ -1282,9 +1291,10 @@ export class ComplianceService {
           parent_clause: requirement.parent_clause ?? null,
           source_page: requirement.source_page,
           source_file_name: originalName,
-          parser_used: 'ccop_structured'
+          parser_used: detected.parser
         }));
       } else {
+        const parser = selectFrameworkParser(parserChoice, text, customExample);
         parserUsed = parser.name;
         clauses = parser.parse(text).map(clause => ({
           ...clause,

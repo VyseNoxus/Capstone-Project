@@ -67,24 +67,30 @@ const previewOf = (r: FrameworkRequirement) => {
 
 function buildSections(requirements: FrameworkRequirement[]): Section[] {
   const sections = new Map<string, Section>();
+  // A heading that other rows name as their section heads that section, whatever its own section
+  // reference says (some imports filed category headings under their function).
+  const referenced = new Set(requirements.map(r => r.section_reference).filter(Boolean) as string[]);
   requirements.forEach((r) => {
-    const key = sectionKeyOf(r);
+    const key = r.requirement_type === 'heading' && referenced.has(r.clause_number) ? r.clause_number : sectionKeyOf(r);
     const section = sections.get(key) || { key, title: r.section_title || '', rows: [] };
     if (!section.title && r.section_title) section.title = r.section_title;
     if (r.requirement_type === 'heading' && r.clause_number === key && !section.header) {
       section.header = r;
-      if (!section.title) section.title = r.title;
+      // The heading's own title names its section (an imported NIST category may carry its function as section title).
+      section.title = r.title || section.title;
     } else {
       section.rows.push(r);
     }
     sections.set(key, section);
   });
-  // Level-1 headings whose number is the parent of a section number are chapters (CCoP "5" over "5.1").
-  const chapters = new Map(requirements
-    .filter(r => r.requirement_type === 'heading' && r.requirement_level === 1)
-    .map(r => [r.clause_number, r.title] as const));
+  // Level-1 headings are chapters: the parent of a section's heading (NIST "GOVERN" over "GOVERN 1"),
+  // or, without one, the parent of the section number (CCoP "5" over "5.1").
+  const level1 = requirements.filter(r => r.requirement_type === 'heading' && r.requirement_level === 1);
+  const chapters = new Map(level1.map(r => [r.clause_number, r.title] as const));
+  const chapterById = new Map(level1.map(r => [r.id, r.clause_number] as const));
   return [...sections.values()].map(section => {
-    const parent = section.key.split('.').slice(0, -1).join('.');
+    const parentId = section.header?.parent_requirement_id;
+    const parent = (parentId && chapterById.get(parentId)) || section.key.split('.').slice(0, -1).join('.');
     return chapters.has(parent) && parent !== section.key
       ? { ...section, chapterKey: parent, chapterTitle: chapters.get(parent) }
       : section;

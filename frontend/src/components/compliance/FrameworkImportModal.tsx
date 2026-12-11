@@ -19,14 +19,15 @@ import {
   Table2
 } from 'lucide-react';
 
-type ParserChoice = 'auto' | 'ccop' | 'iso' | 'dotted' | 'annex' | 'nist_csf' | 'nist_80053' | 'custom';
+type ParserChoice = 'auto' | 'ccop' | 'iso' | 'dotted' | 'annex' | 'nist_csf' | 'nist_ai_rmf' | 'nist_80053' | 'custom';
 const PARSER_OPTIONS: Array<[ParserChoice, string]> = [
   ['auto', 'Auto detect'],
   ['ccop', 'CCoP (Singapore CSA)'],
-  ['iso', 'ISO/IEC 27001/2 Annex A (5.x to 8.x)'],
+  ['iso', 'ISO/IEC 27001, 27002 or 42001'],
   ['dotted', 'Dotted numbers (1.2, 5.1.3)'],
   ['annex', 'Letter prefix (A.5.15, B.2)'],
-  ['nist_csf', 'NIST CSF IDs (GV.OC-01)'],
+  ['nist_csf', 'NIST CSF 2.0 (GV.OC-01)'],
+  ['nist_ai_rmf', 'NIST AI RMF (GOVERN 1.1)'],
   ['nist_80053', 'NIST 800-53 IDs (AC-2, AC-2(1))'],
   ['custom', 'Custom: from an example ID'],
 ];

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { BackToTop } from './components/common/BackToTop';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { Sidebar } from './components/layout/Sidebar';
@@ -40,6 +41,29 @@ const MainApp: React.FC = () => {
   useEffect(() => { sessionStorage.setItem('grc_governance_view', governanceView); }, [governanceView]);
   useEffect(() => { sessionStorage.setItem('grc_risk_view', riskView); }, [riskView]);
   useEffect(() => { sessionStorage.setItem('grc_compliance_view', complianceView); }, [complianceView]);
+
+  // Browser history follows the module and sub-page, so the browser's (or mouse's) Back and Forward
+  // buttons move between pages inside the app instead of leaving it.
+  useEffect(() => {
+    const nav = { tab: currentTab, governance: governanceView, risk: riskView, compliance: complianceView };
+    const current = window.history.state?.nav;
+    if (current && JSON.stringify(current) === JSON.stringify(nav)) return; // already here (e.g. after Back)
+    if (current) window.history.pushState({ nav }, '');
+    else window.history.replaceState({ ...(window.history.state || {}), nav }, '');
+    window.scrollTo({ top: 0 });
+  }, [currentTab, governanceView, riskView, complianceView]);
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      const nav = event.state?.nav;
+      if (!nav) return;
+      setCurrentTab(isOneOf(nav.tab, APP_MODULES, 'executive'));
+      setGovernanceView(isOneOf<GovernanceView>(nav.governance, ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
+      setRiskView(isOneOf(nav.risk, RISK_VIEWS, 'dashboard'));
+      setComplianceView(isOneOf<ComplianceView>(nav.compliance, ['dashboard', 'library', 'controls', 'evidence'], 'dashboard'));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   if (isLoading) {
     return (
@@ -126,7 +150,7 @@ const MainApp: React.FC = () => {
           onNavigate={navigate}
         />
 
-        <main className="flex-1 overflow-y-auto print:overflow-visible">
+        <main id="app-main" className="flex-1 overflow-x-clip print:overflow-visible">
           {!allowed ? null : <>
           {currentTab === 'home' && <HomePage onNavigateTab={navigate} />}
           {currentTab === 'executive' && <ExecutiveOverviewPage onNavigate={navigate} />}
@@ -138,6 +162,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'documents' && <DocumentTrackingPage />}
           {currentTab === 'audit_trail' && <AuditTrailPage />}
           </>}
+          <BackToTop />
         </main>
       </div>
     </div>

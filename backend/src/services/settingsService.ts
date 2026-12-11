@@ -36,6 +36,19 @@ export const SETTINGS = {
       return value as RiskRating;
     },
   } as SettingDefinition<RiskRating>,
+  // Wording of the Executive Overview's Risk headline, e.g. "Priority risks open". Empty = built from
+  // the tracked rating labels ("Critical / High risk items open").
+  executive_risk_headline_label: {
+    default: '',
+    label: 'Executive Overview: Risk headline wording',
+    parse: (value: unknown) => {
+      if (value === null || value === undefined) return '';
+      if (typeof value !== 'string') throw fail('The headline wording must be text.');
+      const text = value.replace(/\s+/g, ' ').trim();
+      if (text.length > 60) throw fail('Keep the headline wording to 60 characters or fewer.');
+      return text;
+    },
+  } as SettingDefinition<string>,
 };
 
 export type SettingKey = keyof typeof SETTINGS;

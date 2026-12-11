@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useHistoryBack } from '../hooks/useHistoryBack';
+import { BackBar } from '../components/common/BackBar';
 import {
   ClipboardCheck,
   Plus,
@@ -122,11 +124,22 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
     loadComplianceData();
   }, []);
 
+  // Where the framework list was scrolled to, so Back returns to the same spot.
+  const listScroll = useRef(0);
+  const closeFramework = useCallback(() => {
+    setSelectedFramework(null);
+    requestAnimationFrame(() => window.scrollTo({ top: listScroll.current }));
+  }, []);
+  useHistoryBack(!!selectedFramework, closeFramework);
+  useHistoryBack(!!selectedRequirement, () => setSelectedRequirement(null));
+
   const handleOpenFramework = async (fw: Framework) => {
+    listScroll.current = window.scrollY;
     try {
       const full = await api.getFramework(fw.id);
       setSelectedFramework(full);
       onSelectTab('library');
+      requestAnimationFrame(() => window.scrollTo({ top: 0 }));
     } catch (err) {
       console.error('Failed to load full framework:', err);
     }
@@ -584,12 +597,11 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             />
           ) : (
               <div className="space-y-6">
-                <button
-                  onClick={() => setSelectedFramework(null)}
-                  className="text-xs text-brand-400 hover:text-brand-300 font-semibold"
-                >
-                  ← Back to Frameworks
-                </button>
+                <BackBar
+                  label="Back to Frameworks"
+                  onBack={closeFramework}
+                  context={<><span className="font-mono">{selectedFramework.code}</span> · {selectedFramework.name}</>}
+                />
               {/* Active Framework Header Banner */}
               <div className="p-6 rounded-2xl bg-grc-900/80 border border-grc-700/80 backdrop-blur-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
