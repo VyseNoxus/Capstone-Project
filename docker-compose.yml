@@ -95,6 +95,23 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o}
 
+      # ----------------------------------------------------------------------
+      # Email notifications (services/mailTransport.ts)
+      #   MAIL_TRANSPORT=smtp   development: Mailpit catches every email (inbox at http://localhost:8025)
+      #   MAIL_TRANSPORT=graph  Microsoft 365 through Microsoft Graph; put MS_CLIENT_SECRET in
+      #                         .env.secrets (git-ignored), never in .env.dev
+      # ----------------------------------------------------------------------
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
+      MAIL_SENDER: ${MAIL_SENDER:-grc-notifications@grc.local}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MS_TENANT_ID: ${MS_TENANT_ID:-}
+      MS_CLIENT_ID: ${MS_CLIENT_ID:-}
+      MS_CLIENT_SECRET: ${MS_CLIENT_SECRET:-}
+
     ports:
       - "5000:5000"
 
@@ -145,6 +162,21 @@ services:
 
     ports:
       - "3000:80"
+
+
+  # ==========================================================================
+  # Mailpit - test mail server for development
+  # Catches every email the platform sends; nothing reaches real mailboxes.
+  # Inbox: http://localhost:8025   SMTP (inside Docker): mailpit:1025
+  # ==========================================================================
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: grc_mailpit_vsc
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 1000
+    ports:
+      - "8025:8025"
 
 
 # ============================================================================

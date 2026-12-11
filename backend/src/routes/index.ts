@@ -8,6 +8,7 @@ import controlRoutes from './controlRoutes';
 import sharedRoutes from './sharedRoutes';
 import executiveRoutes from './executiveRoutes';
 import settingsRoutes from './settingsRoutes';
+import emailRoutes from './emailRoutes';
 import { authenticateJWT } from '../middleware/auth';
 import { requireModule } from '../middleware/moduleAccess';
 
@@ -24,6 +25,7 @@ apiRouter.use(['/controls', '/evidence'], authenticateJWT, requireModule('compli
 apiRouter.use('/calendar', authenticateJWT, requireModule('overview'));
 apiRouter.use('/audit-trail', authenticateJWT, requireModule('audit_trail'));
 apiRouter.use('/settings', settingsRoutes);
+apiRouter.use('/email', emailRoutes);
 apiRouter.use('/', controlRoutes);
 apiRouter.use('/', sharedRoutes);
 

@@ -5,6 +5,7 @@ import pool, { query } from './db';
 import { runMigrations } from './db/migrate';
 import { runSeed } from './db/seed';
 import { RiskScoringService } from './services/riskScoringService';
+import { startEmailScheduler, stopEmailScheduler } from './services/emailService';
 
 dotenv.config();
 
@@ -183,9 +184,12 @@ const startServer = async () => {
       console.log(`  Environment: ${process.env.NODE_ENV || 'development'}`);
       console.log(`===================================================`);
     });
+    // Sends queued email and runs the daily reminder digest (see services/emailService.ts).
+    startEmailScheduler();
 
     const shutdown = async () => {
       console.log('Received shutdown signal. Closing server and database pool...');
+      stopEmailScheduler();
       server.close(async () => {
         await pool.end();
         console.log('Server and database pool closed cleanly.');

@@ -13,11 +13,12 @@ import { DocumentTrackingPage } from './pages/DocumentTrackingPage';
 import { ControlsPage } from './pages/ControlsPage';
 import { AuditTrailPage } from './pages/AuditTrailPage';
 import { ExecutiveOverviewPage } from './pages/ExecutiveOverviewPage';
+import { EmailNotificationsPage } from './pages/EmailNotificationsPage';
 import { RISK_VIEWS, RiskView } from './types';
 import { APP_MODULES, canViewModule, homeModuleFor } from './utils/access';
 import { ShieldCheck } from 'lucide-react';
 
-type ModuleTab = 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
+type ModuleTab = 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail' | 'email';
 type GovernanceView = 'dashboard' | 'activities' | 'audits' | 'drafting';
 type ComplianceView = 'dashboard' | 'library' | 'controls' | 'evidence';
 
@@ -106,6 +107,10 @@ const MainApp: React.FC = () => {
       title: 'Regulatory & Framework Compliance',
       subtitle: 'Singapore CCoP 2.0, ISO/IEC 27001/2, clause assessments, evidence vault, and gap remediations'
     },
+    email: {
+      title: 'Email Notifications',
+      subtitle: 'Daily reminder emails for items that are due soon or overdue, the mail connection and the delivery log'
+    },
     audit_trail: {
       title: 'Application Audit Trail',
       subtitle: 'Who changed what and when, across every module, with the values before and after'
@@ -161,6 +166,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'compliance' && complianceView === 'evidence' && <ControlsPage activeView="evidence" />}
           {currentTab === 'documents' && <DocumentTrackingPage />}
           {currentTab === 'audit_trail' && <AuditTrailPage />}
+          {currentTab === 'email' && <EmailNotificationsPage />}
           </>}
           <BackToTop />
         </main>

@@ -6,15 +6,16 @@ import { UserRole } from '../types';
  *   Admin, GRC         every module, full access
  *   Business Unit Lead Risk Management only
  *   Auditor            Compliance only, read-only
+ *   Email Notifications (settings) is for Admin only.
  * Modules a role cannot open are greyed out in the navigation, and so are buttons it cannot use.
  */
-export type AppModule = 'executive' | 'home' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
+export type AppModule = 'executive' | 'home' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail' | 'email';
 
-export const APP_MODULES: AppModule[] = ['executive', 'home', 'governance', 'risk', 'compliance', 'documents', 'audit_trail'];
+export const APP_MODULES: AppModule[] = ['executive', 'home', 'governance', 'risk', 'compliance', 'documents', 'audit_trail', 'email'];
 
 const MODULE_ACCESS: Record<UserRole, AppModule[]> = {
   admin: APP_MODULES,
-  grc_user: APP_MODULES,
+  grc_user: APP_MODULES.filter(module => module !== 'email'),
   bu_user: ['risk'],
   viewer: ['compliance'],
 };
@@ -24,7 +25,7 @@ export const canViewModule = (role: UserRole | undefined, module: AppModule): bo
 
 /** Whether the role may change anything in the module (create, edit, upload). */
 export const canEditModule = (role: UserRole | undefined, module: AppModule): boolean =>
-  role === 'admin' || role === 'grc_user' || (role === 'bu_user' && module === 'risk');
+  role === 'admin' || (role === 'grc_user' && module !== 'email') || (role === 'bu_user' && module === 'risk');
 
 /** Where the role lands after signing in, or when it opens a module it cannot use. */
 export const homeModuleFor = (role: UserRole | undefined): AppModule =>

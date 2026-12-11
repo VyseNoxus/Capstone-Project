@@ -7,3 +7,9 @@ uploads/*
 *.log
 .DS_Store
 coverage/
+
+# Backups written by scripts/reset-app-data.sh
+backups/
+
+# Secrets for docker compose (--env-file .env.secrets), e.g. MS_CLIENT_SECRET
+.env.secrets

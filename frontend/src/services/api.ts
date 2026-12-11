@@ -439,6 +439,15 @@ export const api = {
   getExecutiveOverview: () => request<any>('/executive/overview'),
   // Organisation settings (admin and GRC users can change them)
   getSettings: () => request<{ settings: Array<{ key: string; label: string; value: unknown; default: unknown; updated_at: string | null; updated_by: string | null }> }>('/settings'),
+  // Email notifications (administrators only)
+  getEmailOverview: () => request<any>('/email/overview'),
+  saveEmailSettings: (settings: unknown) => request<any>('/email/settings', { method: 'PUT', body: JSON.stringify({ settings }) }),
+  sendTestEmail: (to?: string) => request<any>('/email/test', { method: 'POST', body: JSON.stringify({ to }) }),
+  previewEmailDigest: () => request<any>('/email/digest/preview'),
+  runEmailDigest: () => request<any>('/email/digest/run', { method: 'POST', body: JSON.stringify({}) }),
+  getEmailOutbox: (params?: { limit?: number; status?: string }) => request<any>(`/email/outbox${buildQueryString(params)}`),
+  getOutboxEmail: (id: string) => request<any>(`/email/outbox/${id}`),
+  retryOutboxEmail: (id: string) => request<any>(`/email/outbox/${id}/retry`, { method: 'POST', body: JSON.stringify({}) }),
   updateSetting: (key: string, value: unknown) => request<{ key: string; value: unknown }>(`/settings/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
 
   getControls: (params?: any) => request<any>(`/controls${buildQueryString(params)}`),

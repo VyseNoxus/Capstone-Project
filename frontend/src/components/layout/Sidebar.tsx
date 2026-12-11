@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   History,
+  Mail,
   Home,
   PresentationIcon,
   ShieldCheck,
@@ -19,11 +20,11 @@ import { api } from '../../services/api';
 import { AppModule, NO_ACCESS_MESSAGE, canViewModule } from '../../utils/access';
 
 interface SidebarProps {
-  currentTab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
+  currentTab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail' | 'email';
   governanceView: 'dashboard' | 'activities' | 'audits' | 'drafting';
   riskView: RiskView;
   complianceView: 'dashboard' | 'library' | 'controls' | 'evidence';
-  onSelectTab: (tab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail') => void;
+  onSelectTab: (tab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail' | 'email') => void;
   onSelectGovernanceView: (view: 'dashboard' | 'activities' | 'audits' | 'drafting') => void;
   onSelectRiskView: (view: RiskView) => void;
   onSelectComplianceView: (view: 'dashboard' | 'library' | 'controls' | 'evidence') => void;
@@ -247,6 +248,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
           {topLink('documents', 'Document Tracking', FileText)}
           {topLink('audit_trail', 'Application Audit Trail', History)}
+          {topLink('email', 'Email Notifications', Mail)}
         </nav>
       </div>
 

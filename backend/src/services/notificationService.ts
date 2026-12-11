@@ -54,7 +54,7 @@ export class NotificationService {
         alerts.push({
           id: `notif-doc-reminder21-${doc.id}`,
           title: `Reviewer Reminder (21 Days): ${doc.document_number}`,
-          message: `${doc.title} review is due in ${daysLeft} days. Automated reviewer email notification triggered.`,
+          message: `${doc.title} review is due in ${daysLeft} days. The owner is reminded by email when email notifications are turned on.`,
           module: 'documents',
           severity: 'warning',
           item_id: doc.id,
