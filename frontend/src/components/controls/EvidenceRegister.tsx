@@ -5,6 +5,8 @@ import { DataTable, Column } from '../common/DataTable';
 import { MetricCard } from '../common/MetricCard';
 import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
+import { ClausePicker } from '../compliance/ClausePicker';
+import { READ_ONLY_MESSAGE, lockUnless } from '../../utils/access';
 
 /**
  * Evidence Register: each entry is a standing evidence requirement (for example "Firewall logs,
@@ -64,7 +66,7 @@ const periodEndFor = (start: string, frequency: string) => {
 
 const emptyRequirement = () => ({
   name: '', evidence_type: '', owner_id: '', refresh_frequency: 'annually', document_id: '', description: '',
-  period_start: '', period_end: '', due_date: '', control_id: ''
+  period_start: '', period_end: '', due_date: '', control_ids: [] as string[], requirement_ids: [] as string[]
 });
 const emptySubmission = () => ({ external_link: '', document_id: '', notes: '' });
 
@@ -75,6 +77,30 @@ const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode;
     {hint && <span className="mt-1 block text-[11px] text-grc-500">{hint}</span>}
   </label>
 );
+/** Tick the controls this evidence proves; searchable because a library can hold hundreds. */
+const ControlChecklist: React.FC<{ controls: any[]; value: string[]; onChange: (ids: string[]) => void }> = ({ controls, value, onChange }) => {
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const shown = controls.filter(control => !term || `${control.control_code} ${control.control_name} ${control.control_category || ''}`.toLowerCase().includes(term));
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter(item => item !== id) : [...value, id]);
+  return (
+    <div className="space-y-2 text-xs">
+      <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search controls" className="input w-full" aria-label="Search controls" />
+      <div className="max-h-40 overflow-y-auto rounded-lg border border-grc-700" role="group" aria-label="Controls">
+        {shown.length === 0 && <p className="p-2.5 text-grc-400">{controls.length ? 'No controls match.' : 'No controls in the library yet.'}</p>}
+        {shown.map(control => (
+          <label key={control.id} className={`flex cursor-pointer items-start gap-2 border-b border-grc-800 px-2.5 py-1.5 last:border-b-0 hover:bg-grc-800/60 ${value.includes(control.id) ? 'bg-brand-500/10' : ''}`}>
+            <input type="checkbox" className="mt-0.5" checked={value.includes(control.id)} onChange={() => toggle(control.id)} />
+            <span className="min-w-0"><span className="font-mono font-semibold text-grc-100">{control.control_code}</span> <span className="text-grc-200">{control.control_name}</span>
+              {control.frameworks?.length > 0 && <span className="text-grc-500"> · {control.frameworks.join(', ')}</span>}</span>
+          </label>
+        ))}
+      </div>
+      <p className="text-grc-400">{value.length} control{value.length === 1 ? '' : 's'} selected. The evidence also counts for every clause these controls are mapped to.</p>
+    </div>
+  );
+};
+
 const ErrorBanner: React.FC<{ message: string }> = ({ message }) =>
   message ? <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-300" role="alert">{message}</p> : null;
 
@@ -92,20 +118,27 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
   const [submissionFile, setSubmissionFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [periodForm, setPeriodForm] = useState<any>(null); // editing or opening a period
-  const [linkControlId, setLinkControlId] = useState('');
   const [confirmReopen, setConfirmReopen] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<any>(null);
 
+  const locked = lockUnless(canEdit, READ_ONLY_MESSAGE);
   const rows = useMemo(() => (statusFilter ? evidence.filter(item => item.status === statusFilter) : evidence), [evidence, statusFilter]);
 
   // ---- requirement create / edit ----
-  const openCreate = () => { setEditingId(null); setForm(emptyRequirement()); setFormError(''); setFormOpen(true); };
-  const openEdit = (item: any) => {
+  const openCreate = () => { setEditingId(null); setForm(emptyRequirement()); setUploadClause({}); setFormError(''); setFormOpen(true); };
+  const [uploadClause, setUploadClause] = useState<Record<string, string>>({});
+  const openEdit = async (item: any) => {
+    // Links come with the full record, not the list row.
+    let full = item;
+    if (!item.controls) { try { full = await api.getEvidenceItem(item.id); } catch { full = { ...item, controls: [], clauses: [] }; } }
     setEditingId(item.id);
     setForm({
-      name: item.name || '', evidence_type: item.evidence_type || '', owner_id: item.owner_id || '',
-      refresh_frequency: item.refresh_frequency || '', document_id: item.document_id || '', description: item.description || ''
+      name: full.name || '', evidence_type: full.evidence_type || '', owner_id: full.owner_id || '',
+      refresh_frequency: full.refresh_frequency || '', document_id: full.document_id || '', description: full.description || '',
+      control_ids: (full.controls || []).map((control: any) => control.id),
+      requirement_ids: [...new Set<string>((full.clauses || []).filter((clause: any) => clause.is_direct).map((clause: any) => clause.id))]
     });
+    setUploadClause(full.requirement_id ? { [full.requirement_id]: 'The evidence was uploaded on this clause, so it stays linked' } : {});
     setFormError(''); setFormOpen(true);
   };
   const updateForm = (changes: any) => {
@@ -125,11 +158,11 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
       if (editingId) {
         await api.updateReusableEvidence(editingId, {
           name: form.name, evidence_type: form.evidence_type, owner_id: form.owner_id, refresh_frequency: form.refresh_frequency,
-          document_id: form.document_id, description: form.description
+          document_id: form.document_id, description: form.description, control_ids: form.control_ids, requirement_ids: form.requirement_ids
         });
         if (detail?.id === editingId) setDetail(await api.getEvidenceItem(editingId));
       } else {
-        const created = await api.createReusableEvidence({ ...form, control_ids: form.control_id ? [form.control_id] : [] });
+        const created = await api.createReusableEvidence(form);
         setDetail(created);
       }
       setFormOpen(false);
@@ -141,7 +174,7 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
 
   // ---- detail ----
   const openDetail = async (item: any) => {
-    setDetailError(''); setSubmission(emptySubmission()); setSubmissionFile(null); setPeriodForm(null); setConfirmReopen(null); setLinkControlId('');
+    setDetailError(''); setSubmission(emptySubmission()); setSubmissionFile(null); setPeriodForm(null); setConfirmReopen(null);
     try { setDetail(await api.getEvidenceItem(item.id)); } catch (error: any) { setDetailError(error?.message || 'Could not open the evidence.'); setDetail({ ...item, periods: [], controls: [], clauses: [] }); }
   };
   const refreshDetail = async (fresh?: any) => {
@@ -175,11 +208,19 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
       : api.openEvidencePeriod(detail.id, periodForm));
     if (ok) setPeriodForm(null);
   };
-  const linkControl = async () => {
-    if (!linkControlId) return;
-    const ok = await run(async () => { await api.linkControlEvidence(linkControlId, { evidence_id: detail.id }); return api.getEvidenceItem(detail.id); });
-    if (ok) setLinkControlId('');
-  };
+  // Clauses of the open record grouped by framework; a clause reached several ways is listed once.
+  const clauseGroups = useMemo(() => {
+    const groups = new Map<string, Map<string, any>>();
+    (detail?.clauses || []).forEach((clause: any) => {
+      const key = `${clause.framework_code} - ${clause.framework_name || ''}`.replace(/ - $/, '');
+      const group = groups.get(key) || new Map<string, any>();
+      const existing = group.get(clause.id);
+      const routes = [...(existing?.routes || []), clause.via_control_code ? `via ${clause.via_control_code}` : clause.is_upload_clause ? 'uploaded on clause' : 'linked directly'];
+      group.set(clause.id, { ...clause, routes: [...new Set(routes)] });
+      groups.set(key, group);
+    });
+    return [...groups.entries()].map(([framework, clauses]) => [framework, [...clauses.values()]] as [string, any[]]);
+  }, [detail]);
   const download = (period: any) =>
     downloadAuthenticatedFile(api.getEvidencePeriodDownloadUrl(detail.id, period.id), period.file_name || 'evidence')
       .catch((error: any) => setDetailError(error?.message || 'Download failed.'));
@@ -229,15 +270,26 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
       ) : <span className="text-grc-500">Never</span>, sortValue: item => dayOf(item.last_submitted_at)
     },
     { header: 'Status', accessor: item => <StatusBadge status={item.status} size="sm" />, sortValue: item => item.status },
-    { header: 'Supports', accessor: item => <span className="text-grc-300 text-xs">{item.linked_controls || 0} control{item.linked_controls === 1 ? '' : 's'} · {item.linked_clauses || 0} clause{item.linked_clauses === 1 ? '' : 's'}</span>, sortable: false },
-    ...(canEdit ? [{
+    {
+      header: 'Supports', accessor: item => (
+        <div className="text-xs">
+          <p className="text-grc-300">{item.linked_controls || 0} control{item.linked_controls === 1 ? '' : 's'} · {item.linked_clauses || 0} clause{item.linked_clauses === 1 ? '' : 's'}</p>
+          {item.frameworks?.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {item.frameworks.map((code: string) => <span key={code} className="rounded border border-grc-600 px-1.5 py-0.5 text-[10px] font-mono text-grc-300">{code}</span>)}
+            </div>
+          )}
+        </div>
+      ), sortable: false
+    },
+    {
       header: 'Actions', sortable: false, accessor: (item: any) => (
         <div className="flex items-center justify-end gap-1.5">
-          <button type="button" onClick={event => { event.stopPropagation(); openEdit(item); }} className="ui-button ui-button-icon ui-button-warning" title="Edit evidence" aria-label="Edit evidence"><Edit className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={event => { event.stopPropagation(); setPendingDelete(item); }} className="ui-button ui-button-icon ui-button-danger" title="Delete evidence" aria-label="Delete evidence"><Trash2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={event => { event.stopPropagation(); openEdit(item); }} className="ui-button ui-button-icon ui-button-warning" title="Edit evidence" aria-label="Edit evidence" {...locked}><Edit className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={event => { event.stopPropagation(); setPendingDelete(item); }} className="ui-button ui-button-icon ui-button-danger" title="Delete evidence" aria-label="Delete evidence" {...locked}><Trash2 className="w-3.5 h-3.5" /></button>
         </div>
       )
-    }] : [])
+    }
   ];
 
   const metricCard = (key: string, title: string, icon: any, variant: any) => (
@@ -267,13 +319,13 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
             <option value="">All statuses</option>
             {Object.entries(STATUS_LABELS).filter(([key]) => key !== 'archived').map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
-          {canEdit && <button onClick={openCreate} className="px-3 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold flex items-center gap-1"><Plus className="w-4 h-4" /> Add Evidence</button>}
+          <button onClick={openCreate} className="px-3 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-45" {...locked}><Plus className="w-4 h-4" /> Add Evidence</button>
         </>}
         emptyMessage={statusFilter ? 'No evidence with this status.' : 'No evidence requirements yet. Add one for each piece of proof you hand to auditors, such as firewall logs or access review sign-offs.'}
       />
 
       {/* Create / edit requirement */}
-      <Modal isOpen={formOpen} onClose={() => setFormOpen(false)} title={editingId ? 'Edit Evidence' : 'Add Evidence'}
+      <Modal isOpen={formOpen} onClose={() => setFormOpen(false)} title={editingId ? 'Edit Evidence' : 'Add Evidence'} maxWidth="4xl"
         subtitle={editingId ? 'Period dates and submissions are managed from the evidence itself.' : 'Describe what must be produced and for which period. You submit the proof afterwards.'}>
         <form onSubmit={saveForm} className="space-y-4 text-sm">
           <ErrorBanner message={formError} />
@@ -312,14 +364,20 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
                 <Field label="Period end *"><input type="date" required value={form.period_end} onChange={event => updateForm({ period_end: event.target.value })} className="w-full input" /></Field>
                 <Field label="Due date" hint="Blank = 30 days after the period ends."><input type="date" value={form.due_date} onChange={event => updateForm({ due_date: event.target.value })} className="w-full input" /></Field>
               </div>
-              <Field label="Proves control (optional)">
-                <select value={form.control_id} onChange={event => updateForm({ control_id: event.target.value })} className="w-full input">
-                  <option value="">Link later</option>
-                  {controls.map(control => <option key={control.id} value={control.id}>{control.control_code} - {control.control_name}</option>)}
-                </select>
-              </Field>
             </fieldset>
           )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <fieldset className="min-w-0 space-y-1">
+              <legend className="text-xs font-semibold text-grc-200">Proves controls</legend>
+              <ControlChecklist controls={controls} value={form.control_ids} onChange={ids => updateForm({ control_ids: ids })} />
+            </fieldset>
+            <fieldset className="min-w-0 space-y-1">
+              <legend className="text-xs font-semibold text-grc-200">Supports clauses directly</legend>
+              <ClausePicker value={form.requirement_ids} onChange={ids => updateForm({ requirement_ids: ids })} locked={uploadClause}
+                hint="Clauses in any framework that this evidence proves on its own, in addition to those of its controls." />
+            </fieldset>
+          </div>
 
           <Field label="Description" wide>
             <textarea rows={3} value={form.description} placeholder="What exactly must be produced, and from which system" onChange={event => updateForm({ description: event.target.value })} className="w-full input" />
@@ -340,12 +398,10 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
               <StatusBadge status={detail.status} size="sm" />
               <span className="text-grc-400">{detail.submitted_count || 0} submission{detail.submitted_count === 1 ? '' : 's'} on record</span>
               {detail.document_title && <span className="text-grc-400">· Reference: {detail.document_number} {detail.document_title}</span>}
-              {canEdit && (
-                <div className="ml-auto flex gap-2">
-                  <button type="button" onClick={() => openEdit(detail)} className="ui-button ui-button-warning"><Edit className="w-3.5 h-3.5" /> Edit</button>
-                  <button type="button" onClick={() => setPendingDelete(detail)} className="ui-button ui-button-danger"><Trash2 className="w-3.5 h-3.5" /> Delete</button>
-                </div>
-              )}
+              <div className="ml-auto flex gap-2">
+                <button type="button" onClick={() => openEdit(detail)} className="ui-button ui-button-warning" {...locked}><Edit className="w-3.5 h-3.5" /> Edit</button>
+                <button type="button" onClick={() => setPendingDelete(detail)} className="ui-button ui-button-danger" {...locked}><Trash2 className="w-3.5 h-3.5" /> Delete</button>
+              </div>
             </div>
             {detail.description && <p className="text-grc-300">{detail.description}</p>}
             <ErrorBanner message={detailError} />
@@ -363,10 +419,10 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
                     </p>
                   )}
                 </div>
-                {canEdit && !periodForm && (
+                {!periodForm && (
                   openPeriod
-                    ? <button type="button" onClick={() => setPeriodForm({ id: openPeriod.id, period_start: dayOf(openPeriod.period_start), period_end: dayOf(openPeriod.period_end), due_date: dayOf(openPeriod.due_date) })} className="ui-button ui-button-secondary text-xs"><CalendarClock className="w-3.5 h-3.5" /> Change dates</button>
-                    : <button type="button" onClick={() => setPeriodForm({ period_start: '', period_end: '', due_date: '' })} className="ui-button ui-button-secondary text-xs"><Plus className="w-3.5 h-3.5" /> Open a new period</button>
+                    ? <button type="button" onClick={() => setPeriodForm({ id: openPeriod.id, period_start: dayOf(openPeriod.period_start), period_end: dayOf(openPeriod.period_end), due_date: dayOf(openPeriod.due_date) })} className="ui-button ui-button-secondary text-xs" {...locked}><CalendarClock className="w-3.5 h-3.5" /> Change dates</button>
+                    : <button type="button" onClick={() => setPeriodForm({ period_start: '', period_end: '', due_date: '' })} className="ui-button ui-button-secondary text-xs" {...locked}><Plus className="w-3.5 h-3.5" /> Open a new period</button>
                 )}
               </div>
 
@@ -393,8 +449,9 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
                 </div>
               )}
 
-              {openPeriod && canEdit && (
+              {openPeriod && (
                 <form onSubmit={submitPeriod} className="space-y-2">
+                  <fieldset disabled={!canEdit} className="space-y-2 disabled:opacity-60" title={canEdit ? undefined : READ_ONLY_MESSAGE}>
                   <p className="text-xs text-grc-400">Attach at least one: a file, a link, or a document from Document Tracking.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <Field label="File">
@@ -414,8 +471,9 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
                     <input value={submission.notes} placeholder="e.g. Exported from FortiAnalyzer, covers both data centres" onChange={event => setSubmission({ ...submission, notes: event.target.value })} className="w-full input" />
                   </Field>
                   <div className="flex justify-end">
-                    <button type="submit" disabled={saving} className="ui-button ui-button-primary"><Send className="w-3.5 h-3.5" /> {saving ? 'Submitting...' : `Submit for ${periodLabel(openPeriod.period_start, openPeriod.period_end)}`}</button>
+                    <button type="submit" disabled={saving || !canEdit} className="ui-button ui-button-primary"><Send className="w-3.5 h-3.5" /> {saving ? 'Submitting...' : `Submit for ${periodLabel(openPeriod.period_start, openPeriod.period_end)}`}</button>
                   </div>
+                  </fieldset>
                 </form>
               )}
               {!openPeriod && !periodForm && (
@@ -424,33 +482,37 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
             </section>
 
             {/* Supports */}
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="min-w-0">
-                <h4 className="font-semibold text-white">Proves controls</h4>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {detail.controls?.length ? detail.controls.map((control: any) => (
-                    <span key={control.id} className="rounded-md border border-grc-700 bg-grc-800/60 px-2 py-1 text-xs text-grc-200" title={control.control_name}>{control.control_code} · {control.control_name}</span>
-                  )) : <p className="text-grc-400 text-xs">Not linked to a control yet.</p>}
-                </div>
-                {canEdit && (
-                  <div className="flex gap-2 mt-2">
-                    <select aria-label="Link to a control" value={linkControlId} onChange={event => setLinkControlId(event.target.value)} className="flex-1 min-w-0 input text-xs">
-                      <option value="">Link to a control</option>
-                      {controls.filter(control => !detail.controls?.some((linked: any) => linked.id === control.id)).map(control => <option key={control.id} value={control.id}>{control.control_code} - {control.control_name}</option>)}
-                    </select>
-                    <button type="button" onClick={linkControl} disabled={!linkControlId || saving} className="ui-button ui-button-secondary ui-button-icon" title="Link control" aria-label="Link control"><Link2 className="w-4 h-4" /></button>
-                  </div>
-                )}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-semibold text-white">What this evidence supports</h4>
+                <button type="button" onClick={() => openEdit(detail)} className="ui-button ui-button-secondary text-xs" {...locked}><Link2 className="w-3.5 h-3.5" /> Edit links</button>
               </div>
-              <div className="min-w-0">
-                <h4 className="font-semibold text-white">Supports clauses</h4>
-                <div className="mt-2 space-y-1 max-h-40 overflow-y-auto">
-                  {detail.clauses?.length ? detail.clauses.map((clause: any) => (
-                    <p key={`${clause.id}-${clause.via_control_code || 'direct'}`} className="text-xs text-grc-300">
-                      <span className="font-medium text-grc-200">{clause.framework_code} {clause.clause_number}</span> {clause.title}
-                      <span className="text-grc-500"> · {clause.via_control_code ? `via ${clause.via_control_code}` : 'uploaded on clause'}</span>
-                    </p>
-                  )) : <p className="text-grc-400 text-xs">No clauses yet. Link a control that is mapped to framework clauses.</p>}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-grc-400">Proves controls ({detail.controls?.length || 0})</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {detail.controls?.length ? detail.controls.map((control: any) => (
+                      <span key={control.id} className="rounded-md border border-grc-700 bg-grc-800/60 px-2 py-1 text-xs text-grc-200" title={control.control_name}>{control.control_code} · {control.control_name}</span>
+                    )) : <p className="text-grc-400 text-xs">Not linked to a control yet.</p>}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-grc-400">
+                    Supports clauses ({clauseGroups.reduce((total, [, clauses]) => total + clauses.length, 0)} in {clauseGroups.length} framework{clauseGroups.length === 1 ? '' : 's'})
+                  </p>
+                  <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
+                    {clauseGroups.length ? clauseGroups.map(([framework, clauses]) => (
+                      <div key={framework}>
+                        <p className="text-xs font-semibold text-grc-200">{framework}</p>
+                        {clauses.map((clause: any) => (
+                          <p key={clause.id} className="text-xs text-grc-300">
+                            <span className="font-mono text-grc-200">{clause.clause_number}</span> {clause.title}
+                            <span className="text-grc-500"> · {clause.routes.join(', ')}</span>
+                          </p>
+                        ))}
+                      </div>
+                    )) : <p className="text-grc-400 text-xs">No clauses yet. Link clauses directly, or link a control that is mapped to clauses.</p>}
+                  </div>
                 </div>
               </div>
             </section>
@@ -470,8 +532,8 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
                           {period.has_file && <button type="button" onClick={() => download(period)} className="ui-button ui-button-secondary text-xs"><Download className="w-3.5 h-3.5" /> {period.file_name}</button>}
                           {period.external_link && <a href={period.external_link} target="_blank" rel="noreferrer" className="ui-button ui-button-secondary text-xs"><ExternalLink className="w-3.5 h-3.5" /> Open link</a>}
                           {period.document_title && <span className="text-xs text-grc-300 flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> {period.document_number} {period.document_title}</span>}
-                          {isAdmin && index === 0 && confirmReopen !== period.id && (
-                            <button type="button" onClick={() => setConfirmReopen(period.id)} className="ui-button ui-button-ghost text-xs" title="Admin only: undo this submission"><RotateCcw className="w-3.5 h-3.5" /> Reopen</button>
+                          {index === 0 && confirmReopen !== period.id && (
+                            <button type="button" onClick={() => setConfirmReopen(period.id)} className="ui-button ui-button-ghost text-xs" title="Admin only: undo this submission" {...lockUnless(isAdmin, 'Only an Admin can reopen a submission')}><RotateCcw className="w-3.5 h-3.5" /> Reopen</button>
                           )}
                         </div>
                       </div>
@@ -502,7 +564,7 @@ export const EvidenceRegister: React.FC<EvidenceRegisterProps> = ({ evidence, me
             <p className="text-grc-200">Delete <span className="font-semibold text-white">{pendingDelete.name}</span>? This cannot be undone. It also removes:</p>
             <ul className="list-disc pl-5 text-grc-300 space-y-1">
               <li>its whole submission history{pendingDelete.submitted_count ? ` (${pendingDelete.submitted_count} submitted period${pendingDelete.submitted_count === 1 ? '' : 's'})` : ''} and uploaded files</li>
-              <li>{(pendingDelete.linked_controls ?? pendingDelete.controls?.length) || 0} control link(s)</li>
+              <li>{(pendingDelete.linked_controls ?? pendingDelete.controls?.length) || 0} control link(s) and its direct clause links</li>
             </ul>
             <p className="text-xs text-grc-400">The deleted record is kept in the Application Audit Trail.</p>
             <ErrorBanner message={pendingDelete.error || ''} />

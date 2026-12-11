@@ -79,6 +79,15 @@ export class ComplianceController {
     }
   }
 
+  // GET /compliance/requirements/options
+  static async listRequirementOptions(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(await ComplianceService.listRequirementOptions());
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // Requirements / Clauses
   static async getRequirementById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {

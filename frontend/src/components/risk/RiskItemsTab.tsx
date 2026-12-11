@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { lockUnless } from '../../utils/access';
 import { AlertOctagon, CheckCircle2, Clock, ListChecks, Plus } from 'lucide-react';
 import { MetricCard } from '../common/MetricCard';
 import { DataTable } from '../common/DataTable';
@@ -124,11 +125,9 @@ export const RiskItemsTab: React.FC<{
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <RiskExcelControls onImported={() => { load(); onDataChanged(); }} />
-          {canEdit && (
-            <button onClick={() => setOpen({ id: null, mode: 'edit' })} className={primaryButtonClass}>
-              <Plus className="w-4 h-4" /> New Risk Item
-            </button>
-          )}
+          <button onClick={() => setOpen({ id: null, mode: 'edit' })} className={primaryButtonClass} {...lockUnless(canEdit)}>
+            <Plus className="w-4 h-4" /> New Risk Item
+          </button>
         </div>
       </div>
 

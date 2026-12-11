@@ -21,6 +21,15 @@ export const defaultThresholds: Partial<Record<RiskRating, [number, number]>> = 
   critical: [20, 25],
 };
 
+/**
+ * Number of levels on each axis of the matrix (3 for a 3x3, 5 for a 5x5). Factor ratings and the
+ * resulting likelihood and impact are capped at this level.
+ */
+export const matrixSize = (matrix?: Partial<RiskScoringMatrix> | null): number => {
+  const levels = Array.isArray(matrix?.likelihood_levels) ? matrix!.likelihood_levels!.length : 0;
+  return levels >= 2 && levels <= 5 ? levels : 5;
+};
+
 /** Highest band whose minimum the score reaches; bands without a range are skipped. */
 export const ratingForScore = (
   score: number,
@@ -39,8 +48,9 @@ export const calculateRiskScoreAndRating = (
   impact: number,
   matrix?: Partial<RiskScoringMatrix> | null
 ): ScoreCalculationResult => {
-  const l = Math.max(1, Math.min(5, Number(likelihood) || 1));
-  const i = Math.max(1, Math.min(5, Number(impact) || 1));
+  const size = matrixSize(matrix);
+  const l = Math.max(1, Math.min(size, Number(likelihood) || 1));
+  const i = Math.max(1, Math.min(size, Number(impact) || 1));
 
   const method = matrix?.calculation_method || 'multiplication';
   const score = Number((method === 'addition' ? l + i : l * i).toFixed(2));
@@ -121,12 +131,14 @@ export const scoreFactors = (
     defs.some(def => def.is_enabled !== false && factors[def.factor_key] !== undefined && factors[def.factor_key] !== null);
   if (!hasValue(definitions.likelihoodFactors) && !hasValue(definitions.impactFactors)) return null;
 
-  const likelihood = excelRound(calculateSubFactorAverage(
+  // A rating above the matrix size (for example a 5 kept from before a switch to 3x3) counts as the top level.
+  const size = matrixSize(definitions.matrix);
+  const likelihood = Math.min(size, excelRound(calculateSubFactorAverage(
     factors, definitions.likelihoodFactors, definitions.matrix?.factor_calculation_method || 'equal_average'
-  ));
-  const impact = excelRound(calculateSubFactorAverage(
+  )));
+  const impact = Math.min(size, excelRound(calculateSubFactorAverage(
     factors, definitions.impactFactors, definitions.matrix?.impact_factor_method || 'maximum'
-  ));
+  )));
   const { score, rating } = calculateRiskScoreAndRating(likelihood, impact, definitions.matrix);
   return { likelihood, impact, score, rating };
 };

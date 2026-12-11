@@ -1,6 +1,6 @@
-import { query } from '../db';
+import { query, withTransaction } from '../db';
 import { logAuditTrail } from '../middleware/audit';
-import { EvidenceService, normaliseFrequency } from './evidenceService';
+import { EvidenceService, idList, normaliseFrequency, replaceLinks } from './evidenceService';
 
 const isActiveFilter = (value?: string) => value && value !== 'all' && value !== 'undefined' && value !== 'null';
 const EVIDENCE_STATUSES = ['up_to_date', 'due_soon', 'overdue', 'awaiting'];
@@ -52,6 +52,7 @@ export class ControlService {
     const result = await query(`
       SELECT c.*, owner.full_name AS control_owner_name, business.full_name AS business_owner_name,
         COUNT(DISTINCT crl.framework_requirement_id)::int AS framework_coverage,
+        COALESCE(ARRAY_AGG(DISTINCT f.code) FILTER (WHERE f.code IS NOT NULL), '{}') AS frameworks,
         COUNT(DISTINCT cel.evidence_id)::int AS evidence_count,
         MAX(ct.test_date) AS latest_test_date,
         MAX(ct.next_test_date) AS latest_next_test_date
@@ -59,6 +60,8 @@ export class ControlService {
       LEFT JOIN users owner ON owner.id = c.control_owner_id
       LEFT JOIN users business ON business.id = c.business_owner_id
       LEFT JOIN control_requirement_links crl ON crl.control_id = c.id AND crl.mapping_status = 'approved'
+      LEFT JOIN framework_requirements mapped ON mapped.id = crl.framework_requirement_id
+      LEFT JOIN frameworks f ON f.id = mapped.framework_id
       LEFT JOIN control_evidence_links cel ON cel.control_id = c.id
       LEFT JOIN control_tests ct ON ct.control_id = c.id
       WHERE ${conditions.join(' AND ')}
@@ -88,7 +91,7 @@ export class ControlService {
     if (!control.rows[0]) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
 
     const [mappings, evidence, tests, risks, history] = await Promise.all([
-      query(`SELECT crl.*, fr.clause_number, fr.title AS requirement_title, f.code AS framework_code, f.name AS framework_name
+      query(`SELECT crl.*, fr.clause_number, fr.title AS requirement_title, f.id AS framework_id, f.code AS framework_code, f.name AS framework_name
         FROM control_requirement_links crl JOIN framework_requirements fr ON fr.id = crl.framework_requirement_id
         JOIN frameworks f ON f.id = fr.framework_id WHERE crl.control_id = $1 ORDER BY f.code, fr.clause_number`, [id]),
       query(`SELECT e.*, s.status, s.open_due_date, s.last_period_end, d.title AS document_title, d.document_number, d.repository_web_url
@@ -118,7 +121,25 @@ export class ControlService {
       data.control_type || null, data.implementation_status || 'not_implemented', data.control_owner_id || null,
       data.business_owner_id || null, data.test_frequency || null, data.next_test_date || null, user?.userId || null]);
     await this.log(user, 'CREATE_CONTROL', result.rows[0].id, code, undefined, result.rows[0]);
+    if (data.requirement_ids !== undefined) await this.setRequirementLinks(result.rows[0].id, data.requirement_ids, user);
     return result.rows[0];
+  }
+
+  /** Makes the control map to exactly these clauses, from any number of frameworks. */
+  static async setRequirementLinks(controlId: string, requirementIds: any, user: any): Promise<{ added: string[]; removed: string[] }> {
+    const ids = idList(requirementIds, 'requirement_ids') || [];
+    const control = (await query('SELECT control_code FROM controls WHERE id = $1', [controlId])).rows[0];
+    if (!control) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
+    const found = ids.length ? (await query('SELECT COUNT(*)::int AS n FROM framework_requirements WHERE id = ANY($1::uuid[])', [ids])).rows[0].n : 0;
+    if (found !== ids.length) throw Object.assign(new Error('One or more clauses do not exist.'), { statusCode: 400 });
+    const changes = await withTransaction(client => replaceLinks(client, 'control_requirement_links', 'control_id', controlId, 'framework_requirement_id', ids,
+      `INSERT INTO control_requirement_links (control_id, framework_requirement_id, mapping_status, mapping_source, created_by)
+       VALUES ($1, $2, 'approved', 'manual', $3)
+       ON CONFLICT (control_id, framework_requirement_id) DO UPDATE SET mapping_status = 'approved'`, user?.userId || null));
+    if (changes.added.length || changes.removed.length) {
+      await this.log(user, 'SET_CONTROL_REQUIREMENTS', controlId, control.control_code, { removed: changes.removed }, { added: changes.added });
+    }
+    return changes;
   }
 
   static async updateControl(id: string, data: any, user: any): Promise<any> {
@@ -126,6 +147,7 @@ export class ControlService {
     if (!before.rows[0]) throw Object.assign(new Error('Control not found'), { statusCode: 404 });
     const allowed = ['control_name', 'description', 'control_objective', 'control_category', 'control_type', 'implementation_status', 'control_owner_id', 'business_owner_id', 'test_frequency', 'next_test_date', 'is_active'];
     if (data.control_name !== undefined && !String(data.control_name).trim()) throw Object.assign(new Error('Control name is required'), { statusCode: 400 });
+    if (data.requirement_ids !== undefined) await this.setRequirementLinks(id, data.requirement_ids, user);
     const fields = allowed.filter((field) => data[field] !== undefined);
     if (!fields.length) return before.rows[0];
     // Blank strings clear optional values; dates and IDs must be NULL rather than ''.
@@ -196,7 +218,10 @@ export class ControlService {
       u.full_name AS owner_name, d.title AS document_title, d.document_number, d.repository_web_url,
       fr.clause_number AS requirement_clause, f.code AS requirement_framework,
       COUNT(DISTINCT cel.control_id)::int AS linked_controls,
-      (SELECT COUNT(DISTINCT ce.requirement_id)::int FROM clause_evidence_v ce WHERE ce.evidence_id = e.id) AS linked_clauses
+      (SELECT COUNT(DISTINCT ce.requirement_id)::int FROM clause_evidence_v ce WHERE ce.evidence_id = e.id) AS linked_clauses,
+      (SELECT COALESCE(ARRAY_AGG(DISTINCT lf.code ORDER BY lf.code), '{}') FROM clause_evidence_v ce
+        JOIN framework_requirements lr ON lr.id = ce.requirement_id JOIN frameworks lf ON lf.id = lr.framework_id
+        WHERE ce.evidence_id = e.id) AS frameworks
       FROM evidence e JOIN evidence_status_v s ON s.evidence_id = e.id
       LEFT JOIN users u ON u.id = e.owner_id LEFT JOIN documents d ON d.id = e.document_id
       LEFT JOIN framework_requirements fr ON fr.id = e.requirement_id LEFT JOIN frameworks f ON f.id = fr.framework_id
@@ -225,6 +250,10 @@ export class ControlService {
     // Dates, files and links belong to periods now (see EvidenceService); only the requirement itself is edited here.
     const allowed = ['name', 'description', 'evidence_type', 'document_id', 'refresh_frequency', 'owner_id'];
     if (data.refresh_frequency !== undefined) data = { ...data, refresh_frequency: normaliseFrequency(data.refresh_frequency) ?? '' };
+    const links = await EvidenceService.setLinks(id, { control_ids: data.control_ids, requirement_ids: data.requirement_ids }, user);
+    if (Object.values(links).some(change => change.added.length || change.removed.length)) {
+      await this.log(user, 'SET_EVIDENCE_LINKS', id, before.name, null, links);
+    }
     const fields = allowed.filter(field => data[field] !== undefined);
     if (!fields.length) return before;
     // Blank strings clear optional values; dates and IDs must be NULL rather than ''.

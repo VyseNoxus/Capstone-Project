@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { lockUnless } from '../../utils/access';
 import { Check, Edit, Pencil, Trash2, X } from 'lucide-react';
 import { Column } from '../common/DataTable';
 import { StatusBadge } from '../common/StatusBadge';
 import { RiskRating, RiskScoringFactor, RiskScoringMatrix } from '../../types';
-import { factorsOf, levelLabel, ratingLabel, scoreFactors } from '../../utils/riskScoring';
+import { factorsOf, levelLabel, matrixSize, ratingLabel, scoreFactors } from '../../utils/riskScoring';
 
 /** Shared building blocks for the risk tabs, so the register, items and exceptions look alike. */
 
@@ -115,6 +116,7 @@ export const FactorScoringInput: React.FC<{
   const group = (type: 'likelihood' | 'impact') => {
     const defs = factorsOf(factors, type);
     const levels = type === 'likelihood' ? matrix?.likelihood_levels : matrix?.impact_levels;
+    const scale = Array.from({ length: matrixSize(matrix) }, (_, index) => index + 1);
     return (
       <div className="space-y-2">
         <p className="text-[11px] font-semibold uppercase text-grc-400">{type === 'likelihood' ? 'Likelihood factors' : 'Impact factors'}</p>
@@ -127,8 +129,8 @@ export const FactorScoringInput: React.FC<{
                 <span className="text-xs font-semibold text-grc-200">{factor.name}</span>
                 <span className={`text-[11px] ${selected ? 'text-grc-400' : 'text-amber-300 font-semibold'}`}>{selected ? `${selected} - ${levelLabel(selected, levels)}` : 'Not rated'}</span>
               </div>
-              <div className="grid grid-cols-5 gap-1" role="group" aria-label={`${title}: ${factor.name}`}>
-                {[1, 2, 3, 4, 5].map(level => (
+              <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${scale.length}, minmax(0, 1fr))` }} role="group" aria-label={`${title}: ${factor.name}`}>
+                {scale.map(level => (
                   <button
                     key={level}
                     type="button"
@@ -216,6 +218,7 @@ export const ScoringSummary: React.FC<{
   const rows = (type: 'likelihood' | 'impact') => factorsOf(factors, type).map(f => {
     const level = values?.[f.code];
     const levels = type === 'likelihood' ? matrix?.likelihood_levels : matrix?.impact_levels;
+    const scale = Array.from({ length: matrixSize(matrix) }, (_, index) => index + 1);
     return (
       <div key={f.code} className="flex items-center justify-between gap-2 text-xs" title={level ? f.level_criteria?.[String(level)] : undefined}>
         <span className="text-grc-300">{f.name}</span>
@@ -388,16 +391,12 @@ export function riskRecordColumns<T>(options: {
       sortable: false,
       accessor: r => (
         <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
-          {options.canEdit(r) && (
-            <button type="button" onClick={() => options.onEdit(r)} className="ui-button ui-button-icon ui-button-warning" title="Edit">
-              <Edit className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {options.canDelete && (
-            <button type="button" onClick={() => options.onDelete(r)} className="ui-button ui-button-icon ui-button-danger" title="Delete">
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button type="button" onClick={() => options.onEdit(r)} className="ui-button ui-button-icon ui-button-warning" title="Edit" {...lockUnless(options.canEdit(r))}>
+            <Edit className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={() => options.onDelete(r)} className="ui-button ui-button-icon ui-button-danger" title="Delete" {...lockUnless(options.canDelete, 'Only Admin and GRC users can do this')}>
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
         </div>
       ),
     },

@@ -13,6 +13,7 @@ import { ControlsPage } from './pages/ControlsPage';
 import { AuditTrailPage } from './pages/AuditTrailPage';
 import { ExecutiveOverviewPage } from './pages/ExecutiveOverviewPage';
 import { RISK_VIEWS, RiskView } from './types';
+import { APP_MODULES, canViewModule, homeModuleFor } from './utils/access';
 import { ShieldCheck } from 'lucide-react';
 
 type ModuleTab = 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
@@ -25,12 +26,17 @@ const isOneOf = <T extends string>(value: string | null, allowed: readonly T[], 
 const MainApp: React.FC = () => {
   const { user, token, isLoading } = useAuth();
   const { theme } = useTheme();
-  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), ['home', 'executive', 'governance', 'risk', 'compliance', 'documents', 'audit_trail'], 'home'));
+  // The Executive Overview is the main page; roles without it land on the first module they can open.
+  const [currentTab, setCurrentTab] = useState<ModuleTab>(() => isOneOf(sessionStorage.getItem('grc_current_tab'), APP_MODULES, 'executive'));
   const [governanceView, setGovernanceView] = useState<GovernanceView>(() => isOneOf(sessionStorage.getItem('grc_governance_view'), ['dashboard', 'activities', 'audits', 'drafting'], 'dashboard'));
   const [riskView, setRiskView] = useState<RiskView>(() => isOneOf(sessionStorage.getItem('grc_risk_view'), RISK_VIEWS, 'dashboard'));
   const [complianceView, setComplianceView] = useState<ComplianceView>(() => isOneOf(sessionStorage.getItem('grc_compliance_view'), ['dashboard', 'library', 'controls', 'evidence'], 'dashboard'));
 
   useEffect(() => { sessionStorage.setItem('grc_current_tab', currentTab); }, [currentTab]);
+  // A module the signed-in role cannot open (after switching persona, or from a saved tab) is never shown.
+  useEffect(() => {
+    if (user && !canViewModule(user.role, currentTab)) setCurrentTab(homeModuleFor(user.role));
+  }, [user, currentTab]);
   useEffect(() => { sessionStorage.setItem('grc_governance_view', governanceView); }, [governanceView]);
   useEffect(() => { sessionStorage.setItem('grc_risk_view', riskView); }, [riskView]);
   useEffect(() => { sessionStorage.setItem('grc_compliance_view', complianceView); }, [complianceView]);
@@ -50,9 +56,14 @@ const MainApp: React.FC = () => {
     return <LoginPage />;
   }
 
+  /** Opens a module only if the role may; links on dashboards and notifications go through here. */
+  const navigate = (tab: string) => {
+    if ((APP_MODULES as string[]).includes(tab) && canViewModule(user.role, tab as ModuleTab)) setCurrentTab(tab as ModuleTab);
+  };
+
   const pageHeaders: Record<string, { title: string; subtitle: string }> = {
     home: {
-      title: 'GRC Operations Overview',
+      title: 'GRC Overview',
       subtitle: 'Aggregated GRC calendar and real-time alert notifications'
     },
     executive: {
@@ -65,7 +76,7 @@ const MainApp: React.FC = () => {
     },
     risk: {
       title: 'Enterprise Risk Management',
-      subtitle: '5x5 risk heat map, configurable scoring matrix, treatment workflows, remarks history, risk assessments, risk items, and risk exceptions'
+      subtitle: 'Risk heat map, configurable scoring matrix (3x3 to 5x5), treatment workflows, remarks history, risk assessments, risk items, and risk exceptions'
     },
     compliance: {
       title: 'Regulatory & Framework Compliance',
@@ -81,7 +92,8 @@ const MainApp: React.FC = () => {
     }
   };
 
-  const currentHeader = pageHeaders[currentTab] || pageHeaders.home;
+  const currentHeader = pageHeaders[currentTab] || pageHeaders.executive;
+  const allowed = canViewModule(user.role, currentTab);
 
   return (
     <div className={`flex min-h-screen theme-bg-primary theme-text-primary selection:bg-brand-500 selection:text-white ${theme}`}>
@@ -91,7 +103,7 @@ const MainApp: React.FC = () => {
         governanceView={governanceView}
         riskView={riskView}
         complianceView={complianceView}
-        onSelectTab={setCurrentTab}
+        onSelectTab={navigate}
         onSelectGovernanceView={(view) => {
           setCurrentTab('governance');
           setGovernanceView(view);
@@ -111,17 +123,13 @@ const MainApp: React.FC = () => {
         <Header
           title={currentHeader.title}
           subtitle={currentHeader.subtitle}
-          onNavigate={(module) => {
-            if (module === 'governance') setCurrentTab('governance');
-            else if (module === 'risk') setCurrentTab('risk');
-            else if (module === 'compliance') setCurrentTab('compliance');
-            else if (module === 'documents') setCurrentTab('documents');
-          }}
+          onNavigate={navigate}
         />
 
         <main className="flex-1 overflow-y-auto print:overflow-visible">
-          {currentTab === 'home' && <HomePage onNavigateTab={(tab) => setCurrentTab(tab as ModuleTab)} />}
-          {currentTab === 'executive' && <ExecutiveOverviewPage onNavigate={(tab) => setCurrentTab(tab)} />}
+          {!allowed ? null : <>
+          {currentTab === 'home' && <HomePage onNavigateTab={navigate} />}
+          {currentTab === 'executive' && <ExecutiveOverviewPage onNavigate={navigate} />}
           {currentTab === 'governance' && <GovernancePage activeTab={governanceView} onSelectTab={setGovernanceView} />}
           {currentTab === 'risk' && <RiskPage activeTab={riskView} onSelectTab={setRiskView} />}
           {currentTab === 'compliance' && (complianceView === 'dashboard' || complianceView === 'library') && <CompliancePage activeTab={complianceView} onSelectTab={setComplianceView} />}
@@ -129,6 +137,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'compliance' && complianceView === 'evidence' && <ControlsPage activeView="evidence" />}
           {currentTab === 'documents' && <DocumentTrackingPage />}
           {currentTab === 'audit_trail' && <AuditTrailPage />}
+          </>}
         </main>
       </div>
     </div>

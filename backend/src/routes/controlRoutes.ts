@@ -19,6 +19,7 @@ router.get('/controls/:id', authenticateJWT, ControlController.getControl);
 router.put('/controls/:id', authenticateJWT, managers, ControlController.updateControl);
 router.delete('/controls/:id', authenticateJWT, managers, ControlController.deleteControl);
 router.post('/controls/:id/requirements', authenticateJWT, managers, ControlController.addRequirementLink);
+router.put('/controls/:id/requirements', authenticateJWT, managers, ControlController.setRequirementLinks);
 router.delete('/controls/:id/requirements/:requirementId', authenticateJWT, managers, ControlController.removeRequirementLink);
 router.post('/controls/:id/risks', authenticateJWT, managers, ControlController.addRiskLink);
 router.post('/controls/:id/evidence', authenticateJWT, editors, ControlController.linkEvidence);

@@ -23,6 +23,7 @@ router.post('/frameworks/import-csv', authenticateJWT, requireRoles(['admin', 'g
 router.post('/frameworks/extract-file', authenticateJWT, requireRoles(['admin', 'grc_user']), upload.single('file'), validateUploadedFile, ComplianceController.extractFile);
 
 // Requirements / Clauses
+router.get('/requirements/options', authenticateJWT, ComplianceController.listRequirementOptions);
 router.get('/requirements/:id', authenticateJWT, ComplianceController.getRequirementById);
 router.put('/requirements/:id/assessment', authenticateJWT, requireRoles(['admin', 'grc_user']), ComplianceController.updateAssessment);
 

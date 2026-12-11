@@ -17,7 +17,35 @@ import { logAuditTrail } from '../middleware/audit';
 import { EvidenceService, normaliseFrequency, removeStoredFile } from './evidenceService';
 import { selectFrameworkParser } from './frameworkParserService';
 import { ImportTable, MappingSuggestion, applyMapping, readImportTables, suggestMapping } from './frameworkImportService';
-import { extractPdfText } from './pdfExtractionService';
+import { PdfItem, extractPdf, itemsToPlainText } from './pdfExtractionService';
+import { CcopOverride, parseCcop } from './ccopStructuredParser';
+import { StructuredRequirement } from './isoStructuredParsers';
+
+/** The reviewed assessability decisions used for the built-in CCoP, applied to imported copies too. */
+const readCcopOverrides = (): Record<string, CcopOverride> => {
+  const candidates = [
+    path.resolve(__dirname, '../../../database/frameworks/classification/ccop-assessability.json'),
+    path.resolve(__dirname, '../../database/frameworks/classification/ccop-assessability.json'),
+    path.resolve(process.cwd(), 'database/frameworks/classification/ccop-assessability.json')
+  ];
+  const file = candidates.find(candidate => fs.existsSync(candidate));
+  if (!file) return {};
+  try {
+    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { overrides?: Record<string, CcopOverride> }).overrides || {};
+  } catch {
+    return {};
+  }
+};
+
+/** Structured CCoP extraction, or null when the document does not follow the CCoP layout. */
+const parseStructuredCcop = (items: PdfItem[]): StructuredRequirement[] | null => {
+  try {
+    const { requirements } = parseCcop(items, readCcopOverrides());
+    return requirements.length > 0 ? requirements : null;
+  } catch {
+    return null;
+  }
+};
 
 export class ComplianceService {
   private static readonly lifecycleStatuses: FrameworkLifecycleStatus[] = ['draft', 'active', 'superseded', 'archived'];
@@ -422,16 +450,20 @@ export class ComplianceService {
       // Add clauses if provided
       if (Array.isArray(clauses) && clauses.length > 0) {
         let sortOrder = 1;
-        for (const clause of clauses) {
+        const idByClause = new Map<string, string>();
+        for (const clause of clauses as Array<Partial<FrameworkRequirement> & { purpose?: string | null; is_assessable?: boolean; parent_clause?: string | null }>) {
           if (!clause.clause_number?.trim() || !clause.title?.trim() || !clause.description?.trim()) {
             const err: any = new Error('Each framework requirement must include clause_number, title, and description');
             err.statusCode = 422;
             throw err;
           }
+          // Structured imports name their parent heading by clause number; headings come first.
+          const parentId = clause.parent_requirement_id || (clause.parent_clause ? idByClause.get(clause.parent_clause) : null) || null;
+          const isHeading = clause.requirement_type === 'heading';
 
           const reqInsert = await client.query<FrameworkRequirement>(`
-            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used, requirement_statement)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+            INSERT INTO framework_requirements (framework_id, clause_number, title, description, category, subcategory, sort_order, parent_requirement_id, section_reference, section_title, requirement_level, requirement_type, source_page, source_section, source_file_name, parser_used, requirement_statement, purpose, is_assessable)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
             RETURNING id
           `, [
             framework.id,
@@ -441,7 +473,7 @@ export class ComplianceService {
             clause.category || null,
             clause.subcategory || null,
             sortOrder++,
-            clause.parent_requirement_id || null,
+            parentId,
             clause.section_reference || null,
             clause.section_title || null,
             clause.requirement_level || null,
@@ -450,16 +482,21 @@ export class ComplianceService {
             clause.source_section || null,
             clause.source_file_name || null,
             clause.parser_used || null,
-            clause.requirement_statement ?? (clause.description || clause.title)
+            clause.requirement_statement !== undefined ? clause.requirement_statement : (isHeading ? null : (clause.description || clause.title)),
+            clause.purpose || null,
+            clause.is_assessable !== undefined ? clause.is_assessable !== false : !isHeading
           ]);
 
           const reqId = reqInsert.rows[0].id;
+          idByClause.set(clause.clause_number.trim(), reqId);
 
-          // Create default unassessed record
-          await client.query(`
-            INSERT INTO compliance_assessments (requirement_id, applicability, compliance_status, assessment_date)
-            VALUES ($1, 'applicable', 'not_assessed', CURRENT_DATE)
-          `, [reqId]);
+          // Create default unassessed record (headings and informational text are never assessed)
+          if (clause.is_assessable !== false && !isHeading) {
+            await client.query(`
+              INSERT INTO compliance_assessments (requirement_id, applicability, compliance_status, assessment_date)
+              VALUES ($1, 'applicable', 'not_assessed', CURRENT_DATE)
+            `, [reqId]);
+          }
 
           // Index into framework_clause_embeddings for RAG retrieval
           const fullContent = `${clause.clause_number} ${clause.title} ${clause.description || ''} ${clause.category || ''}`;
@@ -540,10 +577,12 @@ export class ComplianceService {
     req.linked_documents = docRes.rows;
 
     // 3. Evidence Tab
-    // Uploaded on this clause, or proving a control mapped to it (marked with via_control_code).
+    // Uploaded on this clause, linked to it in the Evidence Register, or proving a control mapped to
+    // it (marked with via_control_code).
     const evRes = await query<Evidence>(`
       SELECT DISTINCT ON (e.id) e.*, es.status, es.open_due_date, es.last_period_end, es.last_submitted_at,
-        c.id AS via_control_id, c.control_code AS via_control_code, c.control_name AS via_control_name
+        c.id AS via_control_id, c.control_code AS via_control_code, c.control_name AS via_control_name,
+        COALESCE(e.requirement_id = $1, FALSE) AS uploaded_here
       FROM clause_evidence_v ce
       JOIN evidence e ON e.id = ce.evidence_id
       JOIN evidence_status_v es ON es.evidence_id = e.id
@@ -1099,6 +1138,24 @@ export class ComplianceService {
     });
   }
 
+  /**
+   * Every assessable clause of every framework, with only the fields a picker needs, so controls
+   * and evidence can be linked to clauses from several frameworks at once.
+   */
+  static async listRequirementOptions(): Promise<{ frameworks: any[]; requirements: any[] }> {
+    const [frameworks, requirements] = await Promise.all([
+      query(`SELECT id, code, name, version FROM frameworks ORDER BY name`),
+      query(`SELECT fr.id, fr.framework_id, f.code AS framework_code, fr.clause_number, fr.title,
+          parent.clause_number AS section_number, parent.title AS section_title
+        FROM framework_requirements fr
+        JOIN frameworks f ON f.id = fr.framework_id
+        LEFT JOIN framework_requirements parent ON parent.id = fr.parent_requirement_id
+        WHERE fr.is_assessable = TRUE
+        ORDER BY f.name, fr.sort_order, fr.clause_number`)
+    ]);
+    return { frameworks: frameworks.rows, requirements: requirements.rows };
+  }
+
   // =========================================================================
   // 7. MULTI-FORMAT FILE IMPORT PIPELINE (CSV, XLSX, PDF) & RAG SEARCH
   // =========================================================================
@@ -1124,6 +1181,10 @@ export class ComplianceService {
       source_section?: string;
       source_file_name?: string;
       parser_used?: string;
+      requirement_statement?: string | null;
+      purpose?: string | null;
+      is_assessable?: boolean;
+      parent_clause?: string | null;
     }>;
     warnings: string[];
   }> {
@@ -1143,6 +1204,10 @@ export class ComplianceService {
       source_section?: string;
       source_file_name?: string;
       parser_used?: string;
+      requirement_statement?: string | null;
+      purpose?: string | null;
+      is_assessable?: boolean;
+      parent_clause?: string | null;
     }> = [];
     const warnings: string[] = [];
 
@@ -1168,10 +1233,13 @@ export class ComplianceService {
     } else if (ext === '.pdf') {
       const dataBuffer = fs.readFileSync(filePath);
       let pdfData: { text: string; numPages: number };
+      let pdfItems: PdfItem[] = [];
       try {
         // Layout-aware extraction: keeps table cells apart and removes headers/footers, so titles are
         // not glued to their text and words are not split.
-        pdfData = await extractPdfText(dataBuffer);
+        const extraction = await extractPdf(dataBuffer);
+        pdfItems = extraction.items;
+        pdfData = { text: itemsToPlainText(extraction.items), numPages: extraction.numPages };
       } catch (parseErr: any) {
         const err: any = new Error(`PDF parsing failed: ${parseErr.message}. The file may be corrupted or password-protected.`);
         err.statusCode = 422;
@@ -1192,12 +1260,38 @@ export class ComplianceService {
       warnings.push('PDF clause extraction is deterministic and requires human review before saving.');
       kind = 'pdf';
       const parser = selectFrameworkParser(parserChoice, text, customExample);
-      parserUsed = parser.name;
-      clauses = parser.parse(text).map(clause => ({
-        ...clause,
-        source_file_name: originalName,
-        parser_used: parser.name
-      }));
+      // A CCoP document goes through the same structured parser as the built-in CCoP, so an import
+      // gets the same chapters, sections, titles and assessability. The line parser is the fallback
+      // for documents that are laid out differently.
+      const structured = parser.name === 'ccop' ? parseStructuredCcop(pdfItems) : null;
+      if (structured) {
+        parserUsed = 'ccop_structured';
+        clauses = structured.map(requirement => ({
+          clause_number: requirement.clause_number,
+          title: requirement.title,
+          description: requirement.description,
+          requirement_statement: requirement.requirement_statement,
+          purpose: requirement.purpose ?? null,
+          category: requirement.category,
+          subcategory: requirement.subcategory,
+          section_reference: requirement.section_reference,
+          section_title: requirement.section_title,
+          requirement_level: requirement.requirement_level,
+          requirement_type: requirement.requirement_type,
+          is_assessable: requirement.is_assessable,
+          parent_clause: requirement.parent_clause ?? null,
+          source_page: requirement.source_page,
+          source_file_name: originalName,
+          parser_used: 'ccop_structured'
+        }));
+      } else {
+        parserUsed = parser.name;
+        clauses = parser.parse(text).map(clause => ({
+          ...clause,
+          source_file_name: originalName,
+          parser_used: parser.name
+        }));
+      }
 
       if (clauses.length === 0) {
         warnings.push('No structurally consistent clauses were found. Review the source or choose a different parser profile.');

@@ -80,12 +80,12 @@ export const RiskExcelControls: React.FC<{ onImported: () => void }> = ({ onImpo
         <button type="button" onClick={() => download('export')} disabled={!!busy} className="ui-button ui-button-secondary" title="Download all risk records as an Excel workbook">
           <Download className="w-3.5 h-3.5" /> {busy === 'export' ? 'Exporting...' : 'Export'}
         </button>
-        {canImport && (
+        {(
           <>
-            <button type="button" onClick={() => download('template')} disabled={!!busy} className="ui-button ui-button-ghost" title="Download a blank workbook with the expected columns">
+            <button type="button" onClick={() => download('template')} disabled={!!busy || !canImport} className="ui-button ui-button-ghost" title="Download a blank workbook with the expected columns">
               <FileSpreadsheet className="w-3.5 h-3.5" /> Template
             </button>
-            <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className="ui-button ui-button-secondary">
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy || !canImport} className="ui-button ui-button-secondary" title={canImport ? undefined : 'Only Admin and GRC users can do this'}>
               <Upload className="w-3.5 h-3.5" /> {busy === 'stage' ? 'Reading...' : 'Import'}
             </button>
             <input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e => pickFile(e.target.files?.[0])} />

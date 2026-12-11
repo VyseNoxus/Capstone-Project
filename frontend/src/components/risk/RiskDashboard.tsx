@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { RiskDeviation, RiskItem, RiskRating, RiskScoringMatrix } from '../../types';
 import { RiskHeatMap } from './RiskHeatMap';
-import { activeRatings, ratingLabel } from '../../utils/riskScoring';
+import { activeRatings, matrixSize, maxMatrixScore, ratingLabel } from '../../utils/riskScoring';
 
 /**
  * Risk Management dashboard. Every figure comes from the Risk Items working list (plus Risk
@@ -84,6 +84,7 @@ export const RiskDashboard: React.FC<{
   const label = (rating: RiskRating) => ratingLabel(rating, matrix);
   // Bands the active matrix uses, highest first (a matrix may switch off Medium High).
   const RATINGS = useMemo(() => [...activeRatings(matrix)].reverse() as RiskRating[], [matrix]);
+  const maxScore = maxMatrixScore(matrix);
 
   const d = useMemo(() => {
     const today = new Date(new Date().toDateString()).getTime();
@@ -93,7 +94,8 @@ export const RiskDashboard: React.FC<{
 
     // Heat map cells: open items with a current likelihood and impact.
     const cells = new Map<string, { likelihood: number; impact: number; count: number; risks: Array<{ id: string; risk_code: string; risk_name: string; rating: string }> }>();
-    for (let l = 1; l <= 5; l++) for (let i = 1; i <= 5; i++) cells.set(`${l}-${i}`, { likelihood: l, impact: i, count: 0, risks: [] });
+    const size = matrixSize(matrix);
+    for (let l = 1; l <= size; l++) for (let i = 1; i <= size; i++) cells.set(`${l}-${i}`, { likelihood: l, impact: i, count: 0, risks: [] });
     let unscored = 0;
     open.forEach(item => {
       const cell = cells.get(`${Math.round(Number(item.current_likelihood))}-${Math.round(Number(item.current_impact))}`);
@@ -157,7 +159,7 @@ export const RiskDashboard: React.FC<{
         byRating: exceptionRatings,
       },
     };
-  }, [items, deviations]);
+  }, [items, deviations, matrix]);
 
   const severe = d.byRating.critical + d.byRating.high;
   const ratingMax = Math.max(1, ...RATINGS.map(r => d.byRating[r]));
@@ -231,9 +233,9 @@ export const RiskDashboard: React.FC<{
             ) : (
               <div className="space-y-3 text-xs">
                 {([['Inherent (before controls)', d.reduction.inherent!, 'var(--ex-neutral)'], ['Current (after controls)', d.reduction.current!, 'var(--ex-series)']] as const).map(([name, value, color]) => (
-                  <div key={name} className="flex items-center gap-3" title={`${name}: average ${value} out of 25`}>
+                  <div key={name} className="flex items-center gap-3" title={`${name}: average ${value} out of ${maxScore}`}>
                     <span className="w-40 shrink-0 ex-text">{name}</span>
-                    <span className="flex-1 h-[14px] ex-grid-25"><span className="ex-bar block h-full" style={{ width: `${(value / 25) * 100}%`, background: color }} /></span>
+                    <span className="flex-1 h-[14px] ex-grid-25"><span className="ex-bar block h-full" style={{ width: `${(value / maxScore) * 100}%`, background: color }} /></span>
                     <span className="w-10 shrink-0 text-right ex-strong font-semibold tabular-nums">{value}</span>
                   </div>
                 ))}
@@ -250,7 +252,7 @@ export const RiskDashboard: React.FC<{
 
       {/* What needs attention */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <Panel className="xl:col-span-7" title="Top open risk items" subtitle="Highest current score (out of 25). A ring marks the inherent score where recorded.">
+        <Panel className="xl:col-span-7" title="Top open risk items" subtitle={`Highest current score (out of ${maxScore}). A ring marks the inherent score where recorded.`}>
           {d.top.length === 0 ? <p className="ex-muted text-xs">No scored open risk items.</p> : (
             <div className="space-y-3">
               {d.top.map(item => {
@@ -265,8 +267,8 @@ export const RiskDashboard: React.FC<{
                       </p>
                     </div>
                     <div className="flex-1 h-[14px] relative ex-grid-25">
-                      <div className="ex-bar h-full" style={{ width: `${(Number(item.current_score) / 25) * 100}%`, background: `var(--ex-r-${rating})` }} />
-                      {item.inherent_score != null && <span className="ex-ring absolute top-1/2" style={{ left: `${(Number(item.inherent_score) / 25) * 100}%` }} aria-hidden />}
+                      <div className="ex-bar h-full" style={{ width: `${(Number(item.current_score) / maxScore) * 100}%`, background: `var(--ex-r-${rating})` }} />
+                      {item.inherent_score != null && <span className="ex-ring absolute top-1/2" style={{ left: `${(Number(item.inherent_score) / maxScore) * 100}%` }} aria-hidden />}
                     </div>
                     <span className="w-16 shrink-0 text-right">
                       <span className="ex-strong font-semibold tabular-nums">{Number(item.current_score)}</span>

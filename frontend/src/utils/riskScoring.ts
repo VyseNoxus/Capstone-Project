@@ -46,6 +46,18 @@ export const factorsOf = (factors: RiskScoringFactor[], type: 'likelihood' | 'im
   return [...list].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
 };
 
+/** Levels on each axis (3 for a 3x3 matrix, 5 for a 5x5). Mirrors matrixSize in the backend engine. */
+export const matrixSize = (matrix?: Pick<RiskScoringMatrix, 'likelihood_levels'> | null): number => {
+  const levels = Array.isArray(matrix?.likelihood_levels) ? matrix!.likelihood_levels.length : 0;
+  return levels >= 2 && levels <= 5 ? levels : 5;
+};
+
+/** Highest score the matrix can produce: 9 on a 3x3 (L x I), 6 on a 3x3 (L + I). */
+export const maxMatrixScore = (matrix?: Pick<RiskScoringMatrix, 'likelihood_levels' | 'calculation_method'> | null): number => {
+  const size = matrixSize(matrix);
+  return matrix?.calculation_method === 'addition' ? size * 2 : size * size;
+};
+
 export const ratingLabel = (rating: string | null | undefined, matrix?: Pick<RiskScoringMatrix, 'rating_labels'> | null): string => {
   if (!rating) return '-';
   return matrix?.rating_labels?.[rating as RiskRating] || DEFAULT_RATING_LABELS[rating as RiskRating] || rating;
@@ -104,8 +116,9 @@ export const scoreFactors = (
   if (!rated) return null;
   const values = (defs: RiskScoringFactor[]) =>
     defs.map(f => ({ value: Math.max(1, Math.min(5, Number(ratings[f.code]) || 1)), weight: Number(f.weight) || 1 }));
-  const likelihood = Math.round(combine(values(likelihoodFactors), matrix?.factor_calculation_method || 'equal_average') + Number.EPSILON);
-  const impact = Math.round(combine(values(impactFactors), matrix?.impact_factor_method || 'maximum') + Number.EPSILON);
+  const size = matrixSize(matrix);
+  const likelihood = Math.min(size, Math.round(combine(values(likelihoodFactors), matrix?.factor_calculation_method || 'equal_average') + Number.EPSILON));
+  const impact = Math.min(size, Math.round(combine(values(impactFactors), matrix?.impact_factor_method || 'maximum') + Number.EPSILON));
   const score = matrix?.calculation_method === 'addition' ? likelihood + impact : likelihood * impact;
   return { likelihood, impact, score, rating: ratingForScore(score, matrix) };
 };

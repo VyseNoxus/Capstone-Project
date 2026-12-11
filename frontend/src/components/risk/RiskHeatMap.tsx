@@ -42,6 +42,11 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
   const getCellRating = (l: number, i: number): RiskRating =>
     ratingForScore(matrix?.calculation_method === 'addition' ? l + i : l * i, matrix);
 
+  // The grid follows the active matrix, so a 3x3 matrix shows 3 rows and 3 columns.
+  const likelihoodScale = [...likelihoodLevels].map(item => item.level).sort((a, b) => b - a);
+  const impactScale = [...impactLevels].map(item => item.level).sort((a, b) => a - b);
+  const gridColumns = { gridTemplateColumns: `repeat(${impactScale.length}, minmax(0, 1fr))` };
+
   const getCellData = (l: number, i: number) => {
     return heatmapData.find(d => d.likelihood === l && d.impact === i) || { count: 0, risks: [] };
   };
@@ -53,7 +58,7 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
     <div className="risk-heatmap p-6 rounded-xl bg-grc-900/60 border border-grc-700/80 backdrop-blur-sm shadow-sm flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h3 className="font-bold text-base text-white tracking-tight">5x5 Risk Heat Matrix</h3>
+          <h3 className="font-bold text-base text-white tracking-tight">{likelihoodScale.length}x{impactScale.length} Risk Heat Matrix</h3>
           <p className="text-xs text-grc-400">{subtitle}</p>
         </div>
         {selectedCell && (
@@ -72,17 +77,17 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
           Likelihood
         </div>
 
-        {/* 5x5 Grid */}
+        {/* Grid */}
         <div className="flex-1 space-y-2">
-          {[5, 4, 3, 2, 1].map((l) => {
+          {likelihoodScale.map((l) => {
             const lObj = likelihoodLevels.find(item => item.level === l) || { label: `Level ${l}` };
             return (
               <div key={l} className="flex items-center gap-2">
                 <div className="w-24 text-right text-[11px] font-medium text-grc-400 truncate" title={lObj.label}>
                   {l} - {lObj.label}
                 </div>
-                <div className="grid grid-cols-5 gap-2 flex-1">
-                  {[1, 2, 3, 4, 5].map((i) => {
+                <div className="grid gap-2 flex-1" style={gridColumns}>
+                  {impactScale.map((i) => {
                     const rating = getCellRating(l, i);
                     const cellData = getCellData(l, i);
                     const isSelected = selectedCell?.likelihood === l && selectedCell?.impact === i;
@@ -93,12 +98,12 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
                         onClick={() => onSelectCell && onSelectCell(isSelected ? null : { likelihood: l, impact: i })}
                         aria-pressed={isSelected}
                         title={`Likelihood ${l} x Impact ${i}: ${ratingLabel(rating, matrix)}`}
-                        className={`risk-rating-badge rating-${rating} risk-heat-cell h-14 !rounded-xl flex-col !gap-0 justify-center p-1 transition-all duration-150 ${
-                          cellData.count ? '' : 'opacity-60'
-                        } ${isSelected ? 'ring-2 ring-brand-400 shadow-lg scale-105 z-10 !opacity-100' : 'hover:scale-[1.02] hover:opacity-100'}`}
+                        className={`risk-heat-cell rating-${rating} h-14 rounded-xl flex flex-col justify-center items-center p-1 transition-transform duration-150 ${
+                          isSelected ? 'risk-heat-cell-selected' : 'hover:scale-[1.02]'
+                        }`}
                       >
                         <span className="text-lg font-bold leading-none">{cellData.count}</span>
-                        <span className="text-[10px] uppercase font-semibold opacity-75 mt-0.5 truncate max-w-full">{ratingLabel(rating, matrix)}</span>
+                        <span className="text-[10px] uppercase font-semibold mt-0.5 truncate max-w-full">{ratingLabel(rating, matrix)}</span>
                       </button>
                     );
                   })}
@@ -110,8 +115,8 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
           {/* X-Axis Header (Impact) */}
           <div className="flex items-center gap-2 pt-2 border-t border-grc-700/50">
             <div className="w-24" />
-            <div className="grid grid-cols-5 gap-2 flex-1 text-center text-[11px] font-medium text-grc-400">
-              {[1, 2, 3, 4, 5].map((i) => {
+            <div className="grid gap-2 flex-1 text-center text-[11px] font-medium text-grc-400" style={gridColumns}>
+              {impactScale.map((i) => {
                 const iObj = impactLevels.find(item => item.level === i) || { label: `Level ${i}` };
                 return (
                   <div key={i} className="truncate" title={iObj.label}>
@@ -131,7 +136,8 @@ export const RiskHeatMap: React.FC<RiskHeatMapProps> = ({
       {/* Legend */}
       <div className="mt-4 pt-4 border-t border-grc-700/60 flex flex-wrap items-center justify-center gap-3 text-xs">
         {legend.map(rating => (
-          <span key={rating} className={`risk-rating-badge rating-${rating} px-2.5 py-0.5 text-[11px]`}>
+          <span key={rating} className="inline-flex items-center gap-1.5 text-[11px] font-medium text-grc-300">
+            <span className={`risk-heat-swatch rating-${rating}`} aria-hidden="true" />
             {ratingLabel(rating, matrix)} ({thresholds[rating]?.[0]}-{thresholds[rating]?.[1]})
           </span>
         ))}

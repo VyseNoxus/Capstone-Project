@@ -23,6 +23,8 @@ interface Overview {
     unrated: number;
     rating_labels: Partial<Record<Rating, string>>;
     score_thresholds: Partial<Record<Rating, [number, number]>>;
+    matrix_size?: number;
+    max_score?: number;
     top_risks: Array<{ id: string; code: string; name: string; category: string; owner: string; current_score: number; current_rating: Rating; inherent_score: number | null; treatment_due: string | null; treatment_status: string | null }>;
     reduction: { risks_with_both_scores: number; avg_inherent: number | null; avg_current: number | null };
     exceptions: { active: number; expiring_30d: number };
@@ -255,6 +257,10 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
   }
 
   const { risk, compliance, governance, documents } = data;
+  // Bars are scaled to the active matrix: 25 on a 5x5, 9 on a 3x3.
+  const maxScore = risk.max_score || 25;
+  const tickStep = risk.matrix_size && maxScore === risk.matrix_size * risk.matrix_size ? risk.matrix_size : 2;
+  const scoreTicks = Array.from({ length: Math.floor(maxScore / tickStep) + 1 }, (_, index) => index * tickStep);
   const ratingLabel = (rating: Rating) => risk.rating_labels[rating] || RATING_DEFAULT_LABEL[rating];
   const tracked = risk.tracking.ratings; // highest first
   const trackedLabel = tracked.length === 1 ? ratingLabel(tracked[0])
@@ -370,7 +376,7 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
           <Card
             className="xl:col-span-8 ex-avoid-break"
             title="Top risk items"
-            subtitle="Open risk items with the highest current score (out of 25). A ring marks the inherent score before controls, where it has been recorded."
+            subtitle={`Open risk items with the highest current score (out of ${maxScore}). A ring marks the inherent score before controls, where it has been recorded.`}
             table={{
               head: ['Risk item', 'Owner', 'Current score', 'Rating', 'Inherent score', 'Remediation due'],
               rows: risk.top_risks.map(r => [`${r.code} ${r.name}`, r.owner, r.current_score, ratingLabel(r.current_rating), r.inherent_score ?? 'Not recorded', formatDate(r.treatment_due)]),
@@ -378,14 +384,14 @@ export const ExecutiveOverviewPage: React.FC<{ onNavigate: (tab: ModuleTab) => v
           >
             {risk.top_risks.length === 0 ? <p className="ex-muted text-sm">No scored open risk items.</p> : (
               <div className="space-y-3">
-                {risk.top_risks.map(r => <TopRiskRow key={r.id} risk={r} ratingLabel={ratingLabel} />)}
+                {risk.top_risks.map(r => <TopRiskRow key={r.id} risk={r} ratingLabel={ratingLabel} maxScore={maxScore} />)}
                 {/* Score axis: same columns as the rows, ticks placed at the gridline positions. */}
                 <div className="flex items-center gap-3 text-[11px] ex-muted tabular-nums" aria-hidden>
                   <div className="w-[40%] shrink-0" />
                   <div className="flex-1 flex items-center gap-2 min-w-0">
                     <div className="flex-1 relative h-4">
-                      {[0, 5, 10, 15, 20, 25].map(tick => (
-                        <span key={tick} className="absolute top-0" style={{ left: `${(tick / 25) * 100}%`, transform: tick === 0 ? 'none' : tick === 25 ? 'translateX(-100%)' : 'translateX(-50%)' }}>{tick}</span>
+                      {scoreTicks.map(tick => (
+                        <span key={tick} className="absolute top-0" style={{ left: `${(tick / maxScore) * 100}%`, transform: tick === 0 ? 'none' : tick === maxScore ? 'translateX(-100%)' : 'translateX(-50%)' }}>{tick}</span>
                       ))}
                     </div>
                     <span className="w-12 shrink-0" />
@@ -678,7 +684,7 @@ const StackPart: React.FC<{ value: number; color: string; last: boolean; lines: 
   return <div {...tip} className={`h-full outline-none ${last ? 'ex-bar' : ''}`} style={{ flexGrow: value, flexBasis: 0, background: color, minWidth: 4 }} />;
 };
 
-const TopRiskRow: React.FC<{ risk: Overview['risk']['top_risks'][number]; ratingLabel: (rating: Rating) => string }> = ({ risk, ratingLabel }) => {
+const TopRiskRow: React.FC<{ risk: Overview['risk']['top_risks'][number]; ratingLabel: (rating: Rating) => string; maxScore: number }> = ({ risk, ratingLabel, maxScore }) => {
   const tip = useTip([
     `${risk.code} ${risk.name}`,
     `Current score ${risk.current_score} (${ratingLabel(risk.current_rating)})`,
@@ -694,9 +700,9 @@ const TopRiskRow: React.FC<{ risk: Overview['risk']['top_risks'][number]; rating
       </div>
       <div className="flex-1 flex items-center gap-2 min-w-0">
         <div className="flex-1 h-[14px] relative ex-grid-25">
-          <div className="ex-bar h-full" style={{ width: `${(risk.current_score / 25) * 100}%`, background: `var(--ex-r-${risk.current_rating})` }} />
+          <div className="ex-bar h-full" style={{ width: `${(risk.current_score / maxScore) * 100}%`, background: `var(--ex-r-${risk.current_rating})` }} />
           {risk.inherent_score !== null && (
-            <span className="ex-ring absolute top-1/2" style={{ left: `${(risk.inherent_score / 25) * 100}%` }} aria-hidden />
+            <span className="ex-ring absolute top-1/2" style={{ left: `${(risk.inherent_score / maxScore) * 100}%` }} aria-hidden />
           )}
         </div>
         <span className="w-12 shrink-0 text-right">

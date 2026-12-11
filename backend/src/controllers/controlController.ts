@@ -59,6 +59,10 @@ export class ControlController {
     } catch (error) { next(error); }
   }
 
+  static async setRequirementLinks(req: Request, res: Response, next: NextFunction) {
+    try { res.json(await ControlService.setRequirementLinks(req.params.id, req.body.requirement_ids, req.user)); } catch (error) { next(error); }
+  }
+
   static async removeRequirementLink(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       await ControlService.removeRequirementLink(req.params.id, req.params.requirementId, req.user);

@@ -10,11 +10,13 @@ import {
   LogOut,
   ChevronRight,
   ChevronDown,
+  Lock,
   Sparkles
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { UserRole, RiskView } from '../../types';
 import { api } from '../../services/api';
+import { AppModule, NO_ACCESS_MESSAGE, canViewModule } from '../../utils/access';
 
 interface SidebarProps {
   currentTab: 'home' | 'executive' | 'governance' | 'risk' | 'compliance' | 'documents' | 'audit_trail';
@@ -42,35 +44,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [counts, setCounts] = useState({ audits: 0, activities: 0, policies: 0, risks: 0, deviations: 0, riskAssessments: 0, riskItems: 0, frameworks: 0 });
 
   useEffect(() => {
+    // Only ask for the modules this role can open; the others would be refused.
+    const role = user?.role;
+    const ifAllowed = <T,>(module: AppModule, load: () => Promise<T>): Promise<T | null> =>
+      (canViewModule(role, module) ? load().catch(() => null) : Promise.resolve(null));
     const loadCounts = async () => {
-      try {
-        const [auditsRes, activitiesRes, policiesRes, risksRes, deviationsRes, frameworksRes, riskAssessmentsRes, riskItemsRes] = await Promise.all([
-          api.getAudits(),
-          api.getActivities(),
-          api.getPolicyDrafts(),
-          api.getRisks(),
-          api.getDeviations(),
-          api.getFrameworks(),
-          api.getRiskAssessmentExercises(),
-          api.getRiskItems({ status: 'open_all' })
-        ]);
-        setCounts({
-          audits: auditsRes.audits?.length || 0,
-          activities: activitiesRes.activities?.length || 0,
-          policies: policiesRes.drafts?.length || 0,
-          risks: risksRes.risks?.length || 0,
-          deviations: deviationsRes.deviations?.length || 0,
-          riskAssessments: riskAssessmentsRes.assessments?.length || 0,
-          riskItems: riskItemsRes.items?.length || 0,
-          frameworks: frameworksRes.frameworks?.length || 0
-        });
-      } catch (error) {
-        console.error('Failed to load sidebar navigation counts:', error);
-      }
+      const [auditsRes, activitiesRes, policiesRes, risksRes, deviationsRes, frameworksRes, riskAssessmentsRes, riskItemsRes] = await Promise.all([
+        ifAllowed('governance', () => api.getAudits()),
+        ifAllowed('governance', () => api.getActivities()),
+        ifAllowed('governance', () => api.getPolicyDrafts()),
+        ifAllowed('risk', () => api.getRisks()),
+        ifAllowed('risk', () => api.getDeviations()),
+        ifAllowed('compliance', () => api.getFrameworks()),
+        ifAllowed('risk', () => api.getRiskAssessmentExercises()),
+        ifAllowed('risk', () => api.getRiskItems({ status: 'open_all' }))
+      ]);
+      setCounts({
+        audits: auditsRes?.audits?.length || 0,
+        activities: activitiesRes?.activities?.length || 0,
+        policies: policiesRes?.drafts?.length || 0,
+        risks: risksRes?.risks?.length || 0,
+        deviations: deviationsRes?.deviations?.length || 0,
+        riskAssessments: riskAssessmentsRes?.assessments?.length || 0,
+        riskItems: riskItemsRes?.items?.length || 0,
+        frameworks: frameworksRes?.frameworks?.length || 0
+      });
     };
 
     loadCounts();
-  }, []);
+  }, [user?.role]);
 
   useEffect(() => {
     setExpandedModule(currentTab === 'governance' || currentTab === 'risk' || currentTab === 'compliance' ? currentTab : null);
@@ -127,6 +129,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
     viewer: { label: 'Internal Auditor (Viewer)', color: 'bg-purple-500/20 text-purple-300 border-purple-500/30' }
   };
 
+  /** A module the role cannot open: shown greyed out with a lock, and not clickable. */
+  const lockedItem = (text: string, Icon: React.ElementType) => (
+    <button
+      type="button"
+      disabled
+      aria-disabled="true"
+      title={NO_ACCESS_MESSAGE}
+      className="sidebar-parent sidebar-locked w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-grc-500 opacity-50 cursor-not-allowed"
+    >
+      <span className="flex items-center gap-3"><Icon className="w-5 h-5" /> {text}</span>
+      <Lock className="w-3.5 h-3.5" aria-label="No access" />
+    </button>
+  );
+
+  const topLink = (tab: SidebarProps['currentTab'], text: string, Icon: React.ElementType) => {
+    if (!canViewModule(user?.role, tab)) return lockedItem(text, Icon);
+    const active = currentTab === tab;
+    return (
+      <button
+        onClick={() => {
+          setExpandedModule(null);
+          onSelectTab(tab);
+        }}
+        aria-current={active ? 'page' : undefined}
+        className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+          active ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
+        }`}
+      >
+        <Icon className={`w-5 h-5 ${active ? 'text-white' : 'text-grc-400'}`} />
+        {text}
+      </button>
+    );
+  };
+
   const userRole = (user?.role || 'viewer') as UserRole;
   const currentRoleConfig = roleLabels[userRole] || roleLabels.viewer;
 
@@ -151,36 +187,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="px-3 py-1.5 text-[11px] font-semibold text-grc-400 uppercase tracking-wider">
             GRC Modules
           </div>
-          <button
-            onClick={() => {
-              setExpandedModule(null);
-              onSelectTab('home');
-            }}
-            aria-current={currentTab === 'home' ? 'page' : undefined}
-            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              currentTab === 'home' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
-            }`}
-          >
-            <Home className={`w-5 h-5 ${currentTab === 'home' ? 'text-white' : 'text-grc-400'}`} />
-            Home
-          </button>
-          <button
-            onClick={() => {
-              setExpandedModule(null);
-              onSelectTab('executive');
-            }}
-            aria-current={currentTab === 'executive' ? 'page' : undefined}
-            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              currentTab === 'executive' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
-            }`}
-          >
-            <PresentationIcon className={`w-5 h-5 ${currentTab === 'executive' ? 'text-white' : 'text-grc-400'}`} />
-            Executive Overview
-          </button>
+          {topLink('executive', 'Executive Overview', PresentationIcon)}
+          {topLink('home', 'GRC Overview', Home)}
           {modules.map((item) => {
             const Icon = item.icon;
             const isActive = currentTab === item.id;
-            const isExpanded = expandedModule === item.id;
+            const allowed = canViewModule(user?.role, item.id);
+            const isExpanded = allowed && expandedModule === item.id;
+            if (!allowed) return <div key={item.id}>{lockedItem(item.label, Icon)}</div>;
             return (
               <div key={item.id}>
               <button
@@ -231,32 +245,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             );
           })}
-          <button
-            onClick={() => {
-              setExpandedModule(null);
-              onSelectTab('documents');
-            }}
-            aria-current={currentTab === 'documents' ? 'page' : undefined}
-            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              currentTab === 'documents' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
-            }`}
-          >
-            <FileText className={`w-5 h-5 ${currentTab === 'documents' ? 'text-white' : 'text-grc-400'}`} />
-            Document Tracking
-          </button>
-          <button
-            onClick={() => {
-              setExpandedModule(null);
-              onSelectTab('audit_trail');
-            }}
-            aria-current={currentTab === 'audit_trail' ? 'page' : undefined}
-            className={`sidebar-parent w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              currentTab === 'audit_trail' ? 'sidebar-parent-active bg-brand-600 text-white shadow-md shadow-brand-600/30' : 'text-grc-300 hover:text-white hover:bg-grc-800/80'
-            }`}
-          >
-            <History className={`w-5 h-5 ${currentTab === 'audit_trail' ? 'text-white' : 'text-grc-400'}`} />
-            Application Audit Trail
-          </button>
+          {topLink('documents', 'Document Tracking', FileText)}
+          {topLink('audit_trail', 'Application Audit Trail', History)}
         </nav>
       </div>
 

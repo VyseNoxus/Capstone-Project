@@ -1,3 +1,4 @@
+import { matrixSize } from '../utils/riskMatrixEngine';
 import { query } from '../db';
 import { RISK_RATINGS, RiskRating } from '../types';
 import { calculateDocumentStatus } from '../utils/dateForecast';
@@ -42,8 +43,11 @@ export class ExecutiveService {
   }
 
   private static async riskSummary() {
-    const matrix = (await query<{ rating_labels: Record<string, string> | null; score_thresholds: Record<string, [number, number]> | null }>(
-      'SELECT rating_labels, score_thresholds FROM risk_scoring_matrices WHERE is_active = TRUE LIMIT 1')).rows[0];
+    const matrix = (await query<{ rating_labels: Record<string, string> | null; score_thresholds: Record<string, [number, number]> | null; likelihood_levels: any; calculation_method: string | null }>(
+      'SELECT rating_labels, score_thresholds, likelihood_levels, calculation_method FROM risk_scoring_matrices WHERE is_active = TRUE LIMIT 1')).rows[0];
+    // Highest possible score on the active matrix: 25 on a 5x5, 9 on a 3x3 (Likelihood x Impact).
+    const size = matrixSize(matrix as any);
+    const maxScore = matrix?.calculation_method === 'addition' ? size * 2 : size * size;
     // Risk Items are the working list of risks being tracked; the Enterprise Risk Register is only the
     // repository of risk definitions. Every risk figure on the overview therefore comes from risk_items.
     const itemRows = (await query<any>(`
@@ -112,6 +116,8 @@ export class ExecutiveService {
       unrated,
       rating_labels: matrix?.rating_labels || {},
       score_thresholds: matrix?.score_thresholds || {},
+      matrix_size: size,
+      max_score: maxScore,
       top_risks: topRisks,
       reduction: {
         risks_with_both_scores: withInherent.length,

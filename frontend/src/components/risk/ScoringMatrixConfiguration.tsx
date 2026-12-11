@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { DEFAULT_FACTORS, DEFAULT_RATING_LABELS, DEFAULT_THRESHOLDS, METHOD_LABELS, ratingForScore } from '../../utils/riskScoring';
 import { canManageAssessments, fieldClass, labelClass } from './riskProgramme';
+import { lockUnless } from '../../utils/access';
 
 interface Props {
   matrix: RiskScoringMatrix | null;
@@ -32,11 +33,57 @@ const bandsFrom = (matrix: RiskScoringMatrix | null): Record<RiskRating, Band> =
   return result;
 };
 
-const levelsFrom = (levels: RiskScoringLevel[] | undefined, fallback: RiskScoringLevel[]) =>
-  fallback.map(def => {
-    const found = levels?.find(l => l.level === def.level);
-    return { level: def.level, label: found?.label || def.label, description: found?.description || '' };
+const levelsFrom = (levels: RiskScoringLevel[] | undefined, fallback: RiskScoringLevel[]) => {
+  const size = levels?.length && levels.length >= 3 && levels.length <= 5 ? levels.length : fallback.length;
+  return Array.from({ length: size }, (_, index) => {
+    const found = levels?.find(l => l.level === index + 1);
+    return { level: index + 1, label: found?.label || fallback[index]?.label || `Level ${index + 1}`, description: found?.description || '' };
   });
+};
+
+type Thresholds = Partial<Record<RiskRating, [number, number]>>;
+interface MatrixPreset {
+  size: 3 | 4 | 5;
+  summary: string;
+  likelihood: string[];
+  impact: string[];
+  /** Score bands for Likelihood x Impact and for Likelihood + Impact. */
+  bands: { multiplication: Thresholds; addition: Thresholds };
+}
+
+/** Ready-made matrices: one click fills in the levels, labels and score bands. */
+const PRESETS: MatrixPreset[] = [
+  {
+    size: 3,
+    summary: 'Low, Medium, High',
+    likelihood: ['Unlikely', 'Possible', 'Likely'],
+    impact: ['Minor', 'Moderate', 'Major'],
+    bands: {
+      multiplication: { low: [1, 2], medium: [3, 4], high: [5, 9] },
+      addition: { low: [2, 3], medium: [4, 4], high: [5, 6] },
+    },
+  },
+  {
+    size: 4,
+    summary: 'Low, Medium, High, Critical',
+    likelihood: ['Rare', 'Unlikely', 'Likely', 'Almost Certain'],
+    impact: ['Minor', 'Moderate', 'Major', 'Severe'],
+    bands: {
+      multiplication: { low: [1, 3], medium: [4, 6], high: [7, 11], critical: [12, 16] },
+      addition: { low: [2, 3], medium: [4, 5], high: [6, 7], critical: [8, 8] },
+    },
+  },
+  {
+    size: 5,
+    summary: 'Low to Critical (5 bands)',
+    likelihood: DEFAULT_LIKELIHOOD.map(level => level.label),
+    impact: DEFAULT_IMPACT.map(level => level.label),
+    bands: {
+      multiplication: { low: [1, 4], medium: [5, 9], medium_high: [10, 14], high: [15, 19], critical: [20, 25] },
+      addition: { low: [2, 3], medium: [4, 5], medium_high: [6, 7], high: [8, 9], critical: [10, 10] },
+    },
+  },
+];
 
 const sortFactors = (list: RiskScoringFactor[]) => [...list].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
 
@@ -77,6 +124,48 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
 
   const touch = () => { setIsDirty(true); setSaved(false); };
 
+  const size = likelihoodLevels.length;
+
+  /** Bands still matching the preset for the old method are switched to the preset for the new one. */
+  const changeMethod = (next: 'multiplication' | 'addition') => {
+    const preset = PRESETS.find(p => p.size === size);
+    const previous = preset?.bands[method === 'addition' ? 'addition' : 'multiplication'];
+    const unchanged = previous && RISK_RATINGS.every(rating => {
+      const range = previous[rating];
+      return range ? bands[rating].enabled && Number(bands[rating].min) === range[0] && Number(bands[rating].max) === range[1] : !bands[rating].enabled;
+    });
+    if (preset && unchanged) {
+      const thresholds = preset.bands[next];
+      setBands(current => {
+        const updated = { ...current };
+        RISK_RATINGS.forEach(rating => {
+          const range = thresholds[rating];
+          if (range) updated[rating] = { ...current[rating], enabled: true, min: String(range[0]), max: String(range[1]) };
+        });
+        return updated;
+      });
+    }
+    setMethod(next);
+    touch();
+  };
+
+  const applyPreset = (preset: MatrixPreset) => {
+    const thresholds = preset.bands[method === 'addition' ? 'addition' : 'multiplication'];
+    setBands(current => {
+      const next = { ...current };
+      RISK_RATINGS.forEach(rating => {
+        const range = thresholds[rating];
+        next[rating] = { enabled: Boolean(range), label: current[rating].label || DEFAULT_RATING_LABELS[rating], min: range ? String(range[0]) : '', max: range ? String(range[1]) : '' };
+      });
+      return next;
+    });
+    setLikelihoodLevels(preset.likelihood.map((label, index) => ({ level: index + 1, label, description: '' })));
+    setImpactLevels(preset.impact.map((label, index) => ({ level: index + 1, label, description: '' })));
+    if (/^Enterprise Cyber Risk Matrix \(\dx\d\)$/.test(name.trim()) || !name.trim()) setName(`Enterprise Cyber Risk Matrix (${preset.size}x${preset.size})`);
+    setError(null);
+    touch();
+  };
+
   const enabledBands = RISK_RATINGS.filter(r => bands[r].enabled);
   const thresholds = useMemo(() => {
     const result: Partial<Record<RiskRating, [number, number]>> = {};
@@ -102,7 +191,8 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
   }, [name, bands, factorList]);
 
   const previewMatrix = { score_thresholds: thresholds } as RiskScoringMatrix;
-  const maxScore = method === 'addition' ? 10 : 25;
+  const maxScore = method === 'addition' ? size * 2 : size * size;
+  const savedSize = matrix?.likelihood_levels?.length || 5;
   const gaps = useMemo(() => {
     const missing: number[] = [];
     for (let score = method === 'addition' ? 2 : 1; score <= maxScore; score++) {
@@ -178,9 +268,7 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">{type === 'likelihood' ? 'Likelihood' : 'Impact'} factors</h4>
-          {canManage && (
-            <button type="button" onClick={() => addFactor(type)} className="ui-button ui-button-ghost text-xs"><Plus className="w-3.5 h-3.5" /> Add factor</button>
-          )}
+          <button type="button" onClick={() => addFactor(type)} className="ui-button ui-button-ghost text-xs" {...lockUnless(canManage, 'Only Admin and GRC users can do this')}><Plus className="w-3.5 h-3.5" /> Add factor</button>
         </div>
         {factorList.filter(f => f.factor_type === type).map(factor => (
           <div key={factor.id} className={`rounded-xl border border-grc-700 bg-grc-900/40 ${factor.is_active ? '' : 'opacity-60'}`}>
@@ -210,11 +298,9 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
                 <input type="checkbox" checked={factor.is_active} disabled={disabled} onChange={e => setFactor(factor.id, { is_active: e.target.checked })} />
                 Active
               </label>
-              {canManage && (
-                <button type="button" onClick={() => removeFactor(factor)} className="ui-button ui-button-icon ui-button-danger" title="Remove factor">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <button type="button" onClick={() => removeFactor(factor)} className="ui-button ui-button-icon ui-button-danger" title="Remove factor" {...lockUnless(canManage, 'Only Admin and GRC users can do this')}>
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </div>
             {expanded === factor.id && (
               <div className="border-t border-grc-800 p-3 space-y-2">
@@ -270,19 +356,47 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
             Score = Likelihood {method === 'addition' ? '+' : 'x'} Impact. Saving re-scores every risk record.
           </p>
         </div>
-        {canManage && (
-          <div className="flex items-center gap-3">
-            {isDirty && <span className="text-xs font-medium text-amber-400">Unsaved changes</span>}
-            {saved && !isDirty && <span className="text-xs font-medium text-emerald-400">Saved</span>}
-            {isDirty && <button type="button" onClick={reset} className="ui-button ui-button-ghost">Discard</button>}
-            <button type="button" onClick={save} disabled={isSaving || !isDirty} className="ui-button ui-button-primary whitespace-nowrap">
-              <Check className="w-4 h-4" /> {isSaving ? 'Saving...' : 'Save Matrix'}
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-3">
+          {isDirty && <span className="text-xs font-medium text-amber-400">Unsaved changes</span>}
+          {saved && !isDirty && <span className="text-xs font-medium text-emerald-400">Saved</span>}
+          {isDirty && <button type="button" onClick={reset} className="ui-button ui-button-ghost">Discard</button>}
+          <button type="button" onClick={save} disabled={isSaving || !isDirty || !canManage} title={canManage ? undefined : 'Only Admin and GRC users can do this'} className="ui-button ui-button-primary whitespace-nowrap">
+            <Check className="w-4 h-4" /> {isSaving ? 'Saving...' : 'Save Matrix'}
+          </button>
+        </div>
       </div>
 
       {(error || (isDirty && validationError)) && <div className="theme-feedback-error rounded-xl p-3 text-xs">{error || validationError}</div>}
+
+      <div className="space-y-2">
+        <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">Start from a ready-made matrix</h4>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {PRESETS.map(preset => {
+            const current = size === preset.size;
+            return (
+              <button
+                key={preset.size}
+                type="button"
+                disabled={disabled}
+                onClick={() => applyPreset(preset)}
+                aria-pressed={current}
+                title={disabled ? 'Only Admin and GRC users can change the scoring matrix' : `Fill in a ${preset.size}x${preset.size} matrix: levels, labels and score bands`}
+                className={`rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${current ? 'border-brand-500 bg-brand-500/10' : 'border-grc-700 hover:border-grc-500 hover:bg-grc-800/60'}`}
+              >
+                <span className="flex items-center justify-between">
+                  <span className="text-sm font-bold theme-text-primary">{preset.size} x {preset.size}</span>
+                  {current && <span className="text-[10px] font-semibold uppercase text-brand-300">In use</span>}
+                </span>
+                <span className="mt-0.5 block text-[11px] theme-text-secondary">{preset.summary}; scores {method === 'addition' ? `2 to ${preset.size * 2}` : `1 to ${preset.size * preset.size}`}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] theme-text-secondary">
+          A preset fills in the levels, labels and score bands below; adjust anything before saving.
+          {size < savedSize && ` Ratings above ${size} on existing records count as ${size} after you save.`}
+        </p>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
         <div className="md:col-span-1">
@@ -291,7 +405,7 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
         </div>
         <div>
           <label className={labelClass}>Risk Score</label>
-          <select value={method} disabled={disabled} onChange={e => { setMethod(e.target.value as 'multiplication' | 'addition'); touch(); }} className={fieldClass}>
+          <select value={method} disabled={disabled} onChange={e => changeMethod(e.target.value as 'multiplication' | 'addition')} className={fieldClass}>
             <option value="multiplication">Likelihood x Impact</option>
             <option value="addition">Likelihood + Impact</option>
           </select>
@@ -351,15 +465,15 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
 
         <div className="space-y-2">
           <h4 className="text-xs font-bold uppercase tracking-wide text-grc-300">Preview</h4>
-          <div className="inline-grid grid-cols-[auto_repeat(5,2.75rem)] gap-1 text-[11px]">
-            {[5, 4, 3, 2, 1].map(l => (
+          <div className="inline-grid gap-1 text-[11px]" style={{ gridTemplateColumns: `auto repeat(${size}, 2.75rem)` }}>
+            {likelihoodLevels.map(level => level.level).reverse().map(l => (
               <React.Fragment key={l}>
                 <span className="pr-1 text-right text-grc-400 self-center" title={likelihoodLevels[l - 1]?.label}>L{l}</span>
-                {[1, 2, 3, 4, 5].map(i => {
+                {impactLevels.map(level => level.level).map(i => {
                   const score = method === 'addition' ? l + i : l * i;
                   const rating = validationError ? null : ratingForScore(score, previewMatrix);
                   return (
-                    <span key={i} className={`risk-rating-badge ${rating ? `rating-${rating}` : 'rating-none'} h-9 justify-center rounded-md font-mono`} title={rating ? bands[rating].label : ''}>
+                    <span key={i} className={`risk-heat-cell ${rating ? `rating-${rating}` : 'rating-none'} h-9 flex items-center justify-center rounded-md font-mono font-semibold`} title={rating ? bands[rating].label : ''}>
                       {score}
                     </span>
                   );
@@ -367,7 +481,7 @@ export const ScoringMatrixConfiguration: React.FC<Props> = ({ matrix, factors, o
               </React.Fragment>
             ))}
             <span />
-            {[1, 2, 3, 4, 5].map(i => <span key={i} className="text-center text-grc-400" title={impactLevels[i - 1]?.label}>I{i}</span>)}
+            {impactLevels.map(level => <span key={level.level} className="text-center text-grc-400" title={level.label}>I{level.level}</span>)}
           </div>
         </div>
       </div>

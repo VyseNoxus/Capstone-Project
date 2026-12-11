@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { lockUnless } from '../../utils/access';
 import { CheckCircle2, Edit, MessageSquare, Send, Trash2, XCircle } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
@@ -314,12 +315,10 @@ export const RiskRecordModal: React.FC<RiskRecordModalProps> = ({
       maxWidth="5xl"
       footer={mode === 'view' && record ? (
         <div className="flex items-center justify-end gap-2 w-full">
-          {canDelete && onDelete && (
-            <button type="button" onClick={() => onDelete(record)} className="ui-button ui-button-danger"><Trash2 className="w-3.5 h-3.5" /> Delete</button>
+          {onDelete && (
+            <button type="button" onClick={() => onDelete(record)} className="ui-button ui-button-danger" {...lockUnless(canDelete, 'Only Admin and GRC users can do this')}><Trash2 className="w-3.5 h-3.5" /> Delete</button>
           )}
-          {canEdit && (
-            <button type="button" onClick={() => setMode('edit')} className="ui-button ui-button-warning"><Edit className="w-3.5 h-3.5" /> Edit</button>
-          )}
+          <button type="button" onClick={() => setMode('edit')} className="ui-button ui-button-warning" {...lockUnless(canEdit)}><Edit className="w-3.5 h-3.5" /> Edit</button>
           <button type="button" onClick={onClose} className="ui-button ui-button-secondary">Close</button>
         </div>
       ) : undefined}

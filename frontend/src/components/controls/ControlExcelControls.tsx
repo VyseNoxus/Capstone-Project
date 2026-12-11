@@ -91,12 +91,12 @@ export const ControlExcelControls: React.FC<{ canImport: boolean; onImported: ()
       <button type="button" onClick={() => download('export')} disabled={!!busy} className="ui-button ui-button-secondary" title="Download the control library as the Existing Controls sheet">
         <Download className="w-3.5 h-3.5" /> {busy === 'export' ? 'Exporting...' : 'Export'}
       </button>
-      {canImport && (
+      {(
         <>
-          <button type="button" onClick={() => download('template')} disabled={!!busy} className="ui-button ui-button-ghost" title="Download a blank Existing Controls sheet with the expected columns">
+          <button type="button" onClick={() => download('template')} disabled={!!busy || !canImport} className="ui-button ui-button-ghost" title="Download a blank Existing Controls sheet with the expected columns">
             <FileSpreadsheet className="w-3.5 h-3.5" /> Template
           </button>
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy} className="ui-button ui-button-secondary" title="Import the Existing Controls sheet, e.g. from the risk workbook">
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy || !canImport} className="ui-button ui-button-secondary" title={canImport ? 'Import the Existing Controls sheet, e.g. from the risk workbook' : 'Your role has read-only access'}>
             <Upload className="w-3.5 h-3.5" /> {busy === 'stage' ? 'Reading...' : 'Import'}
           </button>
           <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="Choose a controls workbook to import" onChange={e => pickFile(e.target.files?.[0])} />

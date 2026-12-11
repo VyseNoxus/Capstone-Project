@@ -8,6 +8,7 @@ import { RiskRecordModal } from '../components/risk/RiskRecordModal';
 import { RiskExcelControls } from '../components/risk/RiskExcelControls';
 import { riskRecordColumns } from '../components/risk/riskUi';
 import { canDeleteRecords, canEditItems, primaryButtonClass } from '../components/risk/riskProgramme';
+import { lockUnless } from '../utils/access';
 import { api } from '../services/api';
 import { Risk, RiskAssessmentExercise, RiskDeviation, RiskItem, RiskScoringMatrix, RiskScoringFactor, RiskView } from '../types';
 import { RiskAssessmentsTab } from '../components/risk/RiskAssessmentsTab';
@@ -173,8 +174,8 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
     </div>
   );
 
-  const newRiskButton = canEdit && (
-    <button onClick={() => setRiskModal({ record: null, mode: 'edit' })} className={primaryButtonClass}>
+  const newRiskButton = (
+    <button onClick={() => setRiskModal({ record: null, mode: 'edit' })} className={primaryButtonClass} {...lockUnless(canEdit)}>
       <Plus className="w-4 h-4" /> New Risk
     </button>
   );
@@ -186,8 +187,8 @@ export const RiskPage: React.FC<RiskPageProps> = ({ activeTab, onSelectTab }) =>
       {activeTab === 'exceptions' && header(
         'Risk Exceptions',
         'Approved, time-bound exceptions to policy or control requirements, with their risk profile and compensating measures.',
-        canEdit && (
-          <button onClick={() => setExceptionModal({ id: null, mode: 'edit' })} className={primaryButtonClass}>
+        (
+          <button onClick={() => setExceptionModal({ id: null, mode: 'edit' })} className={primaryButtonClass} {...lockUnless(canEdit)}>
             <Plus className="w-4 h-4" /> Raise Risk Exception
           </button>
         )

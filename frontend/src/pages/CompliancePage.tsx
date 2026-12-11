@@ -31,6 +31,7 @@ import { FREQUENCY_OPTIONS } from '../components/controls/EvidenceRegister';
 import { api } from '../services/api';
 import { Framework, FrameworkRequirement, ComplianceStatus, GrcDocument } from '../types';
 import { useAuth } from '../contexts/AuthContext';
+import { READ_ONLY_MESSAGE, canEditModule, canViewModule, lockUnless } from '../utils/access';
 
 type ComplianceTab = 'dashboard' | 'library';
 
@@ -41,6 +42,9 @@ interface CompliancePageProps {
 
 export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSelectTab }) => {
   const { user } = useAuth();
+  // The Auditor reads everything here; Admin and GRC can change it. Buttons stay visible but greyed out.
+  const canEdit = canEditModule(user?.role, 'compliance');
+  const locked = lockUnless(canEdit, READ_ONLY_MESSAGE);
 
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [frameworks, setFrameworks] = useState<Framework[]>([]);
@@ -103,7 +107,8 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
       const [dashRes, fwRes, docsRes] = await Promise.all([
         api.getComplianceDashboard(),
         api.getFrameworks(),
-        api.getDocuments()
+        // Document Tracking is not open to every role; linked documents still show on each clause.
+        canViewModule(user?.role, 'documents') ? api.getDocuments().catch(() => ({ documents: [] })) : Promise.resolve({ documents: [] })
       ]);
       setDashboardData(dashRes);
       setFrameworks(fwRes.frameworks || []);
@@ -404,6 +409,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             }}
             className="ui-button ui-button-icon ui-button-warning"
             title="Edit Framework"
+            {...locked}
           >
             <Edit className="w-3.5 h-3.5" />
           </button>
@@ -414,6 +420,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             }}
             className="ui-button ui-button-icon ui-button-danger"
             title="Delete Framework"
+            {...locked}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -442,6 +449,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
           <button
             onClick={() => setIsCsvImportOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-grc-800 hover:bg-grc-700 text-grc-200 text-xs font-semibold flex items-center gap-1.5 border border-grc-700 transition-colors"
+            {...locked}
           >
             <Upload className="w-4 h-4 text-emerald-400" /> Import Framework
           </button>
@@ -754,6 +762,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
             {/* Tab 1: Assessment Form */}
             {isAssessable && reqDetailTab === 'assessment' && (
               <form onSubmit={handleUpdateAssessment} className="space-y-4 text-xs">
+                <fieldset disabled={!canEdit} className="space-y-4" title={canEdit ? undefined : READ_ONLY_MESSAGE}>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-semibold text-grc-300 uppercase mb-1">Applicability</label>
@@ -816,6 +825,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                     <Check className="w-4 h-4" /> Save Assessment & Log History
                   </button>
                 </div>
+                </fieldset>
               </form>
             )}
 
@@ -828,6 +838,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                   </p>
                   <button
                     onClick={() => setIsLinkDocModalOpen(true)}
+                    {...locked}
                     className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold flex items-center gap-1 shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" /> Map Document
@@ -856,6 +867,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                             onClick={() => handleUnlinkDocument(docLink.document_id)}
                             className="p-1.5 text-grc-400 hover:text-rose-400 rounded hover:bg-grc-700"
                             title="Unlink document"
+                            {...locked}
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -874,6 +886,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                   <p className="text-grc-400">Attach audit artifacts, screenshots, logs, or external links verifying control operation.</p>
                   <button
                     onClick={() => setIsAddEvidenceModalOpen(true)}
+                    {...locked}
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" /> Upload Evidence
@@ -899,7 +912,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                           <p className="text-[11px] text-grc-400">
                             {ev.via_control_code
                               ? <>Proves control <span className="font-semibold text-grc-200">{ev.via_control_code}</span>{ev.via_control_name ? ` (${ev.via_control_name})` : ''} · managed in the Evidence Register</>
-                              : 'Uploaded on this clause'}
+                              : ev.uploaded_here === false ? 'Linked to this clause in the Evidence Register' : 'Uploaded on this clause'}
                             {ev.open_due_date && <> · next due {new Date(String(ev.open_due_date).slice(0, 10) + 'T00:00:00').toLocaleDateString()}</>}
                             {ev.status === 'overdue' && <span className="text-rose-400"> · overdue, does not count as evidence until renewed</span>}
                             {ev.status === 'awaiting' && <span className="text-amber-300"> · nothing submitted yet</span>}
@@ -921,11 +934,12 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                               Link <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
-                          {!ev.via_control_code && (
+                          {!ev.via_control_code && ev.uploaded_here !== false && (
                             <button
                               onClick={() => handleDeleteEvidence(ev)}
                               className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
                               title="Delete Evidence"
+                              {...locked}
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -945,6 +959,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                   <p className="text-grc-400">Track deficiencies, remediation action plans, and target completion dates.</p>
                   <button
                     onClick={() => setIsAddGapModalOpen(true)}
+                    {...locked}
                     className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold flex items-center gap-1 shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" /> Log Compliance Gap
@@ -970,6 +985,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                               onClick={() => handleOpenEditGap(g)}
                               className="p-1 rounded bg-grc-900 hover:bg-amber-600/30 text-amber-300 text-xs border border-grc-700"
                               title="Edit Gap"
+                              {...locked}
                             >
                               <Edit className="w-3 h-3" />
                             </button>
@@ -977,6 +993,7 @@ export const CompliancePage: React.FC<CompliancePageProps> = ({ activeTab, onSel
                               onClick={() => handleDeleteGap(g)}
                               className="p-1 rounded bg-grc-900 hover:bg-rose-600/30 text-rose-300 text-xs border border-grc-700"
                               title="Delete Gap"
+                              {...locked}
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>

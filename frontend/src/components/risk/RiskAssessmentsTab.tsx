@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { lockUnless } from '../../utils/access';
 import { CalendarClock, CheckCircle2, ClipboardList, Edit, ListChecks, Plus, ShieldOff, Trash2 } from 'lucide-react';
 import { MetricCard } from '../common/MetricCard';
 import { DataTable, Column } from '../common/DataTable';
@@ -271,16 +272,12 @@ export const RiskAssessmentsTab: React.FC<{
       sortable: false,
       accessor: a => (
         <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
-          {canManage && (
-            <button onClick={() => openForm(a)} className="ui-button ui-button-icon ui-button-warning" title="Edit">
-              <Edit className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {canDelete && (
-            <button onClick={() => deleteAssessment(a)} className="ui-button ui-button-icon ui-button-danger" title="Delete">
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button onClick={() => openForm(a)} className="ui-button ui-button-icon ui-button-warning" title="Edit" {...lockUnless(canManage, 'Only Admin and GRC users can do this')}>
+            <Edit className="w-3.5 h-3.5" />
+          </button>
+          <button onClick={() => deleteAssessment(a)} className="ui-button ui-button-icon ui-button-danger" title="Delete" {...lockUnless(canDelete, 'Only Admin and GRC users can do this')}>
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
         </div>
       ),
     },
@@ -297,11 +294,9 @@ export const RiskAssessmentsTab: React.FC<{
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <RiskExcelControls onImported={() => { load(); onDataChanged(); }} />
-          {canManage && (
-            <button onClick={() => openForm('new')} className={primaryButtonClass}>
-              <Plus className="w-4 h-4" /> New Risk Assessment
-            </button>
-          )}
+          <button onClick={() => openForm('new')} className={primaryButtonClass} {...lockUnless(canManage, 'Only Admin and GRC users can do this')}>
+            <Plus className="w-4 h-4" /> New Risk Assessment
+          </button>
         </div>
       </div>
 
@@ -354,9 +349,7 @@ export const RiskAssessmentsTab: React.FC<{
               <RiskRatingBadge rating={detail.overall_rating} matrix={matrix} size="md" />
               <StatusBadge status={detail.status} size="md" />
               {isAssessmentOverdue(detail) && <StatusBadge status="overdue" size="md" />}
-              {canManage && (
-                <button onClick={() => openForm(detail)} className="ml-auto ui-button ui-button-secondary"><Edit className="w-3.5 h-3.5" /> Edit Assessment</button>
-              )}
+              <button onClick={() => openForm(detail)} className="ml-auto ui-button ui-button-secondary" {...lockUnless(canManage, 'Only Admin and GRC users can do this')}><Edit className="w-3.5 h-3.5" /> Edit Assessment</button>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
               {[

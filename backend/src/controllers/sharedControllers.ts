@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { canEditModule, visibleModules } from '../middleware/moduleAccess';
 import { CalendarService } from '../services/calendarService';
 import { NotificationService } from '../services/notificationService';
 import { AuditTrailService } from '../services/auditTrailService';
@@ -24,7 +25,24 @@ export class NotificationController {
   static async getNotifications(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const alerts = await NotificationService.getLiveAlerts(req.user?.userId);
-      res.json(alerts);
+      // Only alerts from modules the role can open.
+      const modules = visibleModules(req.user?.role) as string[];
+      if (canEditModule(req.user?.role, 'governance')) {
+        res.json(alerts);
+        return;
+      }
+      const notifications = alerts.notifications.filter(alert => modules.includes(alert.module));
+      res.json({
+        notifications,
+        summary: {
+          total: notifications.length,
+          critical: notifications.filter(alert => alert.severity === 'critical').length,
+          warning: notifications.filter(alert => alert.severity === 'warning').length,
+          info: notifications.filter(alert => alert.severity === 'info').length,
+          overdue_items: notifications.filter(alert => /overdue/i.test(alert.id)).length,
+          due_soon_items: notifications.filter(alert => /due-?soon/i.test(alert.id)).length
+        }
+      });
     } catch (err) {
       next(err);
     }

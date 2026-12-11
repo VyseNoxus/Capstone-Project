@@ -31,6 +31,36 @@ export const normaliseFrequency = (value: any): string | null => {
   throw fail(400, `Frequency must be one of: ${FREQUENCIES.join(', ')}.`);
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A list of record IDs from a request: undefined when not given, otherwise unique valid UUIDs. */
+export const idList = (value: any, what: string): string[] | undefined => {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw fail(400, `${what} must be a list.`);
+  const ids = [...new Set(value.map(item => String(item).trim()).filter(Boolean))];
+  const bad = ids.find(id => !UUID.test(id));
+  if (bad) throw fail(400, `${what} contains an invalid ID: ${bad}`);
+  return ids;
+};
+
+/**
+ * Makes a link table hold exactly the given IDs for one owner record: removes the others and adds
+ * the missing ones. Returns what was added and removed, for the audit trail.
+ */
+export const replaceLinks = async (
+  client: Db,
+  table: 'control_requirement_links' | 'control_evidence_links' | 'evidence_requirement_links',
+  ownerColumn: string, ownerId: string, targetColumn: string, targetIds: string[],
+  insertSql: string, userId: string | null
+): Promise<{ added: string[]; removed: string[] }> => {
+  const current = (await client.query(`SELECT ${targetColumn} AS id FROM ${table} WHERE ${ownerColumn} = $1`, [ownerId])).rows.map((row: any) => String(row.id));
+  const removed = current.filter((id: string) => !targetIds.includes(id));
+  const added = targetIds.filter(id => !current.includes(id));
+  if (removed.length) await client.query(`DELETE FROM ${table} WHERE ${ownerColumn} = $1 AND ${targetColumn} = ANY($2::uuid[])`, [ownerId, removed]);
+  for (const id of added) await client.query(insertSql, [ownerId, id, userId]);
+  return { added, removed };
+};
+
 /** Deletes an uploaded file, but only one stored inside the uploads folder. */
 export const removeStoredFile = async (filePath?: string | null): Promise<void> => {
   if (!filePath) return;
@@ -104,12 +134,39 @@ export class EvidenceService {
       query(`SELECT c.id, c.control_code, c.control_name, c.implementation_status
         FROM control_evidence_links cel JOIN controls c ON c.id = cel.control_id
         WHERE cel.evidence_id = $1 ORDER BY c.control_code`, [id]),
-      query(`SELECT DISTINCT fr.id, f.code AS framework_code, fr.clause_number, fr.title, c.control_code AS via_control_code
+      query(`SELECT DISTINCT fr.id, f.id AS framework_id, f.code AS framework_code, f.name AS framework_name, fr.clause_number, fr.title,
+          c.control_code AS via_control_code, (ce.via_control_id IS NULL) AS is_direct, (fr.id = $2::uuid) AS is_upload_clause
         FROM clause_evidence_v ce JOIN framework_requirements fr ON fr.id = ce.requirement_id
         JOIN frameworks f ON f.id = fr.framework_id LEFT JOIN controls c ON c.id = ce.via_control_id
-        WHERE ce.evidence_id = $1 ORDER BY f.code, fr.clause_number`, [id])
+        WHERE ce.evidence_id = $1 ORDER BY f.code, fr.clause_number`, [id, evidence.requirement_id || null])
     ]);
     return { ...evidence, periods: periods.rows, controls: controls.rows, clauses: clauses.rows };
+  }
+
+  /**
+   * Sets which controls the evidence proves and which clauses it supports directly, across any
+   * frameworks. A list that is not given is left alone. The clause the evidence was uploaded on
+   * always stays linked.
+   */
+  static async setLinks(evidenceId: string, data: { control_ids?: any; requirement_ids?: any }, user: any, client: Db = db): Promise<Record<string, { added: string[]; removed: string[] }>> {
+    const controlIds = idList(data.control_ids, 'control_ids');
+    const requirementIds = idList(data.requirement_ids, 'requirement_ids');
+    const changes: Record<string, { added: string[]; removed: string[] }> = {};
+    if (controlIds) {
+      const found = (await client.query('SELECT COUNT(*)::int AS n FROM controls WHERE id = ANY($1::uuid[])', [controlIds])).rows[0].n;
+      if (found !== controlIds.length) throw fail(400, 'One or more controls do not exist.');
+      changes.controls = await replaceLinks(client, 'control_evidence_links', 'evidence_id', evidenceId, 'control_id', controlIds,
+        `INSERT INTO control_evidence_links (evidence_id, control_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT (control_id, evidence_id) DO NOTHING`, user?.userId || null);
+    }
+    if (requirementIds) {
+      const found = (await client.query('SELECT COUNT(*)::int AS n FROM framework_requirements WHERE id = ANY($1::uuid[])', [requirementIds])).rows[0].n;
+      if (found !== requirementIds.length) throw fail(400, 'One or more clauses do not exist.');
+      const uploadedOn = (await client.query('SELECT requirement_id FROM evidence WHERE id = $1', [evidenceId])).rows[0]?.requirement_id;
+      const keep = uploadedOn && !requirementIds.includes(uploadedOn) ? [...requirementIds, uploadedOn] : requirementIds;
+      changes.clauses = await replaceLinks(client, 'evidence_requirement_links', 'evidence_id', evidenceId, 'requirement_id', keep,
+        `INSERT INTO evidence_requirement_links (evidence_id, requirement_id, linked_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, user?.userId || null);
+    }
+    return changes;
   }
 
   /** Creates an evidence requirement and its first open period. */
@@ -129,10 +186,7 @@ export class EvidenceService {
         INSERT INTO evidence_periods (evidence_id, period_start, period_end, due_date, status)
         VALUES ($1, $2, $3, COALESCE($4::date, $3::date + ${DEFAULT_DUE_AFTER_DAYS}), 'pending')`,
         [evidence.id, orNull(data.period_start), data.period_end, orNull(data.due_date)]);
-      for (const controlId of Array.isArray(data.control_ids) ? data.control_ids : []) {
-        await client.query(`INSERT INTO control_evidence_links (control_id, evidence_id, linked_by) VALUES ($1, $2, $3)
-          ON CONFLICT (control_id, evidence_id) DO NOTHING`, [controlId, evidence.id, user?.userId || null]);
-      }
+      await this.setLinks(evidence.id, { control_ids: data.control_ids, requirement_ids: data.requirement_ids }, user, client);
       await this.sync(evidence.id, client);
       return evidence;
     });

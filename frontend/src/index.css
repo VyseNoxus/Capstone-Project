@@ -85,6 +85,10 @@
 .ui-button-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
 .ui-button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
 .ui-button:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Any button a role cannot use, or that is busy, reads as greyed out (see utils/access.ts lockUnless). */
+button:disabled:not(.ui-button) { opacity: 0.45; cursor: not-allowed; }
+button[aria-disabled="true"] { cursor: not-allowed; }
+fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { cursor: not-allowed; opacity: 0.7; }
 .light .ui-button-secondary { background: #fff; border-color: #cbd5e1; color: #334155; }
 .light .ui-button-secondary:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
 .light .ui-button-warning { background: #ffedd5; border-color: #fdba74; color: #9a3412; }
@@ -226,6 +230,10 @@
 .light .theme-sidebar .sidebar-parent-active svg { color: #1d4ed8 !important; }
 .light .theme-sidebar .sidebar-parent:not(.sidebar-parent-active):hover { background-color: #f1f5f9 !important; color: #1e3a8a !important; }
 .light .theme-sidebar .sidebar-parent:not(.sidebar-parent-active):hover svg { color: #1d4ed8 !important; }
+/* Modules the role cannot open: no hover highlight, in either theme. */
+.theme-sidebar .sidebar-parent.sidebar-locked:hover,
+.light .theme-sidebar .sidebar-parent.sidebar-locked:not(.sidebar-parent-active):hover { background-color: transparent !important; color: inherit !important; }
+.light .theme-sidebar .sidebar-parent.sidebar-locked:not(.sidebar-parent-active):hover svg { color: inherit !important; }
 .light .theme-sidebar .sidebar-child { color: #475569 !important; background-color: transparent !important; }
 .light .theme-sidebar .sidebar-child:hover { background-color: #f1f5f9 !important; color: #1e3a8a !important; }
 .light .theme-sidebar .sidebar-child-active { background-color: #dbeafe !important; color: #1e40af !important; border-left-color: #1d4ed8 !important; font-weight: 600; }
@@ -294,6 +302,16 @@
 .light .risk-rating-badge.rating-high { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
 .light .risk-rating-badge.rating-critical { background: #b91c1c; border-color: #991b1b; color: #ffffff; }
 .light .risk-rating-badge.rating-none { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
+/* Heat matrix: every cell is a solid fill from one scale, in both themes, whether or not it holds risks. */
+.risk-heat-cell, .risk-heat-swatch { border: 1px solid rgba(15, 23, 42, 0.18); }
+.risk-heat-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 0.2rem; }
+.risk-heat-cell.rating-low, .risk-heat-swatch.rating-low { background: #15803d; color: #ffffff; }
+.risk-heat-cell.rating-medium, .risk-heat-swatch.rating-medium { background: #facc15; color: #422006; }
+.risk-heat-cell.rating-medium_high, .risk-heat-swatch.rating-medium_high { background: #fb923c; color: #431407; }
+.risk-heat-cell.rating-high, .risk-heat-swatch.rating-high { background: #dc2626; color: #ffffff; }
+.risk-heat-cell.rating-critical, .risk-heat-swatch.rating-critical { background: #7f1d1d; color: #ffffff; }
+.risk-heat-cell.rating-none, .risk-heat-swatch.rating-none { background: #64748b; color: #ffffff; }
+.risk-heat-cell-selected { outline: 3px solid #3b82f6; outline-offset: 2px; position: relative; z-index: 10; }
 
 .light .data-table { background: #ffffff; border-color: #d9e2ec; box-shadow: var(--shadow-card); }
 .light .data-table > div:first-child,

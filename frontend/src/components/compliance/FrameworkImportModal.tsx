@@ -51,6 +51,19 @@ interface ExtractedClause {
   category?: string;
   subcategory?: string;
   sort_order?: number;
+  // Set by the structured CCoP parser; passed through unchanged so the saved framework keeps its
+  // chapters, sections and which provisions are assessable.
+  requirement_statement?: string | null;
+  purpose?: string | null;
+  section_reference?: string;
+  section_title?: string;
+  requirement_level?: number;
+  requirement_type?: string;
+  is_assessable?: boolean;
+  parent_clause?: string | null;
+  source_page?: number;
+  source_file_name?: string;
+  parser_used?: string;
 }
 
 interface ClauseSection {
@@ -244,9 +257,12 @@ export const FrameworkImportModal: React.FC<FrameworkImportModalProps> = ({
         category: metadata.category.trim(),
         authority_body: metadata.authority_body.trim(),
         requirements: clauses.map((c, idx) => ({
+          ...c,
           clause_number: c.clause_number.trim() || `REQ-${idx + 1}`,
           title: c.title.trim() || `Clause ${c.clause_number}`,
           description: c.description.trim() || 'No description provided',
+          // A provision's statement is its description, so a correction made in review is kept.
+          ...(c.requirement_statement !== undefined ? { requirement_statement: c.requirement_type === 'heading' ? null : c.description.trim() } : {}),
           category: c.category?.trim() || metadata.category,
           subcategory: c.subcategory?.trim() || '',
           sort_order: idx + 1

@@ -457,6 +457,11 @@ export const api = {
   updateControl: (id: string, data: any) => request<any>(`/controls/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteControl: (id: string) => request<any>(`/controls/${id}`, { method: 'DELETE' }),
   addControlRequirement: (id: string, data: any) => request<any>(`/controls/${id}/requirements`, { method: 'POST', body: JSON.stringify(data) }),
+  /** Replace a control's clause mappings (any frameworks) with exactly these clause IDs. */
+  setControlRequirements: (id: string, requirementIds: string[]) =>
+    request<any>(`/controls/${id}/requirements`, { method: 'PUT', body: JSON.stringify({ requirement_ids: requirementIds }) }),
+  /** Assessable clauses of every framework, for clause pickers. */
+  getRequirementOptions: () => request<{ frameworks: any[]; requirements: any[] }>('/compliance/requirements/options'),
   addControlRisk: (id: string, data: any) => request<any>(`/controls/${id}/risks`, { method: 'POST', body: JSON.stringify(data) }),
   linkControlEvidence: (id: string, data: any) => request<any>(`/controls/${id}/evidence`, { method: 'POST', body: JSON.stringify(data) }),
   createControlTest: (id: string, data: any) => request<any>(`/controls/${id}/tests`, { method: 'POST', body: JSON.stringify(data) }),

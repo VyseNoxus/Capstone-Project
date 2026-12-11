@@ -1,4 +1,4 @@
-import { calculateRiskScoreAndRating, invalidFactorMessage, ratingForScore, scoreFactors } from '../src/utils/riskMatrixEngine';
+import { calculateRiskScoreAndRating, invalidFactorMessage, matrixSize, ratingForScore, scoreFactors } from '../src/utils/riskMatrixEngine';
 import { deriveTitle } from '../src/services/riskExcelService';
 import { RiskScoringMatrix } from '../src/types';
 
@@ -114,6 +114,37 @@ describe('Template scoring (likelihood = rounded average, impact = highest facto
     expect(invalidFactorMessage({ integrity: 6 })).toMatch(/integrity/);
     expect(invalidFactorMessage({ integrity: 2.5 })).toMatch(/whole number/);
     expect(invalidFactorMessage({ integrity: 3, availability: null })).toBeNull();
+  });
+});
+
+describe('Matrix size (3x3, 4x4, 5x5 presets)', () => {
+  const levels = (n: number) => Array.from({ length: n }, (_, i) => ({ level: i + 1, label: `L${i + 1}`, description: '' }));
+  const threeByThree = {
+    calculation_method: 'multiplication',
+    likelihood_levels: levels(3),
+    impact_levels: levels(3),
+    score_thresholds: { low: [1, 2], medium: [3, 4], high: [5, 9] },
+  } as unknown as Partial<RiskScoringMatrix>;
+  const definitions = {
+    matrix: threeByThree,
+    likelihoodFactors: [{ factor_key: 'a' }, { factor_key: 'b' }],
+    impactFactors: [{ factor_key: 'c' }],
+  };
+
+  it('reads the size from the likelihood levels and defaults to 5', () => {
+    expect(matrixSize(threeByThree)).toBe(3);
+    expect(matrixSize(null)).toBe(5);
+    expect(matrixSize({ likelihood_levels: [] } as any)).toBe(5);
+  });
+
+  it('caps ratings kept from a 5x5 matrix at the top level of a 3x3', () => {
+    expect(scoreFactors({ a: 5, b: 5, c: 5 }, definitions)).toEqual({ likelihood: 3, impact: 3, score: 9, rating: 'high' });
+    expect(calculateRiskScoreAndRating(5, 4, threeByThree)).toEqual({ score: 9, rating: 'high' });
+  });
+
+  it('scores within the 3x3 bands', () => {
+    expect(scoreFactors({ a: 1, b: 2, c: 2 }, definitions)).toEqual({ likelihood: 2, impact: 2, score: 4, rating: 'medium' });
+    expect(scoreFactors({ a: 1, b: 1, c: 1 }, definitions)?.rating).toBe('low');
   });
 });
 

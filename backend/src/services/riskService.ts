@@ -1,6 +1,6 @@
 import { query, withTransaction } from '../db';
 import { Risk, RiskAssessment, RiskTreatment, RiskComment, RiskScoringMatrix, RiskDeviation, RiskScoringFactor, FactorCalculationMethod, RISK_RATINGS, RISK_RESPONSES, RiskRating } from '../types';
-import { invalidFactorMessage } from '../utils/riskMatrixEngine';
+import { invalidFactorMessage, matrixSize } from '../utils/riskMatrixEngine';
 import { nextRecordCode } from '../utils/recordCodes';
 import { cleanFactors, RiskScoringService } from './riskScoringService';
 import { buildInsert, buildUpdate, profileValues, assertDateFields } from '../utils/riskProfile';
@@ -56,10 +56,11 @@ export class RiskService {
       WHERE r.status != 'closed'
     `);
 
-    // Initialize 5x5 grid
+    // Initialise the grid at the active matrix's size (3x3, 4x4 or 5x5)
+    const size = matrixSize(activeMatrix);
     const gridMap = new Map<string, { likelihood: number; impact: number; count: number; risks: any[] }>();
-    for (let l = 1; l <= 5; l++) {
-      for (let i = 1; i <= 5; i++) {
+    for (let l = 1; l <= size; l++) {
+      for (let i = 1; i <= size; i++) {
         gridMap.set(`${l}-${i}`, { likelihood: l, impact: i, count: 0, risks: [] });
       }
     }
@@ -75,8 +76,8 @@ export class RiskService {
     let scoredRisksCount = 0;
 
     for (const row of risksWithAssessments.rows) {
-      const l = Math.max(1, Math.min(5, Math.round(Number(row.current_likelihood) || 3)));
-      const i = Math.max(1, Math.min(5, Math.round(Number(row.current_impact) || 3)));
+      const l = Math.max(1, Math.min(size, Math.round(Number(row.current_likelihood) || Math.ceil(size / 2))));
+      const i = Math.max(1, Math.min(size, Math.round(Number(row.current_impact) || Math.ceil(size / 2))));
       const key = `${l}-${i}`;
 
       const cell = gridMap.get(key);
@@ -855,6 +856,17 @@ export class RiskService {
   static async saveMatrix(data: Partial<RiskScoringMatrix>, user?: any): Promise<RiskScoringMatrix> {
     if (data.name !== undefined && !String(data.name ?? '').trim()) throw badRequest('Matrix name is required');
     this.validateThresholds(data.score_thresholds);
+    // Square matrices of 3 to 5 levels, numbered 1..n on both axes.
+    const axes = [data.likelihood_levels, data.impact_levels].filter(levels => levels !== undefined);
+    for (const levels of axes) {
+      if (!Array.isArray(levels) || levels.length < 3 || levels.length > 5
+        || levels.some((level: any, index: number) => Number(level?.level) !== index + 1 || !String(level?.label ?? '').trim())) {
+        throw badRequest('Likelihood and impact levels must be numbered 1 to n (3 to 5 levels), each with a label.');
+      }
+    }
+    if (axes.length === 2 && (axes[0] as unknown[]).length !== (axes[1] as unknown[]).length) {
+      throw badRequest('Likelihood and impact must have the same number of levels (for example 3x3 or 5x5).');
+    }
     for (const method of [data.factor_calculation_method, data.impact_factor_method]) {
       if (method !== undefined && !FACTOR_METHODS.includes(method)) throw badRequest(`Invalid factor calculation method: ${method}`);
     }

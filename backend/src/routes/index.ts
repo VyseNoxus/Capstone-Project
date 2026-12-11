@@ -8,15 +8,21 @@ import controlRoutes from './controlRoutes';
 import sharedRoutes from './sharedRoutes';
 import executiveRoutes from './executiveRoutes';
 import settingsRoutes from './settingsRoutes';
+import { authenticateJWT } from '../middleware/auth';
+import { requireModule } from '../middleware/moduleAccess';
 
 const apiRouter = Router();
 
 apiRouter.use('/auth', authRoutes);
-apiRouter.use('/documents', documentRoutes);
-apiRouter.use('/governance', governanceRoutes);
-apiRouter.use('/risk', riskRoutes);
-apiRouter.use('/compliance', complianceRoutes);
-apiRouter.use('/executive', executiveRoutes);
+// Whole modules are closed to roles without access (see middleware/moduleAccess.ts).
+apiRouter.use('/documents', authenticateJWT, requireModule('documents'), documentRoutes);
+apiRouter.use('/governance', authenticateJWT, requireModule('governance'), governanceRoutes);
+apiRouter.use('/risk', authenticateJWT, requireModule('risk'), riskRoutes);
+apiRouter.use('/compliance', authenticateJWT, requireModule('compliance'), complianceRoutes);
+apiRouter.use('/executive', authenticateJWT, requireModule('executive'), executiveRoutes);
+apiRouter.use(['/controls', '/evidence'], authenticateJWT, requireModule('compliance'));
+apiRouter.use('/calendar', authenticateJWT, requireModule('overview'));
+apiRouter.use('/audit-trail', authenticateJWT, requireModule('audit_trail'));
 apiRouter.use('/settings', settingsRoutes);
 apiRouter.use('/', controlRoutes);
 apiRouter.use('/', sharedRoutes);
